@@ -747,6 +747,7 @@ textarea {
   /* Верх карточки доски совпадает с верхом колонок истории и чата,
      как на странице задач. */
   align-self: start;
+  position: relative;
   flex: 0 0 auto;
   min-width: 0;
   display: flex;
@@ -767,6 +768,29 @@ textarea {
   gap: 12px;
   order: 2;
   grid-area: board;
+}
+
+/* Верхний перевес расположен над доской и не участвует в её высоте:
+   верх карточки остаётся на уровне истории и чата. */
+.board-material-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  align-self: stretch;
+  min-height: 24px;
+  margin: 0;
+}
+
+@media (max-width: 1450px) {
+  .board-material-row {
+    position: static;
+    order: -1;
+    margin-bottom: -6px;
+  }
 }
 
 .board-wrapper {

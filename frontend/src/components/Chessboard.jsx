@@ -3224,6 +3224,16 @@ const fetchBestMove = useCallback(
 
   return (
     <div className="board-section">
+      {/*
+       * Перевес верхней стороны находится над карточкой доски.
+       * Фиксированная высота строки не сдвигает поле при взятии.
+       */}
+      <div className="board-material-row">
+        <MaterialDisplay
+          {...materialByColor[boardFlipped ? "w" : "b"]}
+        />
+      </div>
+
       <div className="board-wrapper" data-logo-anchor>
 
         {maiaError && (
