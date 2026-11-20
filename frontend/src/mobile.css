@@ -434,10 +434,12 @@
     margin-bottom: 0 !important;
   }
 
-  .main-page-scroll { padding-bottom: 0; }
+  .main-page-scroll {
+    padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+  }
   .main-page-scroll > .site-footer {
     margin-top: auto;
-    padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: 6px;
   }
 
   .site-footer-docs {
