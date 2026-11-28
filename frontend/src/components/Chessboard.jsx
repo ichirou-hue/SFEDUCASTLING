@@ -3232,6 +3232,9 @@ const fetchBestMove = useCallback(
         <MaterialDisplay
           {...materialByColor[boardFlipped ? "w" : "b"]}
         />
+        <MaterialDisplay
+          {...materialByColor[boardFlipped ? "b" : "w"]}
+        />
       </div>
 
       <div className="board-wrapper" data-logo-anchor>
@@ -3646,12 +3649,6 @@ const fetchBestMove = useCallback(
           Кнопки под доской
       ====================================================== */}
       <div className="controls-row">
-        {/* Обе плашки материала живут в строке под доской: верхняя -
-            слева, нижняя - справа. Карточка доски остаётся с ровными
-            полями вокруг поля, как на странице задач. */}
-        <MaterialDisplay
-          {...materialByColor[boardFlipped ? "w" : "b"]}
-        />
         <div className="controls-actions">
           <button
             className="ctrl-btn"
@@ -3707,13 +3704,6 @@ const fetchBestMove = useCallback(
           )}
         </div>
 
-        {/*
-         * Перевес нижней стороны - в её строке под доской,
-         * а не плашкой поверх поля.
-         */}
-        <MaterialDisplay
-          {...materialByColor[boardFlipped ? "b" : "w"]}
-        />
       </div>
     </div>
   );

@@ -781,27 +781,31 @@ textarea {
   grid-area: board;
 }
 
-/* Верхний перевес расположен над доской и не участвует в её высоте:
-   верх карточки остаётся на уровне истории и чата. */
+/* Обе стороны поимённо показывают материальный перевес в компактной
+   строке над доской. Строка участвует в раскладке, поэтому не уходит
+   под шапку и не требует прокрутки. */
 .board-material-row {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 100%;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   align-self: stretch;
-  min-height: 24px;
-  margin: 0;
+  min-height: 22px;
+  order: -1;
+  gap: 6px;
+  margin: 0 2px -6px;
 }
 
-@media (max-width: 1450px) {
-  .board-material-row {
-    position: static;
-    order: -1;
-    margin-bottom: -6px;
-  }
+.board-material-row > .material-display {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 1px 6px;
+  gap: 3px;
+}
+
+.board-material-row .material-piece {
+  width: 14px;
+  height: 14px;
 }
 
 .board-wrapper {
