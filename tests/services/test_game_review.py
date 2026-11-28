@@ -277,21 +277,25 @@ class TestGameAccuracy:
         assert accuracy is not None
         assert accuracy < 90.0
 
-    def test_decided_positions_are_not_scored(self):
-        # У игрока белыми живой только первый ход, дальше партия решена:
-        # ходы в безнадёжной позиции не должны тянуть точность вверх.
+    def test_decided_positions_are_included_in_accuracy(self, monkeypatch):
+        # Каждый ход игрока учитывается, даже когда позиция уже решена.
         values = [50.0, 30.0, 10.0, 8.0, 5.0, 3.0]
+        original = game_review.move_accuracy
+        scored = []
+
+        def track_move_accuracy(before, after):
+            scored.append((before, after))
+            return original(before, after)
+
+        monkeypatch.setattr(game_review, "move_accuracy", track_move_accuracy)
 
         accuracy = game_review.game_accuracy(values, chess.WHITE)
 
-        assert accuracy == pytest.approx(
-            game_review.move_accuracy(50.0, 30.0), abs=0.1
-        )
+        assert accuracy is not None
+        assert scored == [(50.0, 30.0), (10.0, 8.0), (5.0, 3.0)]
 
-    def test_all_decided_positions_give_no_accuracy(self):
-        # Игрок получил безнадёжную позицию с самого начала: оценивать
-        # его ходы бессмысленно, честнее показать прочерк.
-        assert game_review.game_accuracy([5.0, 5.0, 3.0, 2.0], chess.WHITE) is None
+    def test_all_decided_positions_still_have_accuracy(self):
+        assert game_review.game_accuracy([5.0, 5.0, 3.0, 2.0], chess.WHITE) is not None
 
 
 # --- веса позиций ---
@@ -459,9 +463,8 @@ class TestReviewGame:
         assert move["loss_cp"] == pytest.approx(400.0)
         assert move["classification"] == "mistake"
 
-    def test_moves_in_decided_position_are_not_scored(self, monkeypatch):
-        # Игрок чёрными: соперник ушёл на +8 пешек, дальше чёрные просто
-        # ходят. Такие ходы не должны получать 100 % и вытягивать итог.
+    def test_moves_in_decided_position_are_scored(self, monkeypatch):
+        # Оставшиеся ходы игрока учитываются, даже если позиция решена.
         engine = FakeEngine([-50, 800, 800, 800])
         monkeypatch.setattr(game_review, "ensure_stockfish", lambda: engine)
 
@@ -470,7 +473,7 @@ class TestReviewGame:
         )
 
         assert result["moves_analyzed"] == 2
-        assert result["moves_scored"] == 1
+        assert result["moves_scored"] == 2
         assert result["moves_decided"] == 1
         assert result["accuracy"] is not None and result["accuracy"] < 50.0
 

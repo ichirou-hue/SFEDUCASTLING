@@ -283,15 +283,14 @@ def game_accuracy(
     player_color: chess.Color,
     decided_win_percent: float = DECIDED_WIN_PERCENT,
 ) -> float | None:
-    """Итоговая точность игрока по оценкам всех полуходов.
+    """Итоговая точность игрока по оценкам всех его ходов.
 
     Args:
         win_values: Вероятность победы (с точки зрения белых) по порядку:
             стартовая позиция, затем позиция после каждого полухода.
         player_color: Сторона игрока.
-        decided_win_percent: Порог решённой позиции: ходы, в которых
-            вероятность победы игрока уже ниже порога (или выше
-            ``100 - порог``), не учитываются.
+        decided_win_percent: Порог решённой позиции, сохранённый для
+            совместимости. Все ходы игрока включаются в итоговую точность.
 
     Returns:
         Точность в процентах или ``None``, если засчитывать нечего.
@@ -316,14 +315,8 @@ def game_accuracy(
             win_before = 100.0 - win_before
             win_after = 100.0 - win_after
 
-        # В решённой позиции вероятность победы упирается в предел (0 или
-        # 100 %), и любой ход выглядит безупречным: король, который
-        # гуляет по полю в проигранной партии, получал 100 % точности
-        # за каждый ход и вытягивал итог к 70-100 %. Такие ходы не
-        # оцениваем - качество хода в них ни о чём не говорит.
-        if is_decided(win_before, decided_win_percent):
-            continue
-
+        # Учитываем все ходы, в том числе после того, как исход партии
+        # практически предрешён: отчёт должен отражать всю партию.
         accuracy = move_accuracy(win_before, win_after)
         plain.append(accuracy)
 
@@ -467,7 +460,7 @@ def review_game(
         if _is_brilliant_sacrifice(plies, index, win_values, player_turn):
             entry["classification"] = "brilliant"
 
-    scored = [m for m in player_moves if m["classification"] is not None and not m["decided"]]
+    scored = [m for m in player_moves if m["classification"] is not None]
     decided = [m for m in player_moves if m["decided"]]
 
     losses = [m["loss_cp"] for m in scored if m["loss_cp"] is not None]
