@@ -154,6 +154,12 @@
   .board-stage { display: contents; }
   :root {
     -webkit-tap-highlight-color: transparent;
+    --mobile-topbar-height: max(58px, calc(50px + env(safe-area-inset-top, 0px)));
+    --mobile-bottom-nav-height: 66px;
+    --mobile-bottom-nav-offset: 8px;
+    --mobile-footer-clearance: calc(
+      var(--mobile-bottom-nav-height) + var(--mobile-bottom-nav-offset) + env(safe-area-inset-bottom, 0px)
+    );
   }
 
   html,
@@ -223,14 +229,14 @@
     position: fixed;
     z-index: 100;
     right: 10px;
-    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(var(--mobile-bottom-nav-offset) + env(safe-area-inset-bottom, 0px));
     left: 10px;
     display: flex;
     align-items: stretch;
     justify-content: space-around;
     gap: 2px;
     width: auto;
-    min-height: 66px;
+    min-height: var(--mobile-bottom-nav-height);
     padding: 5px;
     border: 1px solid rgba(213, 180, 118, 0.36);
     border-radius: 20px;
@@ -373,11 +379,14 @@
   .training-page,
   .user-profile-page,
   .admin-page,
-  .level-test-page {
-    min-height: calc(100dvh - 58px);
+  .level-test-page,
+  .gigacoin-shop-page,
+  .puzzles-page,
+  .puzzles-page-shell {
+    min-height: calc(100dvh - var(--mobile-topbar-height));
     flex: 1 0 auto;
-    padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
-    scroll-padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: var(--mobile-footer-clearance);
+    scroll-padding-bottom: var(--mobile-footer-clearance);
     overscroll-behavior-y: contain;
   }
 
@@ -389,7 +398,7 @@
   .user-profile-page,
   .admin-page,
   .level-test-page {
-    min-height: calc(100dvh - 58px);
+    min-height: calc(100dvh - var(--mobile-topbar-height));
     overflow: visible;
   }
 
@@ -411,7 +420,10 @@
   .training-page,
   .user-profile-page,
   .admin-page,
-  .level-test-page {
+  .level-test-page,
+  .gigacoin-shop-page,
+  .puzzles-page,
+  .puzzles-page-shell {
     background-attachment: scroll;
   }
 
@@ -436,8 +448,24 @@
     margin-bottom: 0 !important;
   }
 
+  .main-page-scroll > .site-footer,
+  .home-page > .site-footer,
+  .training-page > .site-footer,
+  .admin-page > .site-footer,
+  .user-profile-page > .site-footer,
+  .level-test-page > .site-footer,
+  .gigacoin-shop-page > .site-footer,
+  .puzzles-page > .site-footer,
+  .puzzles-page-shell > .site-footer {
+    align-self: stretch;
+    flex: 0 0 auto;
+    width: 100vw;
+    max-width: 100vw;
+    margin: auto 0 0;
+  }
+
   .main-page-scroll {
-    padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: var(--mobile-footer-clearance);
   }
   .main-page-scroll > .site-footer {
     margin-top: auto;
@@ -452,24 +480,6 @@
   .site-footer-mobile-docs summary::-webkit-details-marker { display: none; }
   .site-footer-mobile-docs nav { position: absolute; right: 0; bottom: calc(100% + 10px); display: grid; gap: 8px; width: min(310px, calc(100vw - 24px)); padding: 14px; border: 1px solid rgba(213, 180, 118, .55); border-radius: 14px; background: #091816; box-shadow: 0 10px 30px #0008; text-align: left; }
   .site-footer-mobile-docs nav a { color: #e6cf9c; font-size: 12px; line-height: 1.35; }
-
-  .training-page > .site-footer,
-  .admin-page > .site-footer,
-  .user-profile-page > .site-footer,
-  .level-test-page > .site-footer,
-  .puzzles-layout > .site-footer {
-    /* На мобилке футер растягивается через 100vw, поэтому компенсация
-       боковых отступов страницы не нужна. */
-    margin-right: 0;
-    margin-left: 0;
-    margin-bottom: 0;
-  }
-
-  .user-profile-page > .site-footer {
-    display: flex;
-    width: 100vw;
-    max-width: 100vw;
-  }
 
   /* Landing page */
   .home-page {
@@ -946,16 +956,21 @@
 
   /* Puzzles: compact context card, board, controls, then coach. */
   .puzzles-page-shell {
-    display: block;
-    min-height: 0;
+    display: flex;
+    min-height: calc(100dvh - var(--mobile-topbar-height));
+    flex-direction: column;
+    padding-bottom: var(--mobile-footer-clearance);
     overflow: visible;
   }
 
   .puzzles-page {
-    display: block;
-    min-height: calc(100dvh - 58px);
+    display: flex;
+    align-items: stretch;
+    flex-direction: column;
+    justify-content: flex-start;
+    min-height: calc(100dvh - var(--mobile-topbar-height));
     overflow: visible;
-    padding: 0 0 calc(92px + env(safe-area-inset-bottom, 0px));
+    padding: 12px 0 var(--mobile-footer-clearance);
   }
 
   .puzzles-layout,
@@ -1123,19 +1138,19 @@
 
   /* Training path and lesson flow */
   .training-page {
-    height: calc(100dvh - 58px - env(safe-area-inset-top, 0px));
-    min-height: calc(100dvh - 58px - env(safe-area-inset-top, 0px));
-    max-height: calc(100dvh - 58px - env(safe-area-inset-top, 0px));
+    height: calc(100dvh - var(--mobile-topbar-height));
+    min-height: calc(100dvh - var(--mobile-topbar-height));
+    max-height: calc(100dvh - var(--mobile-topbar-height));
     flex: 0 0 auto;
     overflow-y: auto;
     overscroll-behavior-y: contain;
     -webkit-overflow-scrolling: touch;
     touch-action: pan-y;
-    padding: 16px 12px calc(92px + env(safe-area-inset-bottom, 0px));
+    padding: 16px 12px var(--mobile-footer-clearance);
   }
 
   .training-page--course {
-    padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: var(--mobile-footer-clearance);
   }
 
   .training-course-layout {
@@ -1297,7 +1312,21 @@
   .level-test-page {
     width: 100%;
     margin: 0;
-    padding: 16px 12px calc(92px + env(safe-area-inset-bottom, 0px));
+    padding: 16px 12px var(--mobile-footer-clearance);
+  }
+
+  .user-profile-page {
+    min-height: calc(100dvh - var(--mobile-topbar-height) - 16px);
+    margin-top: 16px;
+  }
+
+  .user-profile-page > .site-footer {
+    margin-top: auto;
+  }
+
+  .admin-page > .site-footer,
+  .level-test-page > .site-footer {
+    margin-top: auto;
   }
 
   .user-profile-card,

@@ -45,7 +45,11 @@
 .gigacoin-shop__retry:hover { background: rgba(213, 180, 118, .18); }
 
 @media (max-width: 560px) {
-  .gigacoin-shop-page { padding: 22px 0 0; gap: 12px; }
+  .gigacoin-shop-page {
+    min-height: calc(100dvh - var(--mobile-topbar-height, 58px));
+    padding: 22px 0 var(--mobile-footer-clearance, 86px);
+    gap: 12px;
+  }
   .gigacoin-shop-page > .gigacoin-shop,
   .gigacoin-shop-page__back { width: calc(100% - 24px); }
 }
