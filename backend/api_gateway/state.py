@@ -562,13 +562,12 @@ def get_maia3():
             if _maia3_checkpoint_is_cached(settings.maia3.model_id):
                 cmd.append("--local-files-only")
 
-            # Приложению нужен только лучший ход: WDL-строки оно не читает,
-            # а их расчёт - это второй forward модели на каждый ход (пачка из
-            # MultiPV позиций). Отключаем его целиком.
+            # Приложению нужен только лучший ход, поэтому ограничиваем MultiPV
+            # одним кандидатом. Текущий UCI wrapper не поддерживает отдельный
+            # флаг отключения WDL: argparse завершает процесс с кодом 2.
             speed_flags = [
                 "--multipv",
                 "1",
-                "--no-compute-wdl",
             ]
 
             if os.name == "nt":
