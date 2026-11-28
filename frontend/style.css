@@ -3793,7 +3793,8 @@ img[src^="/pieces/"] {
   /* Жёсткие 3 колонки: инфо | доска | чат. Чат всегда справа и никогда
      не переносится вниз - переполнение чинилось именно переносом. */
   display: grid;
-  grid-template-columns: minmax(300px, clamp(310px, 22vw, 370px)) minmax(0, 1fr) minmax(320px, min(28vw, 520px));
+  --puzzle-info-column: minmax(300px, clamp(310px, 22vw, 370px));
+  grid-template-columns: var(--puzzle-info-column) minmax(0, 1fr) minmax(320px, min(28vw, 520px));
   gap: 24px;
   align-items: stretch;
   width: 100%;
@@ -4477,7 +4478,7 @@ img[src^="/pieces/"] {
    (48px) плюс отступ 24px, а освободившаяся ширина уходит доске -
    ровно как на главной странице. */
 .puzzles-layout--chat-collapsed {
-  grid-template-columns: minmax(210px, 250px) minmax(0, 1fr) 48px;
+  grid-template-columns: var(--puzzle-info-column) minmax(0, 1fr) 48px;
 }
 
 /* Узкий экран: раскладка в одну колонку, свёрнутый чат не должен
