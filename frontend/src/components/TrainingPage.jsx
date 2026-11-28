@@ -875,6 +875,12 @@ export default function TrainingPage({ user, onRegister }) {
   };
 
   const currentLessonIndex = lessons.findIndex((item) => item.id === lesson?.id);
+  const solvedLessonTaskCount = visibleTasks.filter((task) =>
+    solvedTaskIds.has(task.id),
+  ).length;
+  const lessonTaskProgress = visibleTasks.length
+    ? (solvedLessonTaskCount / visibleTasks.length) * 100
+    : 0;
   const navigateLesson = (delta) => {
     const target = lessons[currentLessonIndex + delta];
     if (target) openLesson(target.id);
@@ -1766,6 +1772,26 @@ export default function TrainingPage({ user, onRegister }) {
                   {selectedVariation.description}
                 </p>
               )}
+            </div>
+          )}
+
+          {visibleTasks.length > 0 && (
+            <div className="training-theory-summary">
+              <div className="training-theory-summary-head">
+                <span>Прогресс урока</span>
+                <strong>
+                  {solvedLessonTaskCount} / {visibleTasks.length}
+                </strong>
+              </div>
+              <ProgressBar
+                value={lessonTaskProgress}
+                label={`Выполнено заданий урока: ${solvedLessonTaskCount} из ${visibleTasks.length}`}
+              />
+              <p>
+                {solvedLessonTaskCount === visibleTasks.length
+                  ? "Все задания урока решены. Можно переходить дальше."
+                  : "Решайте задания на доске — верные ответы отмечаются в прогрессе."}
+              </p>
             </div>
           )}
         </aside>

@@ -1245,7 +1245,8 @@
   }
 
   .training-theory-panel p {
-    text-align: center;
+    text-align: justify;
+    text-align-last: center;
   }
 
   .training-board-column {
