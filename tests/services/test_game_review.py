@@ -360,6 +360,19 @@ FORCED_LOSS = ("f2f3", "e7e5", "g2g4", "d8h4")  # мат чёрных после
 
 
 class TestReviewGame:
+    def test_default_analysis_scores_every_move_past_old_limits(self, monkeypatch):
+        engine = FakeEngine()
+        monkeypatch.setattr(game_review, "ensure_stockfish", lambda: engine)
+        cycle = ["g1f3", "g8f6", "f3g1", "f6g8"]
+        moves = cycle * 20 + cycle[:2]
+
+        result = game_review.review_game(moves, player_color="w", search_time_ms=1)
+
+        assert result["moves_analyzed"] == 41
+        assert result["moves_scored"] == 41
+        assert all(ply["eval_cp"] is not None for ply in result["plies"])
+        assert result["truncated"] is False
+
     def test_engine_unavailable(self, monkeypatch):
         monkeypatch.setattr(game_review, "ensure_stockfish", lambda: None)
 

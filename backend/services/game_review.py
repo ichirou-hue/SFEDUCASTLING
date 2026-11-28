@@ -69,13 +69,6 @@ from backend.api_gateway.state import ensure_stockfish, stockfish_lock
 _position_eval = position_eval
 _ensure_single_line = ensure_single_line
 
-# Предел числа разбираемых ходов игрока (для точности и классификации).
-MAX_PLAYER_MOVES = 40
-
-# Предел числа оцениваемых полуходов (для истории с оценками). Дальше
-# оценки не считаются: разбор не должен висеть минутами на длинной партии.
-MAX_PLIES = 120
-
 # Пороги звёзд по итоговой точности (проценты).
 STAR_THRESHOLDS: tuple[tuple[int, float], ...] = (
     (3, 85.0),
@@ -341,8 +334,8 @@ def review_game(
     moves: list[str],
     player_color: str = "w",
     search_time_ms: int = DEFAULT_SEARCH_MS,
-    max_player_moves: int = MAX_PLAYER_MOVES,
-    max_plies: int = MAX_PLIES,
+    max_player_moves: int | None = None,
+    max_plies: int | None = None,
 ) -> dict:
     """Разбирает партию и возвращает точность, звёзды и оценки ходов.
 
@@ -350,8 +343,10 @@ def review_game(
         moves: Полная история партии в UCI от начальной позиции.
         player_color: Сторона игрока ("w" или "b").
         search_time_ms: Время поиска движка на одну позицию.
-        max_player_moves: Сколько ходов игрока разбирать.
-        max_plies: Сколько полуходов оценивать для истории.
+        max_player_moves: Необязательный предел ходов игрока. По умолчанию
+            оцениваются все ходы партии.
+        max_plies: Необязательный предел оцениваемых полуходов. По умолчанию
+            оцениваются все ходы партии.
 
     Raises:
         EngineUnavailable: Stockfish не загружен.
@@ -413,13 +408,13 @@ def review_game(
             "decided": False,
         }
 
-        if index <= max_plies:
+        if max_plies is None or index <= max_plies:
             cp, mate = _position_eval(engine, board, search_time_ms)
             entry["eval_cp"] = round(cp, 1)
             entry["mate"] = mate
             win_values.append(win_percent(cp))
 
-            if is_player and analyzed < max_player_moves:
+            if is_player and (max_player_moves is None or analyzed < max_player_moves):
                 # Потеря игрока: падение оценки от его лица. Для чёрных
                 # рост оценки белых - это его потеря, поэтому знак.
                 loss_cp = max(0.0, (prev_cp - cp) * sign)
