@@ -323,11 +323,12 @@
   }
 
   .top-bar .onb-badge {
-    max-width: 21vw;
-    overflow: hidden;
-    padding: 7px 8px;
-    font-size: 10px;
-    text-overflow: ellipsis;
+    flex: 0 0 auto;
+    width: max-content;
+    max-width: none;
+    overflow: visible;
+    padding: 6px 7px;
+    font-size: 9px;
     white-space: nowrap;
   }
 
