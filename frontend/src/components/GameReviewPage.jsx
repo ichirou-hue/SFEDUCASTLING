@@ -244,7 +244,6 @@ export default function GameReviewPage() {
           <button type="button" key={key} className={`review-player ${side === color ? "is-selected" : ""}`} onClick={() => setSide(color)}>
             <span>{["?", "", null].includes(parsed.headers[color === "w" ? "White" : "Black"]) ? fallback : parsed.headers[color === "w" ? "White" : "Black"]}</span>
             <strong>{report[key].accuracy == null ? "—" : `${report[key].accuracy}%`}</strong>
-            <small>точность · {report[key].moves_scored} ходов оценено из {report[key].moves_analyzed}</small>
           </button>)}</div>
         <div className="review-grade-summary">{Object.entries(GRADES).map(([key, [symbol, label]]) =>
           <span
