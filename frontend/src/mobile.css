@@ -1461,8 +1461,13 @@
 @media (max-width: 760px) {
   .auth-overlay {
     align-items: flex-start;
-    padding: calc(env(safe-area-inset-top, 0px) + 12px) 12px
-      calc(env(safe-area-inset-bottom, 0px) + 24px);
+    padding: calc(env(safe-area-inset-top, 0px) + 8px) 12px
+      calc(env(safe-area-inset-bottom, 0px) + 10px);
+    scrollbar-width: none;
+  }
+
+  .auth-overlay::-webkit-scrollbar {
+    display: none;
   }
 
   .auth-card {
@@ -1502,13 +1507,53 @@
     padding: 24px 18px;
   }
 
-  .auth-side--brand { padding: 18px 16px 14px; }
+  .auth-side--brand { padding: 12px 14px 10px; }
   .auth-side--brand .auth-title { font-size: 28px; margin-bottom: 6px; }
   .auth-side--brand .auth-subtitle { font-size: 13px; line-height: 1.35; margin-bottom: 0; }
-  .auth-side--brand .auth-section { margin-top: 12px; padding: 12px; }
-  .auth-side--brand .auth-section-head { margin-bottom: 8px; }
+  .auth-side--brand .auth-section { margin-top: 8px; padding: 10px; }
+  .auth-side--brand .auth-section-head { margin-bottom: 4px; }
   .auth-side--brand .auth-provider { padding: 7px 6px; }
-  .auth-side--brand .auth-import-row { margin-top: 8px; }
+  .auth-side--brand .auth-import-row { margin-top: 6px; }
+
+  .auth-side--brand .auth-section-label {
+    align-self: center;
+    text-align: center;
+  }
+
+  .auth-side--brand .auth-optional {
+    align-self: flex-end;
+  }
+
+  .auth-card:not(.auth-card--login) .auth-side--form {
+    padding: 14px 16px 12px;
+  }
+
+  .auth-card:not(.auth-card--login) .auth-label {
+    margin-bottom: 10px;
+  }
+
+  .auth-card:not(.auth-card--login) .auth-label-text {
+    margin-bottom: 4px;
+  }
+
+  .auth-card:not(.auth-card--login) .auth-input {
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+
+  .auth-card:not(.auth-card--login) .auth-consent {
+    margin: 8px 0;
+    padding: 8px 10px;
+  }
+
+  .auth-card:not(.auth-card--login) .auth-submit {
+    padding-top: 11px;
+    padding-bottom: 11px;
+  }
+
+  .auth-card:not(.auth-card--login) .auth-footer {
+    margin-top: 10px;
+  }
 
   .auth-section,
   .auth-fields,
@@ -1526,6 +1571,7 @@
   .auth-providers {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
+    margin-bottom: 8px;
   }
 
   .auth-provider {
