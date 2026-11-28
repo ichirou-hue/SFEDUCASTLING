@@ -420,7 +420,8 @@
     left: 50%;
     width: 100vw;
     max-width: 100vw;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    justify-content: space-between;
     flex-shrink: 0;
     gap: 4px 12px;
     padding: 6px 12px;
@@ -434,16 +435,22 @@
     margin-bottom: 0 !important;
   }
 
-  .main-page-scroll { padding-bottom: 0; }
+  .main-page-scroll {
+    padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+  }
   .main-page-scroll > .site-footer {
     margin-top: auto;
-    padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: 6px;
   }
 
   .site-footer-docs {
-    width: 100%;
-    gap: 4px 12px;
+    display: none;
   }
+  .site-footer-mobile-docs { display: block; position: relative; flex: 0 0 auto; z-index: 2; }
+  .site-footer-mobile-docs summary { color: #d5b476; cursor: pointer; font-weight: 700; list-style: none; }
+  .site-footer-mobile-docs summary::-webkit-details-marker { display: none; }
+  .site-footer-mobile-docs nav { position: absolute; right: 0; bottom: calc(100% + 10px); display: grid; gap: 8px; width: min(310px, calc(100vw - 24px)); padding: 14px; border: 1px solid rgba(213, 180, 118, .55); border-radius: 14px; background: #091816; box-shadow: 0 10px 30px #0008; text-align: left; }
+  .site-footer-mobile-docs nav a { color: #e6cf9c; font-size: 12px; line-height: 1.35; }
 
   .training-page > .site-footer,
   .admin-page > .site-footer,

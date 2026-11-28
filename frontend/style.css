@@ -404,6 +404,7 @@ textarea {
   justify-content: center;
   gap: 6px 18px;
 }
+.site-footer-mobile-docs { display: none; }
 
 .site-footer-link {
   color: #2f5c36;
@@ -664,6 +665,16 @@ textarea {
   animation: reward-celebration-in 480ms cubic-bezier(.18,.85,.3,1.25) both,
     gigacoin-toast-out 320ms ease-in 3.65s forwards;
 }
+
+/* На экране задач связываем награду с доской: центрируем плашку по игровой
+   колонке и поднимаем к нижнему краю доски, чтобы она читалась как её часть. */
+@media (min-width: 761px) {
+  #root:has(.puzzles-layout) .gigacoin-reward-toast {
+    left: 42%;
+    bottom: clamp(32px, 7vh, 76px);
+  }
+}
+
 .gigacoin-reward-toast__icon { flex-basis: 58px; width: 58px; height: 58px; animation: gigacoin-toast-icon-pop 650ms cubic-bezier(.18,1.6,.4,1) both; }
 .gigacoin-reward-toast__icon svg { width: 30px; height: 30px; }
 .gigacoin-reward-toast__label { display: block; color: #f6f4ef; font-size: 13px; }
@@ -747,6 +758,7 @@ textarea {
   /* Верх карточки доски совпадает с верхом колонок истории и чата,
      как на странице задач. */
   align-self: start;
+  position: relative;
   flex: 0 0 auto;
   min-width: 0;
   display: flex;
@@ -767,6 +779,29 @@ textarea {
   gap: 12px;
   order: 2;
   grid-area: board;
+}
+
+/* Верхний перевес расположен над доской и не участвует в её высоте:
+   верх карточки остаётся на уровне истории и чата. */
+.board-material-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  align-self: stretch;
+  min-height: 24px;
+  margin: 0;
+}
+
+@media (max-width: 1450px) {
+  .board-material-row {
+    position: static;
+    order: -1;
+    margin-bottom: -6px;
+  }
 }
 
 .board-wrapper {

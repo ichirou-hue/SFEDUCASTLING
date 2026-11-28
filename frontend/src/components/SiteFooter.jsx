@@ -19,6 +19,16 @@ export default function SiteFooter() {
           </a>
         ))}
       </nav>
+      <details className="site-footer-mobile-docs">
+        <summary>Документы</summary>
+        <nav aria-label="Правовые документы">
+          {FOOTER_LEGAL_DOCS.map((doc) => (
+            <a key={doc.href} href={doc.href} target="_blank" rel="noopener noreferrer">
+              {doc.label}
+            </a>
+          ))}
+        </nav>
+      </details>
     </footer>
   );
 }
