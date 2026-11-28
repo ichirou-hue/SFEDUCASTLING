@@ -404,6 +404,7 @@ textarea {
   justify-content: center;
   gap: 6px 18px;
 }
+.site-footer-mobile-docs { display: none; }
 
 .site-footer-link {
   color: #2f5c36;
