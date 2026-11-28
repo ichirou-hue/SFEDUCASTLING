@@ -1244,6 +1244,10 @@
     text-align: left;
   }
 
+  .training-theory-panel p {
+    text-align: center;
+  }
+
   .training-board-column {
     width: 100%;
     min-width: 0;

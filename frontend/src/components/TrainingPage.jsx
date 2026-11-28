@@ -530,18 +530,32 @@ export default function TrainingPage({ user, onRegister }) {
   useEffect(() => {
     const updateSize = () => {
       const isMobile = window.matchMedia("(max-width: 760px)").matches;
+      const isDesktop = window.matchMedia("(min-width: 1101px)").matches;
       const boardColumn = document.querySelector(".training-board-column");
-      const availableWidth = isMobile
-        ? (boardColumn?.clientWidth || window.innerWidth - 24) - 30
-        : window.innerWidth - 720;
-      const availableHeight = Math.max(320, window.innerHeight - 180);
-      setBoardWidth(Math.max(isMobile ? 240 : 320, Math.min(540, availableWidth, availableHeight)));
+      const availableWidth = Math.max(
+        0,
+        (boardColumn?.clientWidth || window.innerWidth - 24) - 30,
+      );
+      const branchBanner = boardColumn?.querySelector(".training-branch-banner");
+      const boardColumnOverhead = branchBanner
+        ? branchBanner.offsetHeight + 54
+        : 42;
+      const availableHeight = isDesktop && boardColumn?.clientHeight
+        ? Math.max(320, boardColumn.clientHeight - boardColumnOverhead)
+        : Math.max(320, window.innerHeight - 180);
+      const maxBoardWidth = isMobile ? 540 : 690;
+      setBoardWidth(
+        Math.max(
+          isMobile ? 240 : 320,
+          Math.min(maxBoardWidth, availableWidth, availableHeight),
+        ),
+      );
     };
 
     updateSize();
     window.addEventListener("resize", updateSize);
     return () => window.removeEventListener("resize", updateSize);
-  }, [selectedModule?.slug, lesson?.id]);
+  }, [branchId, selectedModule?.slug, lesson?.id]);
 
   useEffect(() => {
     if (!currentTask) return;
@@ -1592,6 +1606,13 @@ export default function TrainingPage({ user, onRegister }) {
         <button type="button" className="training-back-btn" onClick={backToLessons}>
           ← Уроки модуля
         </button>
+        <button
+          type="button"
+          className="learning-crosslink"
+          onClick={openPuzzlesForCurrentTopic}
+        >
+          Проверить на пазлах этой темы
+        </button>
       </div>
 
       {error && <div className="training-global-error">{error}</div>}
@@ -1750,13 +1771,6 @@ export default function TrainingPage({ user, onRegister }) {
         </aside>
 
         <main className="training-board-column">
-          <button
-            type="button"
-            className="learning-crosslink learning-crosslink--over-board"
-            onClick={openPuzzlesForCurrentTopic}
-          >
-            Проверить на пазлах этой темы
-          </button>
           {selectedVariation && (
             <div className="training-branch-banner">
               <span className="training-branch-banner-label">

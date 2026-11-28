@@ -4947,18 +4947,17 @@ img[src^="/pieces/"] {
   justify-self: center;
 }
 
-/* Тулбар урока: кнопки по краям (кросс-ссылка переехала под доску). */
+/* Тулбар урока: навигация и тематические задачи стоят над колонками. */
 .training-toolbar--spread {
   display: flex;
   justify-content: space-between;
 }
 
-/* Тулбар в ширину контентного блока ниже, чтобы крайние кнопки
-   стояли ровно над ним: в уроке - над раскладкой 1460px (кнопка
-   «← Уроки модуля» слева над теорией), в списке уроков - над
+/* Тулбар в ширину контентного блока ниже, чтобы кнопки стояли ровно
+   над крайними колонками: в уроке над раскладкой 1760px, в списке - над
    тропинкой 900px. */
 .training-page--lesson .training-toolbar {
-  max-width: 1460px;
+  max-width: 1760px;
 }
 
 .training-page--lessons .training-toolbar {
@@ -5204,11 +5203,11 @@ img[src^="/pieces/"] {
 
 .training-lesson-layout {
   width: 100%;
-  max-width: 1460px;
+  max-width: 1760px;
   margin: 0 auto;
   display: grid;
-  grid-template-columns: minmax(220px, 260px) minmax(340px, 1fr) minmax(280px, 360px);
-  gap: 18px;
+  grid-template-columns: minmax(280px, 320px) minmax(0, 1fr) minmax(320px, 400px);
+  gap: 20px;
   align-items: stretch;
 }
 
@@ -5248,6 +5247,10 @@ img[src^="/pieces/"] {
   padding: 22px;
 }
 
+.training-theory-panel {
+  text-align: center;
+}
+
 .training-theory-panel h2,
 .training-task-panel h2 {
   margin: 7px 0 12px;
@@ -5257,23 +5260,30 @@ img[src^="/pieces/"] {
   color: #2f5c36;
 }
 
+.training-theory-panel > .training-kicker,
+.training-theory-panel > h2 {
+  text-align: center;
+}
+
 .training-theory-panel p,
 .training-task-instruction,
 .training-result p {
   line-height: 1.55;
   font-size: 14px;
   color: #555;
-  /* Выключка по левому краю: в узкой колонке теории text-align: justify
-     растягивал пробелы до «лесенки» и рвал строки по всей ширине.
-     text-wrap: pretty убирает «сиротскую» последнюю строку, а
-     overflow-wrap спасает от переполнения длинных слов. */
   text-align: left;
   text-wrap: pretty;
   overflow-wrap: break-word;
 }
 
+.training-theory-panel p {
+  text-align: center;
+}
+
 .training-share-row {
   margin-top: 12px;
+  display: flex;
+  justify-content: center;
 }
 
 .training-share-btn {
@@ -5300,6 +5310,7 @@ img[src^="/pieces/"] {
   margin-top: 22px;
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
 }
 
@@ -5337,6 +5348,20 @@ img[src^="/pieces/"] {
   margin-top: 14px;
   color: #64748b;
   font-size: 12px;
+}
+
+.training-variations > .training-kicker,
+.training-variations-lead,
+.training-variation-description {
+  text-align: center;
+}
+
+.training-variation-list {
+  justify-items: center;
+}
+
+.training-variation-card {
+  text-align: center;
 }
 
 .training-progress-dot--active {
@@ -5525,11 +5550,6 @@ img[src^="/pieces/"] {
   flex-direction: column;
   align-items: center;
   gap: 12px;
-}
-
-/* Кнопка строго над доской: колонка центрирует содержимое. */
-.learning-crosslink--over-board {
-  align-self: center;
 }
 
 .training-board-wrapper {
