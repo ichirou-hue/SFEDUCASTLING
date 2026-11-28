@@ -272,10 +272,23 @@ export default function GameReviewPage() {
           </div>}</div>
         <div className="review-moves-panel"><h2>Ходы партии</h2>
           <div className="review-moves">{plies.map((ply, index) => {
-            const grade = ply.analysis?.decided ? null : GRADES[ply.classification] || (report && ply.analysis?.eval_cp == null ? ["…", "Без оценки Stockfish"] : null);
+            const grade = ply.analysis?.decided
+              ? ["✓", "Решено"]
+              : GRADES[ply.classification] || (report && ply.analysis?.eval_cp == null ? ["…", "Без оценки Stockfish"] : null);
+            const engineEval = ply.analysis?.eval_cp;
+            const evalText = engineEval == null
+              ? null
+              : ply.analysis?.mate != null
+                ? `M${ply.analysis.mate > 0 ? "+" : ""}${ply.analysis.mate}`
+                : `${engineEval > 0 ? "+" : ""}${(engineEval / 100).toFixed(1)}`;
             return <button type="button" key={index} onClick={() => navigateTo(index)}
               className={`review-move ${index === selected ? "is-selected" : ""}`}>
-              <span>{ply.move_no}{index % 2 ? "..." : "."} {ply.san}</span>
+              <span className="review-move-copy">
+                <span>{ply.move_no}{index % 2 ? "..." : "."} {ply.san}</span>
+                <small className="review-move-eval" title="Оценка Stockfish после хода">
+                  {evalText == null ? (report ? "Stockfish: —" : "") : `Stockfish ${evalText}`}
+                </small>
+              </span>
               {grade && <span className={`review-move-grade review-grade--${ply.classification || "unscored"}`}>{grade[0]} {grade[1]}</span>}
             </button>;
           })}</div>
