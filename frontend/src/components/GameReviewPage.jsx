@@ -272,9 +272,8 @@ export default function GameReviewPage() {
           </div>}</div>
         <div className="review-moves-panel"><h2>Ходы партии</h2>
           <div className="review-moves">{plies.map((ply, index) => {
-            const grade = ply.analysis?.decided
-              ? ["✓", "Решено"]
-              : GRADES[ply.classification] || (report && ply.analysis?.eval_cp == null ? ["…", "Без оценки Stockfish"] : null);
+            const grade = GRADES[ply.classification]
+              || (report && ply.analysis?.eval_cp == null ? ["…", "Без оценки Stockfish"] : null);
             const engineEval = ply.analysis?.eval_cp;
             const evalText = engineEval == null
               ? null
