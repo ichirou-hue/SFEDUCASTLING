@@ -11,6 +11,7 @@
 :root {
   --font-ui: "Manrope", "Segoe UI", system-ui, sans-serif;
   --font-display: "Calypso", Georgia, serif;
+  --desktop-workspace-max: 1760px;
 }
 
 * {
@@ -49,7 +50,7 @@ textarea {
   align-items: stretch;
   gap: 24px;
   width: calc(100% - 48px);
-  max-width: 1630px;
+  max-width: var(--desktop-workspace-max);
   margin: 10px auto 0;
   /* Ширину колонок при сворачивании чата анимирует ChatPanel.jsx
      через Web Animations API. CSS-transition здесь нельзя: переход
@@ -352,19 +353,24 @@ textarea {
     scrollbar-gutter: auto;
   }
 
-  /* Строка грида не должна расти из-за intrinsic-высоты колонок:
-     иначе история/чат раздувают её выше экрана, а доска центрируется
-     в этой раздутой строке и визуально уезжает вниз. */
+  /* Игровой блок остаётся по содержимому и прижат к верху. Общая ширина
+     сетки ограничена, поэтому при большом viewport панели не разъезжаются. */
   .main-area {
-    flex: 1 1 auto;
+    flex: 0 0 auto;
     min-height: 0;
-    grid-template-rows: minmax(0, 1fr);
+    grid-template-rows: auto;
+    align-items: start;
+    align-content: start;
   }
 
   .main-area > .board-stage,
-  .main-area > .game-history-column,
-  .main-area > .chat-section {
+  .main-area > .game-history-column {
     min-height: 0;
+  }
+
+  .main-area > .chat-section:not(.chat-section--collapsed) {
+    align-self: start;
+    height: clamp(360px, calc(100dvh - 160px), 720px);
   }
 }
 
@@ -3798,8 +3804,8 @@ img[src^="/pieces/"] {
   gap: 24px;
   align-items: stretch;
   width: 100%;
-  max-width: 100%;
-  margin: 0;
+  max-width: var(--desktop-workspace-max);
+  margin: 0 auto;
   box-sizing: border-box;
   flex: 0 0 auto;
   min-height: 0;
@@ -4958,7 +4964,7 @@ img[src^="/pieces/"] {
    над крайними колонками: в уроке над раскладкой 1760px, в списке - над
    тропинкой 900px. */
 .training-page--lesson .training-toolbar {
-  max-width: 1760px;
+  max-width: var(--desktop-workspace-max);
 }
 
 .training-page--lessons .training-toolbar {
@@ -5204,7 +5210,7 @@ img[src^="/pieces/"] {
 
 .training-lesson-layout {
   width: 100%;
-  max-width: 1760px;
+  max-width: var(--desktop-workspace-max);
   margin: 0 auto;
   display: grid;
   grid-template-columns: minmax(280px, 320px) minmax(0, 1fr) minmax(320px, 400px);

@@ -678,8 +678,9 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     const isMobile = window.matchMedia("(max-width: 760px)").matches;
     const isStacked = window.matchMedia("(max-width: 1450px)").matches;
     /*
-     * Должно совпадать с media-query в style.css: только при фиксированной
-     * высоте .main-area можно брать её clientHeight для расчёта доски.
+     * Должно совпадать с media-query в style.css: на широком экране
+     * высота игрового блока ограничена раскладкой, и его clientHeight
+     * остаётся доступной высотой для доски.
      * В остальных случаях страница прокручивается, и высоту берём
      * от скролл-контейнера.
      */
@@ -726,11 +727,10 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
 
     /*
      * Высота - замером живых элементов, а не гаданием по window.
-     * На десктопе .main-area растягивается на всё оставшееся место
-     * (см. style.css), поэтому его clientHeight без нижнего padding
-     * и есть высота, которую может занять .board-section. Так доска
-     * не зависит от высоты футера и от того, насколько высоко браузер
-     * посчитал intrinsic-высоту соседних колонок.
+     * На десктопе высота .main-area задаётся общей строкой панелей,
+     * где чат имеет верхний предел (см. style.css). Поэтому clientHeight
+     * без нижнего padding отражает доступное место доски и не меняется
+     * из-за увеличенного viewport по высоте.
      *
      * Когда страница прокручивается (stacked-раскладка или низкое
      * окно), оставляем прежний запас в 22px от скролл-контейнера.
