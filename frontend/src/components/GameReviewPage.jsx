@@ -260,7 +260,7 @@ export default function GameReviewPage() {
           <strong>{currentEval == null ? "—" : `${currentEval > 0 ? "+" : ""}${(currentEval / 100).toFixed(1)}`}</strong>
         </div><div className="review-board">
         <MiniBoard fen={practice && selected >= 0 ? plies[selected].fen : current}
-          width={Math.min(620, Math.max(250, window.innerWidth - 280))}
+          width={Math.min(620, Math.max(250, window.innerWidth - 210))}
           orientation={side === "w" ? "white" : "black"} arePiecesDraggable={practice}
           onPieceDrop={tryPracticeMove} /></div></div>
         {selected >= 0 && ["inaccuracy", "mistake", "blunder"].includes(plies[selected]?.classification) &&
