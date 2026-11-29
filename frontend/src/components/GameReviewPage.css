@@ -33,3 +33,10 @@
 @media(max-width:560px){.review-navigation{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.review-navigation button:nth-child(3){grid-column:1/-1;grid-row:1}.review-navigation>span{grid-column:1/-1;text-align:center}}
 .review-moves{align-content:start;grid-auto-rows:max-content}.review-move{min-height:42px;align-items:center}
 .review-move-copy{display:grid;gap:2px;min-width:0;line-height:1.15}.review-move-copy>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.review-move-eval{color:#aab8b5;font:600 10px/1.15 var(--font-ui,sans-serif);font-variant-numeric:tabular-nums;white-space:nowrap}.review-move-grade{flex:0 0 auto}.review-grade--decided{color:#c8c9c4;background:#313b39;border-color:#71807c}
+
+/* На странице разбора отдаём больше ширины доске и растягиваем её колонку
+   до высоты истории ходов: оценка позиции и доска остаются одной группой. */
+@media(min-width:1201px){
+  .review-workspace{grid-template-columns:minmax(0,1.2fr) minmax(320px,.8fr);gap:22px;max-width:1400px}
+  .review-board-column{justify-content:center}
+}
