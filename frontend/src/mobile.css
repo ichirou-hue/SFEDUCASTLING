@@ -1030,8 +1030,7 @@
 
   .puzzle-nav-buttons,
   .puzzle-turn-indicator,
-  .puzzle-moves-summary,
-  .puzzle-quick-stats,
+  .puzzle-stats-strip,
   .puzzle-mode-card,
   .learning-topic-filter,
   .learning-crosslink {
@@ -1659,5 +1658,23 @@
 
   .side-pick-name {
     font-size: 16px;
+  }
+}
+
+/* Низкие телефоны: карточка задачи должна занимать меньше высоты, чтобы
+   её содержимое было видно целиком без прокрутки самого блока. */
+@media (max-width: 760px) and (max-height: 720px) {
+  .puzzle-info-panel {
+    gap: 8px;
+    padding: 14px 16px;
+  }
+
+  .puzzle-info-panel .puzzle-instruction,
+  .puzzle-mode-card p {
+    display: none;
+  }
+
+  .puzzle-stat strong.puzzle-moves-left-count {
+    font-size: 24px;
   }
 }

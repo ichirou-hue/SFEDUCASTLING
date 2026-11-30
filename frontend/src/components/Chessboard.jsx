@@ -16,6 +16,8 @@ import { playMoveSound } from "../moveSound.js";
 
 import { getCheckState, getKingCheckStyle } from "../chessStatus.js";
 import { promotionColorForMove } from "../promotion.js";
+import useBoardAnnotations from "../useBoardAnnotations.js";
+import BoardAnnotationCircles from "./BoardAnnotationCircles.jsx";
 import PromotionDialog from "./PromotionDialog.jsx";
 import {
   fetchMaiaMove,
@@ -279,6 +281,9 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
   const boardId = useId();
 
   const [fen, setFen] = useState(gameRef.current.fen());
+  const { circles, toggleCircle, handleBoardMouseDown } = useBoardAnnotations({
+    fen,
+  });
   const [moveHistory, setMoveHistory] = useState([]);
   const [turn, setTurn] = useState("w");
 
@@ -2757,9 +2762,13 @@ const fetchBestMove = useCallback(
     setDragFrom(null);
   }, []);
 
-  const handleSquareRightClick = useCallback(() => {
-    clearPremove();
-  }, [clearPremove]);
+  const handleSquareRightClick = useCallback(
+    (square) => {
+      clearPremove();
+      toggleCircle(square);
+    },
+    [clearPremove, toggleCircle],
+  );
 
   const isDraggablePiece = useCallback(
     ({ piece }) =>
@@ -3077,8 +3086,8 @@ const fetchBestMove = useCallback(
     customSquareStyles[sq] = {
       ...(customSquareStyles[sq] || {}),
       backgroundImage: targetPiece
-        ? "radial-gradient(circle, transparent 48%, rgba(100,80,40,0.25) 50%, rgba(100,80,40,0.25) 80%, transparent 82%)"
-        : "radial-gradient(circle, rgba(100,80,40,0.2) 15%, transparent 16%)",
+        ? "radial-gradient(circle, transparent 48%, rgba(20,50,33,0.4) 50%, rgba(20,50,33,0.4) 80%, transparent 82%)"
+        : "radial-gradient(circle, rgba(20,50,33,0.55) 15%, transparent 16%)",
       backgroundPosition: "center",
       backgroundSize: "100% 100%",
       backgroundRepeat: "no-repeat",
@@ -3262,6 +3271,7 @@ const fetchBestMove = useCallback(
             position: "relative",
             display: "inline-block",
           }}
+          onMouseDown={handleBoardMouseDown}
         >
           <ReactChessboard
             key={boardKey}
@@ -3475,6 +3485,12 @@ const fetchBestMove = useCallback(
             customSquareStyles={
               customSquareStyles
             }
+          />
+
+          <BoardAnnotationCircles
+            squares={circles}
+            boardWidth={boardWidth}
+            flipped={boardFlipped}
           />
 
           {dragGhost}

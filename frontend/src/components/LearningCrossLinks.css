@@ -53,15 +53,6 @@
     0 6px 16px rgba(34, 90, 115, 0.16);
 }
 
-.learning-crosslink-arrow {
-  display: inline-block;
-  transition: transform 0.16s ease;
-}
-
-.learning-crosslink--compact:hover .learning-crosslink-arrow {
-  transform: translateX(3px);
-}
-
 .learning-topic-filter {
   margin-top: 12px;
   padding: 10px 12px;

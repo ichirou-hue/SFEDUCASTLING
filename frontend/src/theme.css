@@ -746,6 +746,31 @@
   box-shadow: none;
 }
 
+/* Каталог дебютов: та же тёмная поверхность, что у панели чата, золотые
+   коды ECO и мятный акцент при наведении. Переопределяем только токены -
+   структура и геометрия живут в style.css. */
+:root[data-theme="dark"] .chat-catalog {
+  --catalog-surface: linear-gradient(145deg, #0a191c 0%, #071316 100%);
+  --catalog-border: var(--sf-line-strong);
+  --catalog-shadow:
+    0 22px 52px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(246, 244, 239, 0.05);
+  --catalog-ink: var(--sf-ink);
+  --catalog-ink-strong: var(--sf-ink-strong);
+  --catalog-muted: var(--sf-muted-2);
+  --catalog-gold: var(--sf-gold);
+  --catalog-gold-soft: var(--sf-gold-soft);
+  --catalog-line: var(--sf-line);
+  --catalog-hairline: rgba(213, 180, 118, 0.24);
+  --catalog-input: var(--sf-input);
+  --catalog-hover: var(--sf-green-soft);
+  --catalog-hover-border: rgba(141, 199, 155, 0.32);
+  --catalog-focus-border: var(--sf-gold);
+  --catalog-focus-ring: rgba(213, 180, 118, 0.16);
+  --catalog-scroll: rgba(155, 208, 166, 0.5);
+  --catalog-error: var(--sf-error);
+}
+
 /* =========================================================================
    ЗАДАЧИ
    ========================================================================= */
@@ -797,7 +822,6 @@
 }
 
 :root[data-theme="dark"] .puzzle-theme-label,
-:root[data-theme="dark"] .puzzle-quick-stat span,
 :root[data-theme="dark"] .puzzle-mode-card p,
 :root[data-theme="dark"] .puzzle-mode-level,
 :root[data-theme="dark"] .puzzle-mode-difficulty {
@@ -834,22 +858,25 @@
   box-shadow: 0 0 0 4px rgba(213, 180, 118, .24);
 }
 
-:root[data-theme="dark"] .puzzle-moves-summary,
-:root[data-theme="dark"] .puzzle-quick-stat {
+:root[data-theme="dark"] .puzzle-stat {
   border-color: var(--sf-line);
   background: var(--sf-soft-2);
   color: var(--sf-muted);
 }
 
-:root[data-theme="dark"] .puzzle-moves-left-count {
-  color: var(--sf-blue);
-}
-
-:root[data-theme="dark"] .puzzle-quick-stat strong {
+:root[data-theme="dark"] .puzzle-stat strong {
   color: var(--sf-ink-strong);
 }
 
-:root[data-theme="dark"] .puzzle-quick-stat strong.puzzle-streak-value--hot {
+:root[data-theme="dark"] .puzzle-stat strong.puzzle-moves-left-count {
+  color: var(--sf-blue);
+}
+
+:root[data-theme="dark"] .puzzle-stat span {
+  color: var(--sf-muted-2);
+}
+
+:root[data-theme="dark"] .puzzle-stat strong.puzzle-streak-value--hot {
   color: #ffbd74;
 }
 

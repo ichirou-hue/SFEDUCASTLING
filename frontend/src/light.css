@@ -820,6 +820,30 @@
   box-shadow: 0 2px 6px rgba(48, 65, 52, 0.08);
 }
 
+/* Каталог дебютов: тёплая бумага и зелёные чернила, как у остальных
+   карточек светлой темы. */
+:root[data-theme="light"] .chat-catalog {
+  --catalog-surface: linear-gradient(145deg, #fffdf8 0%, #f9f4e9 100%);
+  --catalog-border: rgba(160, 124, 54, 0.45);
+  --catalog-shadow:
+    var(--lt-shadow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --catalog-ink: var(--lt-ink);
+  --catalog-ink-strong: var(--lt-ink-strong);
+  --catalog-muted: var(--lt-muted-2);
+  --catalog-gold: var(--lt-gold-strong);
+  --catalog-gold-soft: var(--lt-gold-soft);
+  --catalog-line: var(--lt-line-gold);
+  --catalog-hairline: rgba(160, 124, 54, 0.32);
+  --catalog-input: var(--lt-input);
+  --catalog-hover: rgba(131, 183, 135, 0.18);
+  --catalog-hover-border: rgba(63, 122, 81, 0.3);
+  --catalog-focus-border: var(--lt-green);
+  --catalog-focus-ring: rgba(63, 122, 81, 0.16);
+  --catalog-scroll: rgba(63, 122, 81, 0.45);
+  --catalog-error: #9a3f38;
+}
+
 /* =========================================================================
    РАЗБОР ПАРТИЙ
    -------------------------------------------------------------------------
@@ -1085,4 +1109,40 @@
 
 :root[data-theme="light"] .review-local-games span {
   color: var(--lt-muted);
+}
+
+/* График оценки партии: бумажная палитра вместо тёмной. */
+:root[data-theme="light"] .review-chart-current {
+  border-color: var(--lt-line-gold);
+  background: var(--lt-gold-soft);
+  color: var(--lt-gold-strong);
+}
+
+:root[data-theme="light"] .review-chart-grid {
+  stroke: rgba(63, 122, 81, 0.14);
+}
+
+:root[data-theme="light"] .review-chart-axis {
+  fill: #6c7a72;
+}
+
+:root[data-theme="light"] .review-chart-tick {
+  stroke: #9aa8a0;
+}
+
+:root[data-theme="light"] .review-chart-guide {
+  stroke: rgba(160, 124, 54, 0.45);
+}
+
+:root[data-theme="light"] .review-chart-point {
+  fill: var(--lt-gold);
+}
+
+:root[data-theme="light"] .review-chart-point.is-selected {
+  fill: var(--lt-gold-strong);
+  stroke: #fffdf8;
+}
+
+:root[data-theme="light"] .review-chart-empty {
+  fill: var(--lt-muted-2);
 }
