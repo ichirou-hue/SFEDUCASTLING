@@ -1474,6 +1474,159 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
   }, [game, onStateChange, clearPremove]);
 
   /*
+   * Ход Maia3.
+   *
+   * Здесь Maia3 выступает именно как соперник.
+   *
+   * Объявлено выше handleChooseSide: тот передаёт makeAiMove в свои
+   * зависимости, а обращение к const до объявления - ошибка TDZ, из-за
+   * которой страница /play падала серым экраном.
+   */
+  const makeAiMove = useCallback(async () => {
+    if (game.isGameOver() || game.isDraw()) return;
+
+    /*
+     * Номер партии на момент вызова: после ответа движка сверяем -
+     * если партия успела смениться, ход применять нельзя.
+     */
+    const gen = gameGenRef.current;
+
+    setIsAiThinking(true);
+    setMaiaError("");
+
+    /*
+     * Пока Maia делает ход, старые стрелки сравнения убираем.
+     */
+    setStockfishArrow(null);
+    setMaiaArrow(null);
+
+    try {
+      /*
+       * Историю берём из живого объекта партии, а не из состояния React.
+       *
+       * moveHistory обновляется через setState, и в момент вызова
+       * замыкание держит значение с прошлого рендера - без только что
+       * сыгранного хода. Сервер получал историю, которая не сходилась
+       * с присланным FEN, писал "History FEN mismatch" и работал только
+       * с текущей позицией. Maia3 запущена с --use-uci-history и без
+       * истории играет вслепую: не видит, что было в партии, и её
+       * уровень резко падает.
+       */
+      const uciMoves = toUciMoves(game.history());
+
+      const data = await fetchMaiaMove(
+        game.fen(),
+        elo,
+        uciMoves,
+      );
+
+      /*
+       * Пока движок думал, могли начать новую партию или загрузить
+       * другой FEN - тогда этот ход уже не для текущей позиции.
+       */
+      if (gen !== gameGenRef.current) return;
+
+      if (data.error) {
+        // Хода соперника не будет - ждать предходу нечего.
+        clearPremove();
+        setMaiaError(data.error);
+        return;
+      }
+
+      const move = game.move({
+        from: data.from,
+        to: data.to,
+        promotion: "q",
+      });
+
+      if (!move) {
+        clearPremove();
+        setMaiaError("Maia3 вернула нелегальный ход. Позиция не изменена.");
+        return;
+      }
+
+      if (move) {
+        const currentFen = game.fen();
+
+        setFen(currentFen);
+
+        setLastMove({
+          from: data.from,
+          to: data.to,
+        });
+
+        buildMoveHistory(move.san);
+        takeSnapshot();
+        updateStatus();
+        showGameOverCard();
+
+        /*
+         * Позиция сменилась - подсветка выбора и псевдолегальные
+         * клетки от старой позиции больше не актуальны.
+         */
+        setSelectedSquare(null);
+        setLegalMovesForSelected([]);
+
+        playMoveSound();
+
+        /*
+         * Ход AI меняет позицию, поэтому оценку движка запрашиваем
+         * заново: иначе шкала отставала бы на полхода (показывала
+         * позицию сразу после хода игрока).
+         */
+        fetchEvalForPosition(currentFen);
+
+        if (typeof onStateChange === "function") {
+          onStateChange((prev) => ({
+            ...prev,
+            fen: currentFen,
+            moveHistory: [
+              ...(prev.moveHistory || []),
+              move.san,
+            ],
+            positionSnapshots: [
+              ...(prev.positionSnapshots || []),
+              currentFen,
+            ],
+            viewIndex: -1,
+            turn: game.turn(),
+          }));
+        }
+      }
+    } catch (err) {
+      console.error("Maia3 ошибка:", err);
+      const detail = err?.response?.data?.detail;
+      if (gen === gameGenRef.current) {
+        clearPremove();
+        if (typeof detail === "string") {
+          setMaiaError(detail);
+        } else if (err?.code === "ECONNABORTED") {
+          setMaiaError(
+            "Maia3 не ответила вовремя. Движок перезапущен - " +
+              "нажмите «Повторить», ход будет сделан.",
+          );
+        } else {
+          setMaiaError("Maia3 сейчас недоступна. Ход не был выполнен.");
+        }
+      }
+    } finally {
+      if (gen === gameGenRef.current) {
+        setIsAiThinking(false);
+      }
+    }
+  }, [
+    game,
+    elo,
+    buildMoveHistory,
+    takeSnapshot,
+    updateStatus,
+    onStateChange,
+    clearPremove,
+    fetchEvalForPosition,
+    showGameOverCard,
+  ]);
+
+  /*
    * Выбор стороны в меню при входе на страницу: доска разворачивается
    * так, чтобы игрок был внизу, и партия начинается заново. Если выбраны
    * чёрные, первый ход сделает Maia3 (эффект ниже - по начальной позиции
@@ -2025,155 +2178,6 @@ const fetchBestMove = useCallback(
     onStateChange,
   ],
 );
-
-  /*
-   * Ход Maia3.
-   *
-   * Здесь Maia3 выступает именно как соперник.
-   */
-  const makeAiMove = useCallback(async () => {
-    if (game.isGameOver() || game.isDraw()) return;
-
-    /*
-     * Номер партии на момент вызова: после ответа движка сверяем -
-     * если партия успела смениться, ход применять нельзя.
-     */
-    const gen = gameGenRef.current;
-
-    setIsAiThinking(true);
-    setMaiaError("");
-
-    /*
-     * Пока Maia делает ход, старые стрелки сравнения убираем.
-     */
-    setStockfishArrow(null);
-    setMaiaArrow(null);
-
-    try {
-      /*
-       * Историю берём из живого объекта партии, а не из состояния React.
-       *
-       * moveHistory обновляется через setState, и в момент вызова
-       * замыкание держит значение с прошлого рендера - без только что
-       * сыгранного хода. Сервер получал историю, которая не сходилась
-       * с присланным FEN, писал "History FEN mismatch" и работал только
-       * с текущей позицией. Maia3 запущена с --use-uci-history и без
-       * истории играет вслепую: не видит, что было в партии, и её
-       * уровень резко падает.
-       */
-      const uciMoves = toUciMoves(game.history());
-
-      const data = await fetchMaiaMove(
-        game.fen(),
-        elo,
-        uciMoves,
-      );
-
-      /*
-       * Пока движок думал, могли начать новую партию или загрузить
-       * другой FEN - тогда этот ход уже не для текущей позиции.
-       */
-      if (gen !== gameGenRef.current) return;
-
-      if (data.error) {
-        // Хода соперника не будет - ждать предходу нечего.
-        clearPremove();
-        setMaiaError(data.error);
-        return;
-      }
-
-      const move = game.move({
-        from: data.from,
-        to: data.to,
-        promotion: "q",
-      });
-
-      if (!move) {
-        clearPremove();
-        setMaiaError("Maia3 вернула нелегальный ход. Позиция не изменена.");
-        return;
-      }
-
-      if (move) {
-        const currentFen = game.fen();
-
-        setFen(currentFen);
-
-        setLastMove({
-          from: data.from,
-          to: data.to,
-        });
-
-        buildMoveHistory(move.san);
-        takeSnapshot();
-        updateStatus();
-        showGameOverCard();
-
-        /*
-         * Позиция сменилась - подсветка выбора и псевдолегальные
-         * клетки от старой позиции больше не актуальны.
-         */
-        setSelectedSquare(null);
-        setLegalMovesForSelected([]);
-
-        playMoveSound();
-
-        /*
-         * Ход AI меняет позицию, поэтому оценку движка запрашиваем
-         * заново: иначе шкала отставала бы на полхода (показывала
-         * позицию сразу после хода игрока).
-         */
-        fetchEvalForPosition(currentFen);
-
-        if (typeof onStateChange === "function") {
-          onStateChange((prev) => ({
-            ...prev,
-            fen: currentFen,
-            moveHistory: [
-              ...(prev.moveHistory || []),
-              move.san,
-            ],
-            positionSnapshots: [
-              ...(prev.positionSnapshots || []),
-              currentFen,
-            ],
-            viewIndex: -1,
-            turn: game.turn(),
-          }));
-        }
-      }
-    } catch (err) {
-      console.error("Maia3 ошибка:", err);
-      const detail = err?.response?.data?.detail;
-      if (gen === gameGenRef.current) {
-        clearPremove();
-        if (typeof detail === "string") {
-          setMaiaError(detail);
-        } else if (err?.code === "ECONNABORTED") {
-          setMaiaError(
-            "Maia3 не ответила вовремя. Движок перезапущен - " +
-              "нажмите «Повторить», ход будет сделан.",
-          );
-        } else {
-          setMaiaError("Maia3 сейчас недоступна. Ход не был выполнен.");
-        }
-      }
-    } finally {
-      if (gen === gameGenRef.current) {
-        setIsAiThinking(false);
-      }
-    }
-  }, [
-    game,
-    elo,
-    buildMoveHistory,
-    takeSnapshot,
-    updateStatus,
-    onStateChange,
-    clearPremove,
-    fetchEvalForPosition,
-    showGameOverCard,
-  ]);
 
   /*
    * Оценка текущей позиции. Шкала у доски по умолчанию показывает
