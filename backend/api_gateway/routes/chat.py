@@ -26,6 +26,7 @@ from backend.config.settings import settings
 from backend.db.session import get_db
 from backend.models.chat_message import ChatMessage
 from backend.models.user import User
+from backend.services.opening_explorer import resolve_opening
 
 router = APIRouter(tags=["chat"])
 
@@ -202,7 +203,11 @@ SYSTEM_PROMPT = (
     "Не используй длинные и типографские тире. При необходимости ставь обычный дефис (-).\n"
     "Если пользователь здоровается или спрашивает не о шахматах, ответь "
     "дружелюбно и мягко направь к шахматам.\n"
-    "Если вопрос о шахматах, отвечай с опорой на позицию (FEN).\n\n"
+    "Если вопрос о шахматах, отвечай с опорой на позицию (FEN).\n"
+    "Если в контексте указан дебют позиции, используй именно его название. "
+    "Не отвечай, что дебют не найден, если название дано в контексте.\n"
+    "Если в контексте указан лучший ход Stockfish, рекомендуй именно его и не "
+    "предлагай другой ход: стрелка на доске всегда показывает этот ход.\n\n"
     "Когда полезно показать шахматную позицию, добавь в самый конец ответа "
     "отдельной строкой маркер доски:\n"
     "[ДОСКА: <FEN>]\n"
@@ -214,6 +219,24 @@ SYSTEM_PROMPT = (
     "производи её из уже сыгранных ходов.\n"
     "- если позиция не нужна, не добавляй маркер вовсе."
 )
+
+
+def _opening_fact(fen: str, moves: list[str] | None) -> str | None:
+    """Название дебюта одной строкой для промпта чата."""
+    try:
+        opening = resolve_opening(fen, moves)
+    except Exception:
+        return None
+    if not opening:
+        return None
+    title = opening.get("name_ru") or opening.get("name") or ""
+    if not title:
+        return None
+    eco = opening.get("eco") or ""
+    fact = f"{title} ({eco})" if eco else title
+    if opening.get("off_book"):
+        fact += "; позиция уже вне книги дебютов, название взято по ходу партии"
+    return fact
 
 
 def _chat_engines() -> list[tuple[str, object]]:
@@ -261,6 +284,19 @@ async def chat_ask(
 
     db.add(ChatMessage(role="user", text=sanitize_text(req.message), user_id=uid))
 
+    # Лучший ход считает сервер, а не модель: стрелка под доской и текст
+    # подсказки должны называть один и тот же ход. Раньше модель предлагала
+    # свой ход, а стрелка показывала ход Stockfish - «подсказка в чате» и
+    # «подсказка под доской» расходились.
+    position_arrow = None
+    if not req.is_greeting and req.fen.strip() and _mentions_position(req.message):
+        try:
+            chess.Board(req.fen)
+        except ValueError:
+            position_arrow = None
+        else:
+            position_arrow = await run_in_threadpool(_best_move_arrow, req.fen)
+
     engines = _chat_engines()
     if not engines:
         reply_text = (
@@ -274,6 +310,17 @@ async def chat_ask(
             user_content = f"Текущая позиция (FEN): {req.fen}\n"
             if req.moves:
                 user_content += f"История ходов: {' '.join(req.moves[-10:])}\n"
+            # Дебют считает сервер по базе ECO, а не модель: так ответ про
+            # дебют не превращается в «Дебют не найден в базе», даже когда
+            # последний ход вывел партию из книги.
+            opening = _opening_fact(req.fen, req.moves)
+            if opening:
+                user_content += f"Дебют: {opening}\n"
+            if position_arrow:
+                user_content += (
+                    f"Лучший ход Stockfish: {position_arrow['san']} "
+                    f"({position_arrow['uci']})\n"
+                )
             user_content += f"Вопрос: {req.message}"
 
         messages = [
@@ -328,6 +375,16 @@ async def chat_ask(
 
     arrow = None
     if board_fen is not None:
-        arrow = await run_in_threadpool(_best_move_arrow, board_fen)
+        # Позиция из маркера модели может отличаться от доски игрока:
+        # стрелку считаем заново только для неё, иначе переиспользуем
+        # ход, который уже назвали модели в контексте.
+        if (
+            position_arrow is not None
+            and req.fen.strip()
+            and board_fen == chess.Board(req.fen).fen()
+        ):
+            arrow = position_arrow
+        else:
+            arrow = await run_in_threadpool(_best_move_arrow, board_fen)
 
     return {"reply": reply_text, "fen": board_fen, "arrow": arrow}

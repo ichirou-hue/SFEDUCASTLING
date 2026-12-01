@@ -296,7 +296,7 @@ function NicknameSection({ profile, onChanged }) {
   );
 }
 
-export default function UserProfilePage({ user, onUserChange }) {
+export default function UserProfilePage({ user, onUserChange, onOpenOnboarding }) {
   const navigate = useNavigate();
   const [profile, setProfile] = useState(user || null);
   const [loading, setLoading] = useState(Boolean(user));
@@ -432,16 +432,26 @@ export default function UserProfilePage({ user, onUserChange }) {
                 стартовая оценка не требуется (бэкенд отвечает 403), поэтому
                 им кнопку не показываем вообще. Во время загрузки свежих
                 данных кнопку тоже не показываем, чтобы она не мигала тем,
-                кто тест уже прошёл (начальный profile из кэша). */}
+                кто тест уже прошёл (начальный profile из кэша).
+
+                Без анкеты тест не стартует (бэкенд отвечает 409), поэтому
+                сначала ведём на анкету, а не на /level-test: раньше кнопка
+                отправляла в тупик - страница теста показывала отказ. */}
             {!loading &&
               !profile?.assessment_completed &&
               profile?.role !== "admin" && (
               <button
                 type="button"
                 className="user-profile-level-test-btn"
-                onClick={() => navigate("/level-test")}
+                onClick={() =>
+                  profile?.onboarding_completed
+                    ? navigate("/level-test")
+                    : onOpenOnboarding?.()
+                }
               >
-                Пройти проверку уровня
+                {profile?.onboarding_completed
+                  ? "Пройти проверку уровня"
+                  : "Заполнить анкету"}
               </button>
             )}
           </div>

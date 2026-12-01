@@ -126,6 +126,39 @@
   color: #6b5a37;
 }
 
+/* Привязанный аккаунт: показываем до вопросов, чтобы ученик не вводил
+   рейтинг руками, если аккаунт уже привязан. */
+.onb-linked-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px solid #e6e0d2;
+  border-radius: 10px;
+  background: #faf8f4;
+  font-size: 14px;
+  color: #444;
+}
+.onb-linked-platform {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(201, 169, 110, 0.18);
+  color: #6b5a37;
+  font-size: 12px;
+  font-weight: 600;
+}
+.onb-linked-name {
+  font-weight: 600;
+  color: #333;
+  overflow-wrap: anywhere;
+}
+.onb-linked-rating {
+  margin-left: auto;
+  color: #6b5a37;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Радио-кнопки */
 .onb-options {
   display: flex;

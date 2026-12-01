@@ -173,11 +173,13 @@ class TestDeepMatch:
         assert resp.status_code == 200
         assert resp.json()["opening"]["name"] == "Sicilian Deep"
 
-    def test_shallow_position_prefers_deep_line(self):
+    def test_intermediate_position_gets_family_root(self):
+        # 1.e4 встречается внутри обеих линий, но концом линии не является:
+        # ответом должно быть семейство, а не случайная длинная вариация.
         with patch(MATCH_ANCHOR, NEW_OPENINGS):
             resp = client.get("/api/knowledge/opening", params={"fen": AFTER_E4})
         assert resp.status_code == 200
-        assert resp.json()["opening"]["name"] == "Sicilian Deep"
+        assert resp.json()["opening"]["name"] == "Sicilian Shallow"
 
     def test_check_move_book_next(self):
         with patch(MATCH_ANCHOR, NEW_OPENINGS):
@@ -205,3 +207,53 @@ class TestDeepMatch:
         data = resp.json()
         assert data["in_theory"] is True
         assert data["next_moves"] == ["g1f3"]
+
+
+# Позиция уже вне книги (после 3.d4 сыгран a3), но история ходов известна.
+OFF_BOOK_FEN = "rnbqkbnr/pp2pppp/3p4/2p5/3PP3/P4N2/1PP2PPP/RNBQKB1R b KQkq - 0 4"
+OFF_BOOK_MOVES = "e2e4,c7c5,g1f3,d7d6,d2d4,a2a3"
+
+
+class TestOffBookOpening:
+    def test_history_resolves_opening_outside_book(self):
+        with patch(MATCH_ANCHOR, NEW_OPENINGS):
+            resp = client.get(
+                "/api/knowledge/opening",
+                params={"fen": OFF_BOOK_FEN, "moves": OFF_BOOK_MOVES},
+            )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["opening"]["name"] == "Sicilian Deep"
+        assert data["off_book"] is True
+        assert data["opening"]["ply"] == 5
+
+    def test_san_history_is_accepted(self):
+        with patch(MATCH_ANCHOR, NEW_OPENINGS):
+            resp = client.get(
+                "/api/knowledge/opening",
+                params={"fen": OFF_BOOK_FEN, "moves": "e4 c5 Nf3 d6 d4 a3"},
+            )
+        assert resp.status_code == 200
+        assert resp.json()["opening"]["name"] == "Sicilian Deep"
+
+    def test_without_history_reports_position_outside_book(self):
+        with patch(MATCH_ANCHOR, NEW_OPENINGS):
+            resp = client.get("/api/knowledge/opening", params={"fen": OFF_BOOK_FEN})
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["opening"] is None
+        assert "вне книги дебютов" in data["message"]
+
+    def test_explorer_accepts_move_history(self):
+        with (
+            patch(MATCH_ANCHOR, NEW_OPENINGS),
+            patch("backend.services.opening_explorer.fetch_masters", return_value=None),
+        ):
+            resp = client.get(
+                "/api/knowledge/explorer",
+                params={"fen": OFF_BOOK_FEN, "moves": OFF_BOOK_MOVES},
+            )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["opening"]["name"] == "Sicilian Deep"
+        assert data["opening"]["off_book"] is True

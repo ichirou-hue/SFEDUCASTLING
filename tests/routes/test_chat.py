@@ -227,6 +227,27 @@ class TestChatAsk:
             "to": "e4",
         }
 
+    def test_ask_gives_model_the_same_move_as_the_arrow(self):
+        """Подсказка в чате и стрелка под доской должны называть один ход."""
+        engine = MagicMock()
+        engine.chat.return_value = "Играйте ход из контекста."
+        fake_sf = MagicMock()
+        fake_sf.get_best_move.return_value = "e2e4"
+        with patch("backend.api_gateway.routes.chat.get_gigachess", return_value=engine), \
+                patch("backend.api_gateway.routes.chat.ensure_stockfish", return_value=fake_sf), \
+                patch("backend.api_gateway.routes.chat.stockfish_lock"):
+            resp = client.post("/api/chat/ask", json={
+                "message": "Какой лучший ход?",
+                "fen": START_FEN,
+                "is_greeting": False,
+            })
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["arrow"]["san"] == "e4"
+        prompt = engine.chat.call_args.args[0]
+        user_content = prompt[-1]["content"]
+        assert "Лучший ход Stockfish: e4 (e2e4)" in user_content
+
     def test_ask_greeting_has_no_arrow(self):
         engine = MagicMock()
         engine.chat.return_value = "Привет!"

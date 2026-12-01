@@ -682,8 +682,18 @@ export async function fetchOpeningByFen(fen) {
   return data;
 }
 
-export async function fetchOpeningExplorer(fen, limit = 12) {
-  const { data } = await api.get("/api/knowledge/explorer", { params: { fen, limit } });
+export async function fetchOpeningExplorer(fen, limit = 12, moves = []) {
+  // ``moves`` - сыгранные ходы (SAN или UCI). Без них дебют определяется
+  // только пока партия идёт по книге: позиция вне базы ECO остаётся без
+  // названия, хотя по истории видно, из какого дебюта партия пришла.
+  const history = Array.isArray(moves) ? moves.filter(Boolean) : [];
+  const { data } = await api.get("/api/knowledge/explorer", {
+    params: {
+      fen,
+      limit,
+      moves: history.length ? history.join(",") : undefined,
+    },
+  });
   return data;
 }
 

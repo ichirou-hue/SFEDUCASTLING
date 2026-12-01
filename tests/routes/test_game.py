@@ -190,6 +190,67 @@ class _HangingMaiaEngine:
         raise chess.engine.EngineTerminatedError("too late")
 
 
+class _RecordingOptionsMaiaEngine:
+    """Заглушка Maia3, которая запоминает параметры UCI перед ходом."""
+
+    def __init__(self, move: chess.Move):
+        self.move = move
+        self.options: dict | None = None
+
+    def configure(self, options: dict) -> None:
+        self.options = dict(options)
+
+    def play(self, board: chess.Board, limit=None):
+        class _Result:
+            def __init__(self, move: chess.Move):
+                self.move = move
+
+        return _Result(self.move)
+
+
+class TestMaiaLevelCalibration:
+    """Уровень интерфейса должен доходить до Maia3 как есть.
+
+    Maia3 обучена предсказывать ходы людей и получает Elo отдельным
+    условием (интерполяция 0..5000). Значит её распределение ходов уже
+    соответствует заявленному рейтингу, и температура должна быть 1.0:
+    любая другая шкала сдвигает силу в сторону от выбранного уровня.
+    """
+
+    def test_temperature_is_constant_for_every_level(self):
+        from backend.api_gateway.state import elo_to_temperature
+
+        assert {elo_to_temperature(elo) for elo in range(800, 2601, 100)} == {1.0}
+
+    def test_level_is_passed_to_the_engine_unchanged(self, monkeypatch):
+        from backend.api_gateway.routes import game as game_routes
+
+        engine = _RecordingOptionsMaiaEngine(chess.Move.from_uci("e2e4"))
+        monkeypatch.setattr(game_routes, "get_maia3", lambda: engine)
+
+        for elo in (800, 1500, 2600):
+            engine.options = None
+            move = game_routes._play_maia(engine, chess.Board(), elo)
+            assert move == chess.Move.from_uci("e2e4")
+            assert engine.options == {
+                "Elo": elo,
+                "SelfElo": elo,
+                "OppoElo": elo,
+                "Temperature": 1.0,
+            }
+
+    def test_progress_levels_match_reward_table(self):
+        from backend.api_gateway.routes.game import MAIA_PROGRESS_LEVELS
+        from backend.services.gigacoin_service import (
+            MAIA_LOSS_COINS,
+            MAIA_WIN_COINS,
+        )
+
+        assert MAIA_PROGRESS_LEVELS == tuple(range(800, 2601, 100))
+        assert tuple(MAIA_WIN_COINS) == MAIA_PROGRESS_LEVELS
+        assert tuple(MAIA_LOSS_COINS) == MAIA_PROGRESS_LEVELS
+
+
 class TestMaiaHistory:
     """Maia3 запущена с --use-uci-history и без истории играет вслепую.
 

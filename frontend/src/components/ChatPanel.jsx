@@ -425,7 +425,7 @@ export default function ChatPanel({
       return;
     }
     try {
-      const data = await fetchOpeningExplorer(fen);
+      const data = await fetchOpeningExplorer(fen, 12, currentMoves || []);
       const opening = data?.opening;
       const popularMove = data?.moves?.[0];
       const title = opening ? `${opening.name_ru || opening.name}${opening.eco ? ` (${opening.eco})` : ""}` :

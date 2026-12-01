@@ -218,6 +218,22 @@ def test_search_requires_base():
     assert data["error"] == "База знаний не загружена"
 
 
+def test_message_explains_position_outside_the_book():
+    """Позиция с продолжениями, но без линии ECO, не должна молчать.
+
+    Раньше ``message`` оставался None, и фронтенд подставлял «Дебют не
+    найден в базе», хотя дебют просто вышел из книги.
+    """
+    assert opening_explorer._explorer_message({"name": "x"}, None) is None
+    assert (
+        opening_explorer._explorer_message(None, "нет продолжений")
+        == "нет продолжений"
+    )
+    message = opening_explorer._explorer_message(None, None)
+    assert "вне книги" in message
+    assert "не найден" not in message.lower()
+
+
 def test_invalid_fen_is_reported():
     data = opening_explorer.explore("not-a-fen", online=False)
 

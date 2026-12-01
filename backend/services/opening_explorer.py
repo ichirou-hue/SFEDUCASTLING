@@ -47,6 +47,7 @@ class _Index:
         openings: list[dict],
     ) -> None:
         self.continuations = continuations
+        # Точные названия: только концы линий базы.
         self.names = names
         self.openings = openings
 
@@ -57,7 +58,7 @@ _index_token: int | None = None
 _index_generation = 0
 
 _cache_lock = threading.Lock()
-_cache: dict[tuple[int, str, int, bool], tuple[float, dict[str, Any]]] = {}
+_cache: dict[tuple[Any, ...], tuple[float, dict[str, Any]]] = {}
 
 
 def _split_key(fen: str) -> tuple[str, str | None]:
@@ -129,8 +130,11 @@ def _build_index(openings: list[dict]) -> _Index:
                     (turn, moves[index], order, index)
                 )
 
-            # Название позиции - только для конца линии: иначе стартовая
-            # позиция получала бы имя самого длинного дебюта из базы.
+            # Название позиции - только для конца линии: иначе позиция
+            # получала бы имя более длинного дебюта, который через неё
+            # проходит, а стартовая - имя самого длинного дебюта базы.
+            # Для промежуточных позиций дебют восстанавливается по истории
+            # ходов (см. resolve_opening).
             if index == len(fens) - 1:
                 previous = names.get(board_key)
                 if previous is None or total > previous[3]:
@@ -220,17 +224,72 @@ def _local_moves(index: _Index, fen: str) -> list[dict[str, Any]]:
     return moves
 
 
-def _opening_for(index: _Index | None, fen: str) -> dict[str, str] | None:
+def resolve_opening(
+    fen: str,
+    moves: list[str] | tuple[str, ...] | None = None,
+) -> dict[str, Any] | None:
+    """Дебют для позиции: точное совпадение, иначе история ходов.
+
+    Порядок такой:
+
+    1. Позиция есть в книге - ответ точный.
+    2. Есть история ходов - берём самую глубокую книжную позицию из неё:
+       так дебют остаётся определённым, даже когда последний ход вывел
+       партию из теории.
+
+    Подбор «похожей» позиции без истории намеренно не делается: соседние
+    расстановки отличаются одной-двумя фигурами, и эвристика уверенно
+    выдавала чужие дебюты (например, ферзевый гамбит для 1.d4 Nf6 2.Nc3 e6
+    3.e4). Лучше честно сказать, что позиция вне книги, чем назвать
+    неверный дебют.
+    """
+    index = _get_index()
     if index is None:
         return None
-    meta = index.names.get(_position_key(fen))
-    if not meta or not meta[1]:
+    try:
+        board = chess.Board(fen)
+    except ValueError:
         return None
-    return {
-        "eco": meta[0],
-        "name": meta[1],
-        "name_ru": meta[2] or _translate(meta[1]),
-    }
+
+    placement = _position_key(board.fen())
+    if not placement or placement == chess.Board().board_fen():
+        # Начальная позиция есть в каждой линии базы, но дебюта ещё нет.
+        return None
+
+    meta = index.names.get(placement)
+    if meta and meta[1]:
+        return {
+            "eco": meta[0],
+            "name": meta[1],
+            "name_ru": meta[2] or _translate(meta[1]),
+            "ply": None,
+            "off_book": False,
+            "approximate": False,
+        }
+
+    if moves:
+        replay = chess.Board()
+        best: tuple[int, tuple[str, str, str, int]] | None = None
+        for ply, uci in enumerate(moves, start=1):
+            try:
+                replay.push_uci(str(uci))
+            except ValueError:
+                break
+            found = index.names.get(_position_key(replay.fen()))
+            if found and found[1]:
+                best = (ply, found)
+        if best is not None:
+            ply, found = best
+            return {
+                "eco": found[0],
+                "name": found[1],
+                "name_ru": found[2] or _translate(found[1]),
+                "ply": ply,
+                "off_book": True,
+                "approximate": False,
+            }
+
+    return None
 
 
 def fetch_masters(fen: str, *, limit: int = DEFAULT_LIMIT) -> dict[str, Any] | None:
@@ -335,13 +394,42 @@ def _merge_moves(
     return merged
 
 
-def explore(fen: str, *, limit: int = DEFAULT_LIMIT, online: bool = True) -> dict[str, Any]:
+def _explorer_message(opening: dict | None, error: str | None) -> str | None:
+    """Текст для чата вместо ложного «Дебют не найден».
+
+    Если название определено - сообщение не нужно. Если позиции нет в базе
+    совсем - отдаём причину из ``error``. Остаётся третий случай: продолжения
+    в статистике есть, а точной линии ECO для позиции нет. Раньше здесь был
+    ``None``, и фронтенд подставлял «Дебют не найден в базе», хотя позиция
+    просто вышла из книги.
+    """
+    if opening is not None:
+        return None
+    if error:
+        return error
+    return (
+        "Позиция вне книги дебютов: точного названия линии нет, "
+        "а продолжения ниже взяты из статистики партий."
+    )
+
+
+def explore(
+    fen: str,
+    *,
+    limit: int = DEFAULT_LIMIT,
+    online: bool = True,
+    history: list[str] | tuple[str, ...] | None = None,
+) -> dict[str, Any]:
     """Продолжения из позиции ``fen``.
 
     ``online=False`` нужен для офлайн-режима и тестов: остаётся только
     локальная база ECO.
+
+    ``history`` - сыгранные ходы (UCI). Если позиция уже вышла из книги,
+    по истории видно, из какого дебюта партия пришла.
     """
     limit = max(1, min(int(limit), MAX_LIMIT))
+    history_key = tuple(str(move) for move in (history or ()))
     try:
         board = chess.Board(fen)
     except ValueError:
@@ -353,12 +441,13 @@ def explore(fen: str, *, limit: int = DEFAULT_LIMIT, online: bool = True) -> dic
             "stats_available": False,
             "total_games": 0,
             "error": "Некорректный FEN",
+            "message": "Некорректный FEN",
         }
 
     normalised_fen = board.fen()
     index = _get_index()
     generation = _index_generation
-    cache_key = (generation, _position_key(normalised_fen), limit, online)
+    cache_key = (generation, _position_key(normalised_fen), limit, online, history_key)
 
     now = time.monotonic()
     with _cache_lock:
@@ -374,7 +463,7 @@ def explore(fen: str, *, limit: int = DEFAULT_LIMIT, online: bool = True) -> dic
     if moves and any(int(move.get("games") or 0) > 0 for move in moves):
         moves.sort(key=lambda item: -int(item.get("games") or 0))
 
-    opening = _opening_for(index, normalised_fen)
+    opening = resolve_opening(normalised_fen, history)
     if opening is None and masters:
         master_opening = masters.get("opening") or {}
         if master_opening.get("name"):
@@ -382,6 +471,9 @@ def explore(fen: str, *, limit: int = DEFAULT_LIMIT, online: bool = True) -> dic
                 "eco": master_opening.get("eco") or "",
                 "name": master_opening["name"],
                 "name_ru": _translate(master_opening["name"]),
+                "ply": None,
+                "off_book": False,
+                "approximate": False,
             }
 
     stats_available = bool(masters and (masters.get("moves") or []))
@@ -410,6 +502,10 @@ def explore(fen: str, *, limit: int = DEFAULT_LIMIT, online: bool = True) -> dic
         "stats_available": stats_available,
         "total_games": total_games,
         "error": error,
+        # Фронтенд показывает в чате именно ``message``, а сервис исторически
+        # возвращал ``error``: из-за этого на любой позиции вне книги в чат
+        # попадало «Дебют не найден», даже когда дебют определён выше.
+        "message": _explorer_message(opening, error),
     }
 
     ttl = CACHE_TTL if stats_available else FAILED_CACHE_TTL

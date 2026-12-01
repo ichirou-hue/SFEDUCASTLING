@@ -508,7 +508,13 @@ export default function App() {
         />
         <Route
           path="/profile"
-          element={<UserProfilePage user={user} onUserChange={setUser} />}
+          element={
+            <UserProfilePage
+              user={user}
+              onUserChange={setUser}
+              onOpenOnboarding={() => setShowOnboarding(true)}
+            />
+          }
         />
         <Route
           path="/gigacoins"

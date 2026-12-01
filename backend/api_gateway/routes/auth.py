@@ -598,6 +598,39 @@ async def _linked_rating(db: AsyncSession, user_id: int) -> dict[str, Any] | Non
     }
 
 
+async def _linked_account_summary(
+    db: AsyncSession, user_id: int
+) -> dict[str, Any] | None:
+    """Привязанный шахматный аккаунт для показа в анкете.
+
+    ``_linked_rating`` берёт только подтверждённый рейтинг: он влияет на
+    стартовую оценку, поэтому недоверенные данные туда не попадают. Но сама
+    привязка (Lichess/Chess.com) существует и до OAuth-подтверждения, и
+    анкета должна её показывать - иначе ученик видит пустой вопрос Q2 и
+    заполняет его вручную, хотя аккаунт уже привязан.
+    """
+    account = await db.scalar(
+        select(UserChessAccount)
+        .where(UserChessAccount.user_id == user_id)
+        .order_by(
+            UserChessAccount.verified.desc(),
+            UserChessAccount.updated_at.desc(),
+            UserChessAccount.id.desc(),
+        )
+    )
+    if account is None:
+        return None
+    return {
+        "platform": account.platform,
+        "username": account.username,
+        "rating": account.rating,
+        "rating_type": account.rating_type,
+        "rating_scale": account.rating_scale,
+        "verified": bool(account.rating_trusted),
+        "verification_status": account.verification_status,
+    }
+
+
 @router.post("/onboarding")
 async def save_onboarding(
     req: OnboardingRequest,
@@ -644,12 +677,19 @@ async def save_onboarding(
         user.skill_band = None
         user.assessment_completed_at = None
 
+    linked_account = await _linked_account_summary(db, user.id)
+
     onboarding = {
         "answers": payload,
         "prior_band": prior_band,
         "linked_rating": linked,
         "submitted_at": datetime.now(UTC).isoformat(),
     }
+    if linked_account:
+        # Привязка сохраняется в анкете даже без OAuth: её нужно показывать
+        # пользователю, а рейтинг из неё по-прежнему берётся только после
+        # подтверждения (linked_rating выше).
+        onboarding["linked_account"] = linked_account
     if placement:
         onboarding["placement"] = placement
     user.onboarding = onboarding
@@ -663,6 +703,7 @@ async def save_onboarding(
     return {
         "message": "Анкета сохранена",
         "user": user.public(),
+        "linked_account": linked_account,
         "gigacoins_earned": gigacoins_earned,
         "gigacoins_balance": int(user.gigacoins or 0),
     }

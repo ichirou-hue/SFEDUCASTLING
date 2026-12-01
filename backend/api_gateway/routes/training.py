@@ -21,11 +21,10 @@ from backend.models.training_lesson import TrainingLesson
 from backend.models.training_module import TrainingModule
 from backend.models.user import User
 from backend.services.gigacoin_service import (
-    TRAINING_FIRST_CORRECT,
-    TRAINING_REPEAT,
     award_gigacoins,
-    moscow_today,
+    training_solve_reward,
 )
+from backend.services.local_time import local_today, to_local_date
 from backend.services.training_course_data import (
     LEVEL_LABELS,
     locked_module_slugs,
@@ -366,15 +365,21 @@ async def check_task(
         player_rating=effective_player_rating(user),
     )
 
-    previously_solved = False
+    # Даты прошлых верных решений. Повторная награда положена только
+    # за возврат к задаче в другой день: иначе достаточно решить задачу,
+    # уйти на следующую и вернуться за монетой ещё раз.
+    solved_dates: list = []
     if result.correct:
-        previously_solved = await db.scalar(
-            select(TrainingAttempt.id).where(
-                TrainingAttempt.user_id == user.id,
-                TrainingAttempt.task_id == task.id,
-                TrainingAttempt.correct.is_(True),
-            ).limit(1)
-        ) is not None
+        solved_dates = [
+            to_local_date(value)
+            for value in (await db.scalars(
+                select(TrainingAttempt.created_at).where(
+                    TrainingAttempt.user_id == user.id,
+                    TrainingAttempt.task_id == task.id,
+                    TrainingAttempt.correct.is_(True),
+                )
+            )).all()
+        ]
 
     attempt = await save_attempt(
         db,
@@ -403,18 +408,18 @@ async def check_task(
 
     gigacoins_earned = 0
     if result.correct:
-        if previously_solved:
-            today = moscow_today().isoformat()
-            reward_reason = "training_repeat"
-            reward_ref = f"{task.id}:{today}"
-            reward_amount = TRAINING_REPEAT
-        else:
-            reward_reason = "training_first"
-            reward_ref = str(task.id)
-            reward_amount = TRAINING_FIRST_CORRECT
-        gigacoins_earned += await award_gigacoins(
-            db, user, reward_reason, reward_ref, reward_amount
-        )
+        today = local_today()
+        reward = training_solve_reward(solved_dates, today)
+        if reward is not None:
+            reward_reason, reward_amount = reward
+            reward_ref = (
+                str(task.id)
+                if reward_reason == "training_first"
+                else f"{task.id}:{today.isoformat()}"
+            )
+            gigacoins_earned += await award_gigacoins(
+                db, user, reward_reason, reward_ref, reward_amount
+            )
 
         module_id = await db.scalar(
             select(TrainingLesson.module_id)
