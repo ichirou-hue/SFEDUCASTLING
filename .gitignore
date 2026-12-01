@@ -151,3 +151,20 @@ frontend/dist/version.json
 *.swp
 *.swo
 *~
+
+# Security headers installer and local audit output
+/security_headers_installer/
+/security_log_audit.txt
+/GigaChess_HTTP_Security_*.zip
+
+# Temporary analytics installers
+/admin_analytics_installer/
+/analytics_timezone_fix_v1/
+/GigaChess_Analytics_PostgreSQL_Timestamp_Fix_V1.zip
+
+# Temporary security installer
+/security_headers_installer/
+
+# Local security audit artifacts
+/security_log_audit.txt
+/security_runtime.log

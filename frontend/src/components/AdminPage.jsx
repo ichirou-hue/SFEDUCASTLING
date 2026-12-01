@@ -6,6 +6,7 @@ import {
   updateUserRole,
 } from "../api.js";
 import AdminDocumentsPanel from "./AdminDocumentsPanel.jsx";
+import AdminAnalyticsPanel from "./AdminAnalyticsPanel.jsx";
 import SiteFooter from "./SiteFooter.jsx";
 import "./AdminPage.css";
 
@@ -214,8 +215,11 @@ export default function AdminPage({ user, onUserChange }) {
       <nav className="admin-section-nav" aria-label="Разделы администрирования">
         <button type="button" className={`admin-section-tab ${adminSection === "users" ? "admin-section-tab--active" : ""}`} onClick={() => setAdminSection("users")}>Пользователи и статистика</button>
         <button type="button" className={`admin-section-tab ${adminSection === "documents" ? "admin-section-tab--active" : ""}`} onClick={() => setAdminSection("documents")}>Внутренние документы</button>
+        <button type="button" className={`admin-section-tab ${adminSection === "analytics" ? "admin-section-tab--active" : ""}`} onClick={() => setAdminSection("analytics")}>Аналитика</button>
       </nav>
-      {adminSection === "documents" ? (
+      {adminSection === "analytics" ? (
+        <AdminAnalyticsPanel />
+      ) : adminSection === "documents" ? (
         <AdminDocumentsPanel />
       ) : (
         <>

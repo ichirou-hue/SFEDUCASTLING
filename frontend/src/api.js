@@ -830,3 +830,9 @@ export async function deleteAdminInternalDocument(id) {
   const { data } = await api.delete(`/api/admin/internal-documents/${encodeURIComponent(id)}`);
   return data;
 }
+
+// === Админ: статистика платформы ===
+export async function fetchAdminAnalytics(months = 12) {
+  const { data } = await api.get("/api/admin/analytics", { params: { months } });
+  return data;
+}

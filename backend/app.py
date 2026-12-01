@@ -5,6 +5,9 @@
 """
 
 import os
+from backend.api_gateway.log_redaction import install_safe_log_redaction
+install_safe_log_redaction()  # Avoid leaking secrets during engine setup
+from backend.api_gateway.security_headers import SecurityHeadersMiddleware
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -47,6 +50,7 @@ from backend.api_gateway.routes.chess_oauth import router as chess_oauth_router
 from backend.api_gateway.routes.learning import router as learning_router
 from backend.api_gateway.routes.training import router as training_router
 from backend.api_gateway.routes.admin_documents import router as admin_documents_router
+from backend.api_gateway.routes.admin_analytics import router as admin_analytics_router
 from backend.api_gateway.routes.admin import router as admin_router
 from backend.api_gateway.routes.health import router as health_router
 from backend.api_gateway.routes.gigacoins import router as gigacoins_router
@@ -102,6 +106,9 @@ app.add_middleware(
     expose_headers=["Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining"],
 )
 
+# Apply to every HTTP response (including CORS preflight and SPA files).
+app.add_middleware(SecurityHeadersMiddleware)
+
 # Подключаем маршруты, разбитые по доменам
 app.include_router(game_router)
 app.include_router(analysis_router)
@@ -117,6 +124,7 @@ app.include_router(chess_oauth_router)
 app.include_router(learning_router)
 app.include_router(training_router)
 app.include_router(admin_router)
+app.include_router(admin_analytics_router)
 app.include_router(admin_documents_router)
 app.include_router(health_router)
 app.include_router(gigacoins_router)
