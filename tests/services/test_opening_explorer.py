@@ -46,6 +46,19 @@ SMALL_BASE = {
 }
 
 
+# Редкий первый ход стоит в базе раньше e4: порядок продолжений должен
+# задавать не порядок базы, а число линий с этим ходом.
+RARE_FIRST_BASE = {
+    "openings": [
+        _entry("A00", "Amar Opening", ["Nh3"], "Дебют Амара"),
+        _entry("A40", "Queen's Pawn Game", ["d4"], "Дебют ферзевой пешки"),
+        _entry("B00", "King's Pawn Game", ["e4"], "Дебют королевской пешки"),
+        _entry("B20", "Sicilian Defense", ["e4", "c5"], "Сицилианская защита"),
+        _entry("C20", "King's Pawn Game: Open Game", ["e4", "e5"], "Открытая игра"),
+    ]
+}
+
+
 @pytest.fixture(autouse=True)
 def _reset():
     opening_explorer.reset_cache()
@@ -67,6 +80,26 @@ def test_start_position_lists_all_first_moves(base):
     assert [move["san"] for move in data["moves"]] == ["e4", "d4"]
     assert data["moves"][0]["name"] == "King's Pawn Game"
     assert data["opening"] is None
+
+
+def test_local_moves_are_ordered_by_popularity_not_base_order():
+    """Редкий ход из начала базы не должен становиться топовым продолжением."""
+    with patch("backend.api_gateway.state.knowledge_base", RARE_FIRST_BASE):
+        data = opening_explorer.explore(START_FEN, online=False)
+
+    assert [move["san"] for move in data["moves"]] == ["e4", "Nh3", "d4"]
+    assert data["top_move"]["san"] == "e4"
+
+
+def test_top_move_and_top_line_follow_the_book(base):
+    data = opening_explorer.explore(START_FEN, online=False)
+
+    top_move = data["top_move"]
+    assert top_move is not None
+    assert top_move == data["moves"][0]
+    assert top_move["san"] == "e4"
+    assert data["top_line"][0] == top_move["san"]
+    assert data["top_line"] == ["e4", "c5", "Nf3", "d6", "d4"]
 
 
 def test_continuations_are_named_for_resulting_position(base):

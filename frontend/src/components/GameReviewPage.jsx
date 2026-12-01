@@ -4,7 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { fetchLocalGameHistory, fetchStockfishAnalysis, getAccessToken, getStoredUser, reviewGame } from "../api.js";
 import { getLocalBotGames } from "../localBotGames.js";
 import { playMoveSound } from "../moveSound.js";
-import { formatEval, gradeKeyFor } from "../reviewEval.js";
+import { formatEval, gradeKeyFor, reviewStageText } from "../reviewEval.js";
 import MiniBoard from "./MiniBoard.jsx";
 import "./GameReviewPage.css";
 
@@ -27,6 +27,10 @@ function parsePgn(source) {
 
 const STANDARD_START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w";
 const startsFromStandardPosition = (fen) => (fen || "").startsWith(STANDARD_START);
+
+// Шаг автопрокрутки во время разбора: заметно быстрее обычного повтора,
+// чтобы партия успевала пройтись по доске, пока Stockfish считает.
+const REVIEW_STEP_MS = 320;
 
 function fromServerGame(saved) {
   const chess = new Chess();
@@ -278,6 +282,7 @@ export default function GameReviewPage() {
   const [report, setReport] = useState(null);
   const [selected, setSelected] = useState(-1);
   const [playing, setPlaying] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [side, setSide] = useState("w");
@@ -320,22 +325,49 @@ export default function GameReviewPage() {
     setPlaying(false);
     setSide(selectedGame.playerColor || "w");
     setBusy(true);
+    // Пока сервер считает оценки, сами пролистываем партию: иначе страница
+    // выглядит зависшей на начальной позиции с нулевым прогрессом.
+    setReviewing(true);
     setReport(null);
     setError("");
     const startFen = startsFromStandardPosition(game.startFen) ? null : game.startFen;
-    Promise.all([reviewGame(game.moves, "w", startFen), reviewGame(game.moves, "b", startFen)])
-      .then(([white, black]) => { if (active) setReport({ white, black }); })
-      .catch((cause) => { if (active) setError(cause?.response?.data?.detail || "Не удалось оценить ходы Stockfish. Партию можно просмотреть без оценок."); })
+    reviewGame(game.moves, selectedGame.playerColor || "w", startFen, true)
+      .then((data) => {
+        if (!active) return;
+        setReport({ white: data.white, black: data.black });
+        // После разбора возвращаем доску на старт: оценки уже загружены,
+        // пользователь листает партию сам.
+        setReviewing(false);
+        setPlaying(false);
+        setSelected(-1);
+      })
+      .catch((cause) => {
+        if (!active) return;
+        setReviewing(false);
+        setPlaying(false);
+        setSelected(-1);
+        setError(cause?.response?.data?.detail || "Не удалось оценить ходы Stockfish. Партию можно просмотреть без оценок.");
+      })
       .finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
   }, [detail, selectedGame?.id]);
 
+  // Автопрокрутка на время разбора: доходим до последнего хода и просто
+  // останавливаемся - запрос может всё ещё выполняться.
   useEffect(() => {
-    if (!playing || !parsed) return;
+    if (!reviewing || !parsed) return undefined;
+    const last = parsed.moves.length - 1;
+    if (selected >= last) return undefined;
+    const timer = setTimeout(() => setSelected((current) => Math.min(last, current + 1)), REVIEW_STEP_MS);
+    return () => clearTimeout(timer);
+  }, [reviewing, parsed, selected]);
+
+  useEffect(() => {
+    if (!playing || reviewing || !parsed) return;
     if (selected >= parsed.moves.length - 1) { setPlaying(false); return; }
     const timer = setTimeout(() => setSelected((current) => current + 1), 420);
     return () => clearTimeout(timer);
-  }, [playing, parsed, selected]);
+  }, [playing, reviewing, parsed, selected]);
 
   useEffect(() => { setPractice(false); setBestMove(null); setPracticeMessage(""); }, [selected]);
 
@@ -351,11 +383,13 @@ export default function GameReviewPage() {
   const analysisPlies = report?.white?.plies || [];
   const currentAnalysis = selected >= 0 ? analysisPlies[selected] : null;
   const currentEval = currentAnalysis?.eval_cp ?? null;
-  const stage = busy
-    ? "Оцениваем ходы Stockfish…"
-    : report ? "Разбор готов. Выберите ход или запустите повтор." : "Просмотр партии";
+  const stage = reviewStageText(reviewing, busy, Boolean(report));
 
-  function navigateTo(index) { setPlaying(false); setSelected(Math.max(-1, Math.min(plies.length - 1, index))); }
+  function navigateTo(index) {
+    setReviewing(false);
+    setPlaying(false);
+    setSelected(Math.max(-1, Math.min(plies.length - 1, index)));
+  }
 
   async function startPractice() {
     const ply = plies[selected];
@@ -481,7 +515,7 @@ export default function GameReviewPage() {
           })}</div>
           <div className="review-navigation"><button type="button" onClick={() => navigateTo(-1)}>Начало</button>
             <button type="button" disabled={selected < 0} onClick={() => navigateTo(selected - 1)}>Назад</button>
-            <button type="button" onClick={() => { if (selected >= plies.length - 1) setSelected(-1); setPlaying((value) => !value); }}>
+            <button type="button" onClick={() => { setReviewing(false); if (selected >= plies.length - 1) setSelected(-1); setPlaying((value) => !value); }}>
               {playing ? "Пауза" : "Воспроизвести"}</button>
             <button type="button" disabled={selected >= plies.length - 1} onClick={() => navigateTo(selected + 1)}>Далее</button>
             <span>{selected < 0 ? "Начало партии" : `${selected + 1} / ${plies.length}`}</span></div>

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatEval, gradeKeyFor } from '../src/reviewEval.js';
+import { formatEval, gradeKeyFor, reviewStageText } from '../src/reviewEval.js';
 
 test('formatEval prints signed pawns for ordinary positions', () => {
   assert.equal(formatEval({ eval_cp: 120, mate: null }), '+1.2');
@@ -37,4 +37,12 @@ test('gradeKeyFor prefers the backend grade for both sides', () => {
   assert.equal(gradeKeyFor({ analysis: { decided: true } }), 'decided');
   assert.equal(gradeKeyFor({ analysis: {} }), 'unscored');
   assert.equal(gradeKeyFor(null), 'unscored');
+});
+
+test('reviewStageText shows the review autoplay while Stockfish is working', () => {
+  assert.equal(reviewStageText(true, true, false), 'Разбор партии: Stockfish оценивает ходы…');
+  assert.equal(reviewStageText(true, false, true), 'Разбор партии: Stockfish оценивает ходы…');
+  assert.equal(reviewStageText(false, true, false), 'Оцениваем ходы Stockfish…');
+  assert.equal(reviewStageText(false, false, true), 'Разбор готов. Выберите ход или запустите повтор.');
+  assert.equal(reviewStageText(false, false, false), 'Просмотр партии');
 });

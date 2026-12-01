@@ -2352,13 +2352,20 @@ const fetchBestMove = useCallback(
         });
       }
 
-      if (getCurrentUserId()) {
-        saveMoveToDataset(
-          currentFen,
-          sourceSquare + targetSquare,
-          getCurrentUserId(),
-          gameId,
-        ).catch(() => {});
+      /*
+       * В датасет уходит позиция ДО хода: сервер проверяет ход на этой
+       * позиции и на позиции после него отвечает 422. Раньше здесь
+       * передавался currentFen (уже после хода), поэтому каждый ход
+       * игрока отклонялся и датасет не пополнялся. Тело запроса собирает
+       * datasetPayload: фигура превращения тоже берётся из хода, иначе
+       * ход "e7e8" сервер достроил бы ферзём.
+       */
+      if (getCurrentUserId() && move.before) {
+        saveMoveToDataset(move, getCurrentUserId(), gameId).catch(() => {
+          // Сохранение хода в датасет не должно ломать партию, но молчать
+          // совсем нельзя: ошибка была незаметной до появления лога.
+          console.warn("Не удалось сохранить ход в датасет");
+        });
       }
 
       /*

@@ -128,6 +128,19 @@ class TestOpeningExplorer:
         data = resp.json()
         assert [move["san"] for move in data["moves"]] == ["c5"]
 
+    def test_explorer_exposes_top_move_and_line(self):
+        with (
+            patch(MATCH_ANCHOR, NEW_OPENINGS),
+            patch("backend.services.opening_explorer.fetch_masters", return_value=None),
+        ):
+            resp = client.get("/api/knowledge/explorer", params={"fen": START_FEN})
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["top_move"]["san"] == "e4"
+        assert data["top_move"] == data["moves"][0]
+        assert data["top_line"][0] == data["top_move"]["san"]
+        assert data["top_line"] == ["e4", "c5", "Nf3", "d6", "d4"]
+
     def test_invalid_fen_returns_422(self):
         resp = client.get("/api/knowledge/explorer", params={"fen": "bad"})
         assert resp.status_code == 422

@@ -172,10 +172,19 @@ def _board_at(entry: dict, position: int) -> chess.Board:
 
 
 def _local_moves(index: _Index, fen: str) -> list[dict[str, Any]]:
+    """Продолжения из локальной базы, отсортированные по популярности.
+
+    Популярность - число линий базы, которые продолжают позицию этим ходом:
+    на старте ``e4`` встречается в большинстве линий, а редкое ``Nh3`` -
+    в одной. Раньше порядок задавала база (ECO по алфавиту), и топовым
+    продолжением стартовой позиции оказывался дебют Амара.
+    """
     board_key, turn = _split_key(fen)
     refs = index.continuations.get(board_key) or []
 
     best: dict[str, tuple[int, str, str]] = {}
+    weight: dict[str, int] = {}
+    sequence: list[str] = []
     for ref_turn, uci, order, position in refs:
         if ref_turn and turn and ref_turn != turn:
             continue
@@ -183,6 +192,10 @@ def _local_moves(index: _Index, fen: str) -> list[dict[str, Any]]:
         fens = entry.get("fens") or []
         if position + 1 >= len(fens):
             continue
+
+        weight[uci] = weight.get(uci, 0) + 1
+        if uci not in best:
+            sequence.append(uci)
 
         result_key = _position_key(fens[position + 1])
         meta = index.names.get(result_key)
@@ -192,8 +205,18 @@ def _local_moves(index: _Index, fen: str) -> list[dict[str, Any]]:
         if previous is None or depth > previous[0]:
             best[uci] = (depth, order, position)
 
+    position_in_base = {uci: index for index, uci in enumerate(sequence)}
+    ordered = sorted(
+        best.items(),
+        key=lambda item: (
+            -weight.get(item[0], 0),
+            -item[1][0],
+            position_in_base[item[0]],
+        ),
+    )
+
     moves: list[dict[str, Any]] = []
-    for uci, (_depth, order, position) in best.items():
+    for uci, (_depth, order, position) in ordered:
         entry = index.openings[order]
         try:
             board = _board_at(entry, position)
@@ -222,6 +245,46 @@ def _local_moves(index: _Index, fen: str) -> list[dict[str, Any]]:
         )
 
     return moves
+
+
+def _continuation_line(
+    index: _Index | None,
+    fen: str,
+    first_uci: str,
+    max_plies: int = 8,
+) -> list[str]:
+    """SAN-линия от ``fen``: топовое продолжение и дальше по книге.
+
+    Первый ход задан явно (это ``top_move``), дальнейшие берутся как первое
+    (самое популярное) продолжение ``_local_moves``. Останавливаемся на
+    нелегальном ходе, конце книги или ``max_plies`` полуходах.
+    """
+    if index is None or not first_uci or max_plies <= 0:
+        return []
+    try:
+        board = chess.Board(fen)
+    except ValueError:
+        return []
+
+    line: list[str] = []
+    uci = first_uci
+    while len(line) < max_plies:
+        try:
+            move = chess.Move.from_uci(uci)
+            san = board.san(move)
+        except (ValueError, AssertionError):
+            break
+        board.push(move)
+        line.append(san)
+
+        if len(line) >= max_plies:
+            break
+        continuations = _local_moves(index, board.fen())
+        if not continuations:
+            break
+        uci = continuations[0]["uci"]
+
+    return line
 
 
 def resolve_opening(
@@ -437,6 +500,8 @@ def explore(
             "fen": fen,
             "opening": None,
             "moves": [],
+            "top_move": None,
+            "top_line": [],
             "source": "empty",
             "stats_available": False,
             "total_games": 0,
@@ -462,6 +527,16 @@ def explore(
     # порядок: первое продолжение - самое популярное у мастеров Lichess.
     if moves and any(int(move.get("games") or 0) > 0 for move in moves):
         moves.sort(key=lambda item: -int(item.get("games") or 0))
+
+    # Топовое продолжение - первое в уже отсортированном списке. Линия по
+    # книге нужна чату («Определить дебют»): она показывает, что играть
+    # дальше, не выдумывая ходы.
+    top_move = moves[0] if moves else None
+    top_line = (
+        _continuation_line(index, normalised_fen, top_move["uci"])
+        if (top_move and index)
+        else []
+    )
 
     opening = resolve_opening(normalised_fen, history)
     if opening is None and masters:
@@ -498,6 +573,8 @@ def explore(
         "fen": normalised_fen,
         "opening": opening,
         "moves": moves,
+        "top_move": top_move,
+        "top_line": top_line,
         "source": source,
         "stats_available": stats_available,
         "total_games": total_games,

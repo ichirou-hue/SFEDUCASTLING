@@ -1,4 +1,5 @@
 import axios from "axios";
+import { datasetPayload } from "./datasetPayload.js";
 
 const api = axios.create({ baseURL: "" });
 
@@ -430,10 +431,16 @@ export async function fetchGigaChatAnalysis(fen) {
   return data;
 }
 
-export async function saveMoveToDataset(fen, move, userId, gameId) {
+/*
+ * Ход в датасет: позиция ДО хода обязательна, иначе сервер отвечает 422.
+ * Собираем тело через datasetPayload, чтобы контракт не разъезжался
+ * между вызовом и API.
+ */
+export async function saveMoveToDataset(move, userId, gameId) {
+  const payload = datasetPayload(move);
+  if (!payload) return null;
   const { data } = await api.post("/api/save-move-to-dataset", {
-    fen,
-    move,
+    ...payload,
     user_id: userId,
     game_id: gameId,
   });
@@ -474,11 +481,12 @@ export async function fetchLocalGameHistory() {
  * Запрос синхронный: на партию из 40 ходов сервер отвечает не дольше
  * 40 секунд, поэтому кнопку разбора показываем с индикатором.
  */
-export async function reviewGame(moves, playerColor = "w", startFen = null) {
+export async function reviewGame(moves, playerColor = "w", startFen = null, bothSides = false) {
   const { data } = await api.post("/api/game/review", {
     moves,
     player_color: playerColor,
     ...(startFen ? { start_fen: startFen } : {}),
+    ...(bothSides ? { both_sides: true } : {}),
   });
   return data;
 }

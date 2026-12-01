@@ -42,3 +42,12 @@ export function explorerSourceNote(data) {
 export function lineNotation(path) {
   return (path || []).map((step) => step.san).join(" ");
 }
+
+// Топовое продолжение позиции: бэкенд отдаёт top_move/top_line,
+// но для старых ответов остаётся запасной вариант - самый частый ход.
+export function topContinuation(data) {
+  const move = data?.top_move || (Array.isArray(data?.moves) ? data.moves[0] : null) || null;
+  if (!move || !move.san) return null;
+  const line = Array.isArray(data?.top_line) ? data.top_line.filter(Boolean) : [];
+  return { move, line, san: move.san, name: move.name_ru || move.name || "" };
+}

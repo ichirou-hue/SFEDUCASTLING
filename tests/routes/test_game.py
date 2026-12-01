@@ -696,3 +696,35 @@ class TestGameReview:
         )
         assert resp.status_code == 422
 
+    def test_both_sides_returns_two_reports(self, monkeypatch):
+        import backend.api_gateway.routes.game as game_routes
+
+        seen: dict = {}
+
+        def fake_both(moves, start_fen=None):
+            seen["moves"] = moves
+            seen["start_fen"] = start_fen
+            return {
+                "white": {"player_color": "w", "accuracy": 90.0, "stars": 3},
+                "black": {"player_color": "b", "accuracy": 60.0, "stars": 1},
+            }
+
+        monkeypatch.setattr(game_routes, "review_both_sides", fake_both)
+        monkeypatch.setattr(
+            game_routes,
+            "review_game",
+            lambda *a, **k: pytest.fail("review_game не должен вызываться"),
+        )
+
+        resp = client.post(
+            "/api/game/review",
+            json={"moves": ["e2e4", "e7e5"], "both_sides": True},
+        )
+
+        assert resp.status_code == 200
+        data = resp.json()
+        assert set(data) == {"white", "black"}
+        assert data["white"]["stars"] == 3
+        assert data["black"]["player_color"] == "b"
+        assert seen == {"moves": ["e2e4", "e7e5"], "start_fen": None}
+

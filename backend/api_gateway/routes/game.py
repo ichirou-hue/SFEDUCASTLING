@@ -31,7 +31,11 @@ from backend.api_gateway.state import (
     stockfish_lock,
 )
 from backend.services.game_recorder import record_game
-from backend.services.game_review import EngineUnavailable, review_game
+from backend.services.game_review import (
+    EngineUnavailable,
+    review_both_sides,
+    review_game,
+)
 from backend.services.gigacoin_service import (
     MAIA_DRAW_COINS,
     MAIA_FAIR_GAP,
@@ -832,12 +836,16 @@ def review_finished_game(req: GameReviewRequest):
     ограничены результатом: победа - до 3, ничья - до 2, поражение - до 1.
     Запрос синхронный, поэтому FastAPI выполняет его в пуле потоков: разбор
     партии на 60 ходов занимает до 40 секунд, и фронтенд показывает
-    индикатор ожидания.
+    индикатор ожидания. С ``both_sides`` оба отчёта строятся за один
+    проход движка.
     """
     if not req.moves:
         raise HTTPException(status_code=400, detail="Нет ходов для разбора")
 
     try:
+        if req.both_sides:
+            return review_both_sides(req.moves, start_fen=req.start_fen)
+
         return review_game(
             req.moves,
             player_color=req.player_color,

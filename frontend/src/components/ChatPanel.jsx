@@ -8,6 +8,7 @@ import {
   fetchOpenings,
 } from "../api.js";
 import { isStartingPosition } from "../chessStatus.js";
+import { topContinuation } from "../openingExplorerModel.js";
 import formatMarkdown from "../formatMarkdown.js";
 import useChatAutoScroll from "../useChatAutoScroll.js";
 import MiniBoard from "./MiniBoard.jsx";
@@ -25,6 +26,7 @@ function classifyLocal(text) {
 
 const STOCKFISH_GREEN = "rgba(0, 150, 50, 0.85)";
 const MAIA_ORANGE = "rgba(220, 120, 20, 0.9)";
+const OPENING_BLUE = "rgba(45, 110, 200, 0.85)";
 
 // Ширина свёрнутой полосы чата: должна совпадать с третьей колонкой
 // .main-area в style.css.
@@ -428,14 +430,31 @@ export default function ChatPanel({
     try {
       const data = await fetchOpeningExplorer(fen, 12, currentMoves || []);
       const opening = data?.opening;
-      const popularMove = data?.moves?.[0];
+      const top = topContinuation(data);
       const title = opening ? `${opening.name_ru || opening.name}${opening.eco ? ` (${opening.eco})` : ""}` :
-        (isStartingPosition(fen) ? "Дебют ещё не определён: на доске начальная позиция." : (data?.message || "Дебют не найден."));
-      setMessages((prev) => {
-        const continuation = popularMove ? `\n\nСамое популярное продолжение: **${popularMove.san}**${popularMove.name ? ` - ${popularMove.name_ru || popularMove.name}` : ""}.` : "";
-        const message = { role: "ai", kind: "opening", text: `${title}${continuation}`, action: "Выбрать линию" };
-        return prev[prev.length - 1]?.kind === "opening" ? [...prev.slice(0, -1), message] : [...prev, message];
-      });
+        (isStartingPosition(fen) ? "Начальная позиция: дебют ещё не определён." : (data?.message || "Дебют не найден."));
+      const lines = [title];
+      if (top) {
+        lines.push(`Топовое продолжение дебюта: **${top.san}**${top.name ? ` - ${top.name}` : ""}.`);
+        if (top.line.length > 1) {
+          lines.push(`Линия: ${top.line.join(" ")}`);
+        }
+      }
+      // Стрелка и подсветка from/to рисуются на текущей позиции,
+      // поэтому в сообщение идёт fen до хода.
+      let lastMove = null;
+      let arrows = null;
+      const uci = top?.move?.uci || "";
+      if (uci.length >= 4) {
+        const from = uci.slice(0, 2);
+        const to = uci.slice(2, 4);
+        lastMove = { from, to };
+        arrows = [{ from, to, color: OPENING_BLUE }];
+      }
+      const message = { role: "ai", kind: "opening", text: lines.join("\n"), fen, lastMove, arrows, action: "Выбрать линию" };
+      setMessages((prev) => (
+        prev[prev.length - 1]?.kind === "opening" ? [...prev.slice(0, -1), message] : [...prev, message]
+      ));
     } catch {
       addMessage("ai", "Не удалось загрузить данные о дебюте.");
     } finally {

@@ -585,6 +585,52 @@ class TestReviewGame:
         assert result["stars"] == 0
 
 
+# --- review_both_sides ---
+
+class TestReviewBothSides:
+    def test_both_sides_share_one_engine_pass(self, monkeypatch):
+        moves = ["e2e4", "e7e5", "g1f3", "b8c6"]
+        evals = [20, -30, 10, -10, 40]  # старт + четыре полухода
+
+        both_engine = FakeEngine(evals)
+        monkeypatch.setattr(game_review, "ensure_stockfish", lambda: both_engine)
+        both = game_review.review_both_sides(moves, search_time_ms=1)
+
+        # Один поиск стартовой позиции и по одному на каждый полуход.
+        assert len(both_engine.searched_fens) == 1 + len(moves)
+
+        white_engine = FakeEngine(evals)
+        monkeypatch.setattr(game_review, "ensure_stockfish", lambda: white_engine)
+        white = game_review.review_game(moves, "w", search_time_ms=1)
+
+        # В одиночном разборе за чёрных стартовая позиция не ищется:
+        # в общем проходе её оценка - первая в очереди движка.
+        black_engine = FakeEngine(evals[1:])
+        monkeypatch.setattr(game_review, "ensure_stockfish", lambda: black_engine)
+        black = game_review.review_game(moves, "b", search_time_ms=1)
+
+        assert both["white"] == white
+        assert both["black"] == black
+        for key in ("accuracy", "counts", "stars"):
+            assert both["white"][key] == white[key]
+            assert both["black"][key] == black[key]
+        assert both["white"]["player_color"] == "w"
+        assert both["black"]["player_color"] == "b"
+
+        # Класс хода выставлен только ходам своей стороны.
+        for index, entry in enumerate(both["white"]["plies"]):
+            if index % 2 == 0:
+                assert entry["classification"] is not None
+            else:
+                assert entry["classification"] is None
+
+        for index, entry in enumerate(both["black"]["plies"]):
+            if index % 2 == 1:
+                assert entry["classification"] is not None
+            else:
+                assert entry["classification"] is None
+
+
 # --- brilliant ---
 
 def _legal_sacrifice_plies():

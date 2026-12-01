@@ -222,11 +222,14 @@ class GameReviewRequest(BaseModel):
         start_fen: Позиция, с которой начата партия, если это не
             стандартная расстановка (партия из загруженного FEN или
             линии дебюта). Без неё ходы такой партии не разобрать.
+        both_sides: При True вернуть разбор сразу за обе стороны
+            одним проходом движка: ``{"white": ..., "black": ...}``.
     """
 
     moves: list[str] = Field(default_factory=list, max_length=600)
     player_color: str = "w"
     start_fen: str | None = None
+    both_sides: bool = False
 
     @field_validator("moves")
     @classmethod

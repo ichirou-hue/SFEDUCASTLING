@@ -26,12 +26,15 @@ from backend.config.settings import settings
 from backend.db.session import get_db
 from backend.models.chat_message import ChatMessage
 from backend.models.user import User
-from backend.services.opening_explorer import resolve_opening
+from backend.services.opening_explorer import explore, resolve_opening
 
 router = APIRouter(tags=["chat"])
 
 
 BOARD_MARKER = re.compile(r"\[ДОСКА:\s*([^\]]+)\]", re.IGNORECASE)
+
+# Вопрос про дебют: тогда в контекст добавляется топовое продолжение книги.
+_OPENING_QUESTION = re.compile(r"дебют|открыт|теори|начал", re.IGNORECASE)
 
 
 _POSITION_KEYWORDS = {
@@ -207,7 +210,9 @@ SYSTEM_PROMPT = (
     "Если в контексте указан дебют позиции, используй именно его название. "
     "Не отвечай, что дебют не найден, если название дано в контексте.\n"
     "Если в контексте указан лучший ход Stockfish, рекомендуй именно его и не "
-    "предлагай другой ход: стрелка на доске всегда показывает этот ход.\n\n"
+    "предлагай другой ход: стрелка на доске всегда показывает этот ход.\n"
+    "Если в контексте указано «Топовое продолжение дебюта», рекомендуй именно "
+    "этот ход как продолжение и не придумывай другой.\n\n"
     "Когда полезно показать шахматную позицию, добавь в самый конец ответа "
     "отдельной строкой маркер доски:\n"
     "[ДОСКА: <FEN>]\n"
@@ -237,6 +242,33 @@ def _opening_fact(fen: str, moves: list[str] | None) -> str | None:
     if opening.get("off_book"):
         fact += "; позиция уже вне книги дебютов, название взято по ходу партии"
     return fact
+
+
+def _opening_tip(fen: str, moves: list[str] | None) -> str | None:
+    """Топовое продолжение дебюта одной строкой для промпта чата.
+
+    Берём первое продолжение локальной базы (без сети, чтобы ответ чата не
+    зависел от Lichess) и книжную линию от текущей позиции.
+    """
+    try:
+        data = explore(fen, limit=1, online=False, history=moves)
+        top_move = data.get("top_move") or None
+        if not top_move:
+            return None
+        san = top_move.get("san") or ""
+        if not san:
+            return None
+
+        title = top_move.get("name_ru") or top_move.get("name") or ""
+        line = f"Топовое продолжение дебюта: {san}"
+        if title:
+            line += f" ({title})"
+        top_line = data.get("top_line") or []
+        if len(top_line) > 1:
+            line += "; линия: " + " ".join(str(move) for move in top_line)
+        return line
+    except Exception:
+        return None
 
 
 def _chat_engines() -> list[tuple[str, object]]:
@@ -316,6 +348,17 @@ async def chat_ask(
             opening = _opening_fact(req.fen, req.moves)
             if opening:
                 user_content += f"Дебют: {opening}\n"
+            # Топовое продолжение книги нужно только для вопросов про дебют:
+            # на вопрос «что делать в позиции» отвечает Stockfish.
+            if req.fen.strip() and _OPENING_QUESTION.search(req.message):
+                try:
+                    chess.Board(req.fen)
+                except ValueError:
+                    pass
+                else:
+                    tip = _opening_tip(req.fen, req.moves)
+                    if tip:
+                        user_content += f"{tip}\n"
             if position_arrow:
                 user_content += (
                     f"Лучший ход Stockfish: {position_arrow['san']} "

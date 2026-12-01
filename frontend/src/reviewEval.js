@@ -32,6 +32,16 @@ export function formatEval(analysis) {
 }
 
 /*
+ * Подпись над доской. Пока идёт автопрокрутка разбора, честно пишем,
+ * что считает Stockfish: иначе страница выглядит зависшей на старте.
+ */
+export function reviewStageText(reviewing, busy, hasReport) {
+  if (reviewing) return "Разбор партии: Stockfish оценивает ходы…";
+  if (busy) return "Оцениваем ходы Stockfish…";
+  return hasReport ? "Разбор готов. Выберите ход или запустите повтор." : "Просмотр партии";
+}
+
+/*
  * Класс хода для раскраски числа: бэкенд отдаёт grade и для ходов
  * соперника (только для цвета, в счётчики игрока они не входят).
  */
