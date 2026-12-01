@@ -16,6 +16,8 @@ import { playMoveSound } from "../moveSound.js";
 
 import { getCheckState, getKingCheckStyle } from "../chessStatus.js";
 import { promotionColorForMove } from "../promotion.js";
+import useBoardAnnotations from "../useBoardAnnotations.js";
+import BoardAnnotationCircles from "./BoardAnnotationCircles.jsx";
 import PromotionDialog from "./PromotionDialog.jsx";
 import {
   fetchMaiaMove,
@@ -279,6 +281,9 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
   const boardId = useId();
 
   const [fen, setFen] = useState(gameRef.current.fen());
+  const { circles, toggleCircle, handleBoardMouseDown } = useBoardAnnotations({
+    fen,
+  });
   const [moveHistory, setMoveHistory] = useState([]);
   const [turn, setTurn] = useState("w");
 
@@ -690,8 +695,9 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     const isMobile = window.matchMedia("(max-width: 760px)").matches;
     const isStacked = window.matchMedia("(max-width: 1450px)").matches;
     /*
-     * Должно совпадать с media-query в style.css: только при фиксированной
-     * высоте .main-area можно брать её clientHeight для расчёта доски.
+     * Должно совпадать с media-query в style.css: на широком экране
+     * высота игрового блока ограничена раскладкой, и его clientHeight
+     * остаётся доступной высотой для доски.
      * В остальных случаях страница прокручивается, и высоту берём
      * от скролл-контейнера.
      */
@@ -738,11 +744,10 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
 
     /*
      * Высота - замером живых элементов, а не гаданием по window.
-     * На десктопе .main-area растягивается на всё оставшееся место
-     * (см. style.css), поэтому его clientHeight без нижнего padding
-     * и есть высота, которую может занять .board-section. Так доска
-     * не зависит от высоты футера и от того, насколько высоко браузер
-     * посчитал intrinsic-высоту соседних колонок.
+     * На десктопе высота .main-area задаётся общей строкой панелей,
+     * где чат имеет верхний предел (см. style.css). Поэтому clientHeight
+     * без нижнего padding отражает доступное место доски и не меняется
+     * из-за увеличенного viewport по высоте.
      *
      * Когда страница прокручивается (stacked-раскладка или низкое
      * окно), оставляем прежний запас в 22px от скролл-контейнера.
@@ -2800,9 +2805,13 @@ const fetchBestMove = useCallback(
     setDragFrom(null);
   }, []);
 
-  const handleSquareRightClick = useCallback(() => {
-    clearPremove();
-  }, [clearPremove]);
+  const handleSquareRightClick = useCallback(
+    (square) => {
+      clearPremove();
+      toggleCircle(square);
+    },
+    [clearPremove, toggleCircle],
+  );
 
   const isDraggablePiece = useCallback(
     ({ piece }) =>
@@ -3120,8 +3129,8 @@ const fetchBestMove = useCallback(
     customSquareStyles[sq] = {
       ...(customSquareStyles[sq] || {}),
       backgroundImage: targetPiece
-        ? "radial-gradient(circle, transparent 48%, rgba(100,80,40,0.25) 50%, rgba(100,80,40,0.25) 80%, transparent 82%)"
-        : "radial-gradient(circle, rgba(100,80,40,0.2) 15%, transparent 16%)",
+        ? "radial-gradient(circle, transparent 48%, rgba(20,50,33,0.4) 50%, rgba(20,50,33,0.4) 80%, transparent 82%)"
+        : "radial-gradient(circle, rgba(20,50,33,0.55) 15%, transparent 16%)",
       backgroundPosition: "center",
       backgroundSize: "100% 100%",
       backgroundRepeat: "no-repeat",
@@ -3267,6 +3276,19 @@ const fetchBestMove = useCallback(
 
   return (
     <div className="board-section">
+      {/*
+       * Перевес верхней стороны находится над карточкой доски.
+       * Фиксированная высота строки не сдвигает поле при взятии.
+       */}
+      <div className="board-material-row">
+        <MaterialDisplay
+          {...materialByColor[boardFlipped ? "w" : "b"]}
+        />
+        <MaterialDisplay
+          {...materialByColor[boardFlipped ? "b" : "w"]}
+        />
+      </div>
+
       <div className="board-wrapper" data-logo-anchor>
 
         {maiaError && (
@@ -3292,6 +3314,7 @@ const fetchBestMove = useCallback(
             position: "relative",
             display: "inline-block",
           }}
+          onMouseDown={handleBoardMouseDown}
         >
           <ReactChessboard
             key={boardKey}
@@ -3507,6 +3530,12 @@ const fetchBestMove = useCallback(
             }
           />
 
+          <BoardAnnotationCircles
+            squares={circles}
+            boardWidth={boardWidth}
+            flipped={boardFlipped}
+          />
+
           {dragGhost}
 
           {premoveGhost}
@@ -3679,12 +3708,6 @@ const fetchBestMove = useCallback(
           Кнопки под доской
       ====================================================== */}
       <div className="controls-row">
-        {/* Обе плашки материала живут в строке под доской: верхняя -
-            слева, нижняя - справа. Карточка доски остаётся с ровными
-            полями вокруг поля, как на странице задач. */}
-        <MaterialDisplay
-          {...materialByColor[boardFlipped ? "w" : "b"]}
-        />
         <div className="controls-actions">
           <button
             className="ctrl-btn"
@@ -3740,13 +3763,6 @@ const fetchBestMove = useCallback(
           )}
         </div>
 
-        {/*
-         * Перевес нижней стороны - в её строке под доской,
-         * а не плашкой поверх поля.
-         */}
-        <MaterialDisplay
-          {...materialByColor[boardFlipped ? "b" : "w"]}
-        />
       </div>
     </div>
   );

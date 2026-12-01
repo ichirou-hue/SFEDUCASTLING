@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { Link, useParams } from "react-router-dom";
 import { fetchLocalGameHistory, fetchStockfishAnalysis, getAccessToken, getStoredUser, reviewGame } from "../api.js";
@@ -72,25 +72,198 @@ function evalLabel(cp) {
   return `${cp > 0 ? "+" : ""}${value} · ${cp > 0 ? "лучше у белых" : cp < 0 ? "лучше у чёрных" : "равная позиция"}`;
 }
 
+const AREA_GRADIENT_ID = "review-eval-area";
+
 function EvalChart({ plies, selected, onSelect }) {
-  const points = plies.filter((ply) => ply.eval_cp != null).map((ply) => ({
-    index: ply.ply - 1,
-    x: 18 + ((ply.ply - 1) / Math.max(1, plies.length - 1)) * 764,
-    y: 90 - Math.tanh(ply.eval_cp / 450) * 74,
-    evalCp: ply.eval_cp,
-  }));
-  return <svg className="review-chart" viewBox="0 0 800 180" role="img" aria-label="График оценки партии">
-    <text x="2" y="18" className="review-chart-label">Белые +</text>
-    <text x="2" y="87" className="review-chart-label">0</text>
-    <text x="2" y="174" className="review-chart-label">Чёрные −</text>
-    <line x1="18" x2="782" y1="90" y2="90" className="review-chart-zero" />
-    {points.length > 1 && <polyline points={points.map((p) => `${p.x},${p.y}`).join(" ")} className="review-chart-line" />}
-    {points.map((point) => <circle key={point.index} cx={point.x} cy={point.y} r={point.index === selected ? 7 : 4}
-      className="review-chart-point" onClick={() => onSelect(point.index)} tabIndex={0}
-      onKeyDown={(event) => { if (event.key === "Enter") onSelect(point.index); }}>
-      <title>Ход {point.index + 1}: {point.evalCp / 100}</title>
-    </circle>)}
-  </svg>;
+  const wrapRef = useRef(null);
+  const [width, setWidth] = useState(800);
+
+  // График растягивается на всю ширину панели: viewBox задаётся в пикселях
+  // контейнера, поэтому подписи и точки не искажаются, а пустых полей
+  // слева и справа не остаётся.
+  useEffect(() => {
+    const node = wrapRef.current;
+    if (!node) return undefined;
+
+    const measure = () => {
+      const next = Math.round(node.getBoundingClientRect().width);
+      if (next > 0) setWidth(next);
+    };
+
+    measure();
+    if (typeof ResizeObserver === "undefined") return undefined;
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const height = 220;
+  const pad = { top: 16, right: 14, bottom: 26, left: 40 };
+  const plotWidth = Math.max(60, width - pad.left - pad.right);
+  const plotHeight = height - pad.top - pad.bottom;
+  const midY = pad.top + plotHeight / 2;
+  const amplitude = plotHeight / 2 - 2;
+  const lastIndex = Math.max(1, plies.length - 1);
+
+  const points = plies
+    .filter((ply) => ply.eval_cp != null)
+    .map((ply) => {
+      const index = ply.ply - 1;
+      return {
+        index,
+        x: pad.left + (index / lastIndex) * plotWidth,
+        y: midY - Math.tanh(ply.eval_cp / 450) * amplitude,
+        evalCp: ply.eval_cp,
+        eval_cp: ply.eval_cp,
+        mate: ply.mate ?? null,
+      };
+    });
+
+  const line = points.map((point) => `${point.x},${point.y}`).join(" ");
+  const area =
+    points.length > 1
+      ? `M ${points[0].x} ${midY} L ${points
+          .map((point) => `${point.x} ${point.y}`)
+          .join(" L ")} L ${points[points.length - 1].x} ${midY} Z`
+      : "";
+
+  // Подписи по номерам ходов (не полуходов): примерно шесть отметок
+  // на партию, первая и последняя - всегда.
+  const totalMoves = Math.ceil(plies.length / 2);
+  const moveStep = Math.max(1, Math.ceil(totalMoves / 6));
+  const tickIndices = [];
+  for (let move = 1; move <= totalMoves; move += moveStep) {
+    tickIndices.push((move - 1) * 2);
+  }
+  const lastMoveIndex = (totalMoves - 1) * 2;
+  if (lastMoveIndex >= 0 && !tickIndices.includes(lastMoveIndex)) {
+    tickIndices.push(lastMoveIndex);
+  }
+  const ticks = [...new Set(tickIndices)].sort((a, b) => a - b);
+
+  const selectedPoint = points.find((point) => point.index === selected);
+
+  return (
+    <div className="review-chart-wrap" ref={wrapRef}>
+      <svg
+        className="review-chart"
+        viewBox={`0 0 ${width} ${height}`}
+        width="100%"
+        height={height}
+        role="img"
+        aria-label="График оценки партии"
+      >
+        <defs>
+          <linearGradient id={AREA_GRADIENT_ID} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="rgba(137, 201, 161, 0.28)" />
+            <stop offset="100%" stopColor="rgba(137, 201, 161, 0.03)" />
+          </linearGradient>
+        </defs>
+
+        {[0, 0.5, 1].map((part) => {
+          const y = pad.top + plotHeight * part;
+          return (
+            <line
+              key={part}
+              x1={pad.left}
+              x2={width - pad.right}
+              y1={y}
+              y2={y}
+              className="review-chart-grid"
+            />
+          );
+        })}
+
+        <text x={pad.left - 8} y={pad.top + 4} className="review-chart-axis review-chart-axis--side">
+          +5
+        </text>
+        <text x={pad.left - 8} y={midY} className="review-chart-axis review-chart-axis--side" dominantBaseline="middle">
+          0
+        </text>
+        <text x={pad.left - 8} y={height - pad.bottom - 2} className="review-chart-axis review-chart-axis--side">
+          −5
+        </text>
+
+        <line
+          x1={pad.left}
+          x2={width - pad.right}
+          y1={midY}
+          y2={midY}
+          className="review-chart-zero"
+        />
+
+        {ticks.map((index) => {
+          const x = pad.left + (index / lastIndex) * plotWidth;
+          return (
+            <g key={index}>
+              <line
+                x1={x}
+                x2={x}
+                y1={midY + plotHeight / 2}
+                y2={midY + plotHeight / 2 + 5}
+                className="review-chart-tick"
+              />
+              <text x={x} y={height - 7} className="review-chart-axis" textAnchor="middle">
+                {index / 2 + 1}
+              </text>
+            </g>
+          );
+        })}
+
+        {selectedPoint && (
+          <line
+            x1={selectedPoint.x}
+            x2={selectedPoint.x}
+            y1={pad.top}
+            y2={midY + plotHeight / 2}
+            className="review-chart-guide"
+          />
+        )}
+
+        {area && <path d={area} fill={`url(#${AREA_GRADIENT_ID})`} className="review-chart-area" />}
+        {points.length > 1 && <polyline points={line} className="review-chart-line" />}
+
+        {points.length === 0 && (
+          <text
+            x={width / 2}
+            y={midY}
+            className="review-chart-empty"
+            textAnchor="middle"
+            dominantBaseline="middle"
+          >
+            Оценки ходов появятся после анализа
+          </text>
+        )}
+
+        {points.map((point) => (
+          <g key={point.index}>
+            <circle
+              cx={point.x}
+              cy={point.y}
+              r={12}
+              className="review-chart-hit"
+              onClick={() => onSelect(point.index)}
+              tabIndex={0}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  onSelect(point.index);
+                }
+              }}
+            >
+              <title>Ход {point.index + 1}: {formatEval(point)}</title>
+            </circle>
+            <circle
+              cx={point.x}
+              cy={point.y}
+              r={point.index === selected ? 6.5 : 2.6}
+              className={`review-chart-point${point.index === selected ? " is-selected" : ""}`}
+            />
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
 }
 
 export default function GameReviewPage() {
@@ -245,7 +418,6 @@ export default function GameReviewPage() {
           <button type="button" key={key} className={`review-player ${side === color ? "is-selected" : ""}`} onClick={() => setSide(color)}>
             <span>{["?", "", null].includes(parsed.headers[color === "w" ? "White" : "Black"]) ? fallback : parsed.headers[color === "w" ? "White" : "Black"]}</span>
             <strong>{report[key].accuracy == null ? "—" : `${report[key].accuracy}%`}</strong>
-            <small>точность · {report[key].moves_scored} ходов оценено из {report[key].moves_analyzed}</small>
           </button>)}</div>
         <div className="review-grade-summary">{Object.entries(GRADES).map(([key, [symbol, label]]) =>
           <span
@@ -255,14 +427,20 @@ export default function GameReviewPage() {
               ? "Лучший или отличный ход с принятой жертвой не меньше качества"
               : undefined}
           >{symbol} {label}: {report[side === "w" ? "white" : "black"].counts[key] || 0}</span>)}</div>
-        <div className="review-chart-panel"><h2>Оценка партии</h2><p className="review-chart-current">{evalLabel(currentEval)}</p><EvalChart plies={analysisPlies} selected={selected} onSelect={navigateTo} /></div></>}
+        <div className="review-chart-panel">
+          <div className="review-chart-head">
+            <h2>Оценка партии</h2>
+            <p className="review-chart-current">{evalLabel(currentEval)}</p>
+          </div>
+          <EvalChart plies={analysisPlies} selected={selected} onSelect={navigateTo} />
+        </div></>}
       <div className="review-workspace"><div className="review-board-column"><div className="review-board-with-eval">
         <div className="review-eval-bar" role="img" aria-label={evalLabel(currentEval)} title={evalLabel(currentEval)}>
           <span className="review-eval-black" style={{ height: `${currentEval == null ? 50 : Math.max(5, Math.min(95, 50 - Math.tanh(currentEval / 450) * 45))}%` }} />
           <strong>{currentAnalysis?.mate != null ? formatEval(currentAnalysis) : currentEval == null ? "—" : `${currentEval > 0 ? "+" : ""}${(currentEval / 100).toFixed(1)}`}</strong>
         </div><div className="review-board">
         <MiniBoard fen={practice && selected >= 0 ? plies[selected].fen : current}
-          width={Math.min(600, Math.max(250, window.innerWidth - 360))}
+          width={Math.min(620, Math.max(250, window.innerWidth - 210))}
           orientation={side === "w" ? "white" : "black"} arePiecesDraggable={practice}
           arrows={selected >= 0 && plies[selected]?.analysis?.best_move
             ? [{ from: plies[selected].analysis.best_move.slice(0, 2), to: plies[selected].analysis.best_move.slice(2, 4) }]
@@ -277,14 +455,25 @@ export default function GameReviewPage() {
           <div className="review-moves-panel"><h2>Ходы партии</h2>
           <div className="review-moves">{plies.map((ply, index) => {
             const gradeKey = gradeKeyFor(ply);
-            const evalText = formatEval(ply.analysis);
-            const gradeLabel = GRADES[gradeKey]?.[1] || (ply.analysis?.decided ? "Позиция решена" : "Без оценки Stockfish");
+            const gradeLabel = GRADES[gradeKey]?.[1]
+              || (ply.analysis?.decided ? "Позиция решена" : "Без оценки Stockfish");
+            const engineEval = ply.analysis?.eval_cp;
+            const evalText = engineEval == null
+              ? null
+              : ply.analysis?.mate != null
+                ? `M${ply.analysis.mate > 0 ? "+" : ""}${ply.analysis.mate}`
+                : `${engineEval > 0 ? "+" : ""}${(engineEval / 100).toFixed(1)}`;
             return <button type="button" key={index} onClick={() => navigateTo(index)}
               className={`review-move ${index === selected ? "is-selected" : ""}`}
-              title={`${gradeLabel}: ${evalText}`}
-              aria-label={`${ply.move_no} ${ply.san}, ${gradeLabel}, оценка ${evalText}`}>
-              <span>{ply.move_no}{index % 2 ? "..." : "."} {ply.san}</span>
-              <span className={`review-eval review-eval--${gradeKey}`}>{evalText}</span>
+              title={`${gradeLabel}: ${evalText ?? "нет оценки"}`}
+              aria-label={`${ply.move_no} ${ply.san}, ${gradeLabel}, оценка ${evalText ?? "нет"}`}>
+              <span className="review-move-copy">
+                <span>{ply.move_no}{index % 2 ? "..." : "."} {ply.san}</span>
+                <small className="review-move-eval" title="Оценка Stockfish после хода">
+                  {evalText == null ? (report ? "Stockfish: —" : "") : `Stockfish ${evalText}`}
+                </small>
+              </span>
+              <span className={`review-move-grade review-grade--${gradeKey}`}>{GRADES[gradeKey]?.[0] || "…"} {gradeLabel}</span>
             </button>;
           })}</div>
           <div className="review-navigation"><button type="button" onClick={() => navigateTo(-1)}>Начало</button>

@@ -172,6 +172,21 @@ class TestMaia3Checkpoint:
             is False
         )
 
+    def test_maia3_speed_arguments_are_supported_by_uci_wrapper(self):
+        from maia3.uci import parse_args
+
+        args = parse_args([
+            "--model", "maia3-5m",
+            "--device", "cpu",
+            "--use-uci-history",
+            "--history", "8",
+            "--elo", "1500",
+            "--multipv", "1",
+        ])
+
+        assert args.multipv == 1
+        assert args.device == "cpu"
+
 
 class TestResetMaia3:
     def test_reset_quits_and_closes_engine(self):

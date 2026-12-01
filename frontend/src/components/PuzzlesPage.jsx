@@ -18,6 +18,8 @@ import ChatCollapseIcon from "./ChatCollapseIcon.jsx";
 import PuzzleRegisterGate from "./PuzzleRegisterGate.jsx";
 import PuzzlePreviewGate from "./PuzzlePreviewGate.jsx";
 import PromotionDialog from "./PromotionDialog.jsx";
+import useBoardAnnotations from "../useBoardAnnotations.js";
+import BoardAnnotationCircles from "./BoardAnnotationCircles.jsx";
 import SiteFooter from "./SiteFooter.jsx";
 import { getCheckState, getKingCheckStyle } from "../chessStatus.js";
 import { playMoveSound } from "../moveSound.js";
@@ -178,6 +180,9 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
   const [boardWidth, setBoardWidth] = useState(520);
 
   const [fen, setFen] = useState("");
+  const { circles, toggleCircle, handleBoardMouseDown } = useBoardAnnotations({
+    fen,
+  });
   const [pendingPromotion, setPendingPromotion] = useState(null);
   const [lastMove, setLastMove] = useState(null);
   const [selectedSquare, setSelectedSquare] = useState(null);
@@ -1157,14 +1162,14 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
     const dotStyle = targetPiece
       ? {
           backgroundImage:
-            "radial-gradient(circle, transparent 48%, rgba(100,80,40,0.25) 50%, rgba(100,80,40,0.25) 80%, transparent 82%)",
+            "radial-gradient(circle, transparent 48%, rgba(20,50,33,0.4) 50%, rgba(20,50,33,0.4) 80%, transparent 82%)",
           backgroundPosition: "center",
           backgroundSize: "100% 100%",
           backgroundRepeat: "no-repeat",
         }
       : {
           backgroundImage:
-            "radial-gradient(circle, rgba(100,80,40,0.2) 15%, transparent 16%)",
+            "radial-gradient(circle, rgba(20,50,33,0.55) 15%, transparent 16%)",
           backgroundPosition: "center",
           backgroundSize: "100% 100%",
           backgroundRepeat: "no-repeat",
@@ -1332,19 +1337,18 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
           </span>
         </div>
 
-        <div className="puzzle-moves-summary">
-          <span>Осталось ходов</span>
-          <strong className="puzzle-moves-left-count">{movesLeft}</strong>
-        </div>
-
-        <div className="puzzle-quick-stats">
+        <div className="puzzle-stats-strip">
+          <div className="puzzle-stat">
+            <span>Осталось ходов</span>
+            <strong className="puzzle-moves-left-count">{movesLeft}</strong>
+          </div>
           {currentPuzzle && (
-            <div className="puzzle-quick-stat">
+            <div className="puzzle-stat">
               <span>Рейтинг задачи</span>
               <strong>{currentPuzzle.rating}</strong>
             </div>
           )}
-          <div className="puzzle-quick-stat">
+          <div className="puzzle-stat">
             <span>Текущая серия</span>
             <strong className={streak > 0 ? "puzzle-streak-value--hot" : ""}>
               🔥 {streak}
@@ -1358,20 +1362,26 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
               <span>Режим</span>
               <strong>{adaptiveMode ? "Персональный подбор" : "Общий набор"}</strong>
             </div>
-            <p>
-              Персональный подбор учитывает уровень и результаты по темам.
-              Общий набор предлагает задачи без этой адаптации.
-            </p>
-            {adaptiveMode && adaptiveMeta?.playerLevel && (
-              <div className="puzzle-mode-level">
-                {adaptiveMeta.playerLevel.provisional ? "Предварительный уровень" : "Ваш уровень"}: {adaptiveMeta.playerLevel.title}
-              </div>
-            )}
-            {adaptiveMode && currentPuzzle?.adaptive_difficulty != null && (
-              <div className="puzzle-mode-difficulty">
-                Сложность {currentPuzzle.adaptive_difficulty} из 3
-              </div>
-            )}
+            <p>Подбор по вашему уровню и результатам по темам.</p>
+            {adaptiveMode &&
+              (adaptiveMeta?.playerLevel ||
+                currentPuzzle?.adaptive_difficulty != null) && (
+                <div className="puzzle-mode-meta">
+                  {adaptiveMeta?.playerLevel && (
+                    <span className="puzzle-mode-level">
+                      {adaptiveMeta.playerLevel.provisional
+                        ? "Предварительный уровень"
+                        : "Ваш уровень"}
+                      : {adaptiveMeta.playerLevel.title}
+                    </span>
+                  )}
+                  {currentPuzzle?.adaptive_difficulty != null && (
+                    <span className="puzzle-mode-difficulty">
+                      Сложность {currentPuzzle.adaptive_difficulty} из 3
+                    </span>
+                  )}
+                </div>
+              )}
             <button
               type="button"
               onClick={() => navigate(adaptiveMode ? "/puzzles?mode=all" : "/puzzles")}
@@ -1413,10 +1423,7 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
               )
             }
           >
-            Пройти урок по теме{" "}
-            <span className="learning-crosslink-arrow" aria-hidden="true">
-              →
-            </span>
+            Пройти урок по теме
           </button>
         )}
 
@@ -1424,7 +1431,10 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
 
       <div className="puzzle-board-section">
         <div className={`puzzle-board-wrapper ${puzzleSolved ? "puzzle-board-wrapper--solved" : ""}`} data-logo-anchor>
-          <div className="puzzle-board-surface">
+          <div
+            className="puzzle-board-surface"
+            onMouseDown={handleBoardMouseDown}
+          >
             <ReactChessboard
               id={boardId}
               position={fen}
@@ -1433,6 +1443,7 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
               onPieceDragEnd={handlePieceDragEnd}
               onPromotionCheck={() => false}
               onSquareClick={onSquareClick}
+              onSquareRightClick={toggleCircle}
               boardWidth={boardWidth}
               animationDuration={200}
               boardOrientation={boardOrientation}
@@ -1472,6 +1483,11 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
                 backgroundColor: "rgba(255, 255, 255, 0.75)",
               }}
               customSquareStyles={customSquareStyles}
+            />
+            <BoardAnnotationCircles
+              squares={circles}
+              boardWidth={boardWidth}
+              flipped={boardOrientation === "black"}
             />
             {dragGhost}
           </div>

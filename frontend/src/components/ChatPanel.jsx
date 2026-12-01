@@ -523,7 +523,17 @@ export default function ChatPanel({
       {catalogOpen && (
         <div className="chat-catalog" role="dialog" aria-label="Каталог дебютов">
           <div className="chat-catalog-header">
-            <strong>Каталог дебютов</strong>
+            <div className="chat-catalog-title">
+              <strong>Каталог дебютов</strong>
+              {!catalogLoading && !catalogError && (
+                <span
+                  className="chat-catalog-count"
+                  title={`Найдено: ${catalogResults.length}`}
+                >
+                  {catalogResults.length}
+                </span>
+              )}
+            </div>
             <button
               type="button"
               className="chat-catalog-close"
@@ -534,17 +544,43 @@ export default function ChatPanel({
               ×
             </button>
           </div>
-          <input
-            type="text"
-            className="chat-catalog-search"
-            value={catalogQuery}
-            onChange={(e) => setCatalogQuery(e.target.value)}
-            placeholder="Название, ECO или ходы"
-            aria-label="Поиск дебюта"
-          />
+          <div className="chat-catalog-search-field">
+            <svg
+              className="chat-catalog-search-icon"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <circle
+                cx="10.5"
+                cy="10.5"
+                r="6.5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+              />
+              <path
+                d="m15.6 15.6 4.2 4.2"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+            </svg>
+            <input
+              type="text"
+              className="chat-catalog-search"
+              value={catalogQuery}
+              onChange={(e) => setCatalogQuery(e.target.value)}
+              placeholder="Название, ECO или ходы"
+              aria-label="Поиск дебюта"
+            />
+          </div>
           <div className="chat-catalog-list">
             {catalogLoading && (
-              <div className="chat-catalog-note">Загружаем каталог…</div>
+              <div className="chat-catalog-note chat-catalog-note--loading">
+                Загружаем каталог…
+              </div>
             )}
             {catalogError && (
               <div className="chat-catalog-note chat-catalog-note--error">

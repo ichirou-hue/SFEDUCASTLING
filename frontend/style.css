@@ -11,6 +11,7 @@
 :root {
   --font-ui: "Manrope", "Segoe UI", system-ui, sans-serif;
   --font-display: "Calypso", Georgia, serif;
+  --desktop-workspace-max: 1760px;
 }
 
 * {
@@ -49,7 +50,7 @@ textarea {
   align-items: stretch;
   gap: 24px;
   width: calc(100% - 48px);
-  max-width: 1630px;
+  max-width: var(--desktop-workspace-max);
   margin: 10px auto 0;
   /* Ширину колонок при сворачивании чата анимирует ChatPanel.jsx
      через Web Animations API. CSS-transition здесь нельзя: переход
@@ -352,19 +353,27 @@ textarea {
     scrollbar-gutter: auto;
   }
 
-  /* Строка грида не должна расти из-за intrinsic-высоты колонок:
-     иначе история/чат раздувают её выше экрана, а доска центрируется
-     в этой раздутой строке и визуально уезжает вниз. */
+  /* Игровой блок занимает ровно доступную высоту, а строка грида
+     ограничена (minmax(0, 1fr)). Без этого история ходов растягивала
+     строку по содержимому: список не получал скролл, уходил вниз до
+     бесконечности, а доска после каждого хода пересчитывала высоту и
+     меняла размер. */
   .main-area {
     flex: 1 1 auto;
     min-height: 0;
     grid-template-rows: minmax(0, 1fr);
+    align-items: start;
+    align-content: start;
   }
 
   .main-area > .board-stage,
-  .main-area > .game-history-column,
-  .main-area > .chat-section {
+  .main-area > .game-history-column {
     min-height: 0;
+  }
+
+  .main-area > .chat-section:not(.chat-section--collapsed) {
+    align-self: start;
+    height: clamp(360px, calc(100dvh - 160px), 720px);
   }
 }
 
@@ -404,6 +413,7 @@ textarea {
   justify-content: center;
   gap: 6px 18px;
 }
+.site-footer-mobile-docs { display: none; }
 
 .site-footer-link {
   color: #2f5c36;
@@ -436,7 +446,11 @@ textarea {
 }
 
 .level-test-page > .site-footer {
-  margin-bottom: -26px; /* padding 26px */
+  /* Футер на всю ширину страницы, как на остальных вкладках:
+     отрицательные поля компенсируют горизонтальный padding 26px. */
+  align-self: stretch;
+  margin-right: -26px;
+  margin-left: -26px;
 }
 
 .puzzles-layout > .site-footer {
@@ -494,7 +508,7 @@ textarea {
 }
 
 .topbar-gigacoins:active {
-  transform: translateY(1px);
+  transform: translateY(-1px);
 }
 
 .topbar-gigacoins svg {
@@ -664,6 +678,16 @@ textarea {
   animation: reward-celebration-in 480ms cubic-bezier(.18,.85,.3,1.25) both,
     gigacoin-toast-out 320ms ease-in 3.65s forwards;
 }
+
+/* На экране задач связываем награду с доской: центрируем плашку по игровой
+   колонке и поднимаем к нижнему краю доски, чтобы она читалась как её часть. */
+@media (min-width: 761px) {
+  #root:has(.puzzles-layout) .gigacoin-reward-toast {
+    left: 42%;
+    bottom: clamp(32px, 7vh, 76px);
+  }
+}
+
 .gigacoin-reward-toast__icon { flex-basis: 58px; width: 58px; height: 58px; animation: gigacoin-toast-icon-pop 650ms cubic-bezier(.18,1.6,.4,1) both; }
 .gigacoin-reward-toast__icon svg { width: 30px; height: 30px; }
 .gigacoin-reward-toast__label { display: block; color: #f6f4ef; font-size: 13px; }
@@ -747,6 +771,7 @@ textarea {
   /* Верх карточки доски совпадает с верхом колонок истории и чата,
      как на странице задач. */
   align-self: start;
+  position: relative;
   flex: 0 0 auto;
   min-width: 0;
   display: flex;
@@ -769,8 +794,36 @@ textarea {
   grid-area: board;
 }
 
+/* Обе стороны поимённо показывают материальный перевес в компактной
+   строке над доской. Строка участвует в раскладке, поэтому не уходит
+   под шапку и не требует прокрутки. */
+.board-material-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  align-self: stretch;
+  min-height: 22px;
+  order: -1;
+  gap: 6px;
+  margin: 0 2px -6px;
+}
+
+.board-material-row > .material-display {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 1px 6px;
+  gap: 3px;
+}
+
+.board-material-row .material-piece {
+  width: 14px;
+  height: 14px;
+}
+
 .board-wrapper {
   order: 0;
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -784,6 +837,51 @@ textarea {
   padding: 12px 16px;
   box-sizing: border-box;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
+}
+
+/* --- Пометки на досках (кружочки, как на lichess) --------------------- */
+/* Кружок рисуется отдельным слоем поверх доски: так он виден и на пустой
+   клетке, и поверх фигуры, и не конфликтует с подсветкой react-chessboard.
+   Слой не перехватывает мышь - все клики остаются доске. */
+.board-annotation-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.board-annotation-circle {
+  position: absolute;
+  box-sizing: border-box;
+  border: 4px solid rgba(0, 150, 50, 0.9);
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transform: scale(0.88);
+  animation: boardAnnotationIn 0.12s ease both;
+}
+
+.board-annotation-surface {
+  position: relative;
+}
+
+.chat-board {
+  position: relative;
+}
+
+@keyframes boardAnnotationIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-annotation-circle {
+    animation: none;
+  }
 }
 
 /* Фигуры — это <img>, и браузер по умолчанию умеет выделять их
@@ -1245,17 +1343,27 @@ img[src^="/pieces/"] {
   box-shadow: 0 1px 3px rgba(74, 50, 32, 0.22);
 }
 
+/* Ошибка движка - всплывающая плашка поверх доски. Раньше она была
+   в потоке карточки: её появление увеличивало .board-wrapper, размер
+   доски пересчитывался, и поле «прыгало». Абсолютное позиционирование
+   не участвует в раскладке, поэтому доска остаётся неподвижной. */
 .maia-engine-error {
-  width: 100%;
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  left: 10px;
+  z-index: 20;
+  width: auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: 6px 0 8px;
+  margin: 0;
   padding: 9px 12px;
   border: 1px solid rgba(190, 106, 88, 0.5);
   border-radius: 10px;
-  background: rgba(91, 35, 31, 0.88);
+  background: rgba(91, 35, 31, 0.94);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
   color: #ffe3dc;
   font: 12px/1.4 var(--font-ui);
 }
@@ -1766,8 +1874,9 @@ img[src^="/pieces/"] {
 }
 
 .chat-avatar-glyph {
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 44px;
   height: 44px;
   box-sizing: border-box;
@@ -1780,7 +1889,21 @@ img[src^="/pieces/"] {
   font-size: 32px;
   line-height: 1;
 }
-.chat-avatar-glyph > span { display: block; transform: translate(-1px, 1px); }
+/* Глиф центрируется флексом, без translate-подгонок: раньше сдвиг
+   -1/-2px был рассчитан на один размер и «съезжал» на мобильном,
+   где блок и шрифт меньше. */
+.chat-avatar-glyph > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  line-height: 1;
+  /* Оптический центр глифа: у ♘ чернила находятся выше середины em-бокса.
+     Сдвиг в em масштабируется вместе со шрифтом (32px на десктопе,
+     26px на мобильном), поэтому иконка не съезжает ни на одном размере. */
+  transform: translateY(0.2em);
+}
 
 .chat-title-block {
   display: flex;
@@ -1875,129 +1998,331 @@ img[src^="/pieces/"] {
 }
 
 /* --- Каталог дебютов поверх ленты сообщений --- */
+/* Каталог собран из тех же материалов, что панель чата и история ходов:
+   плотная поверхность, золотой кант, тонкий волосок под шапкой. Все
+   цвета вынесены в токены - светлая тема задаёт значения по умолчанию,
+   а theme.css (data-theme="dark") и light.css переопределяют только их. */
 .chat-catalog {
+  /* Поверхность непрозрачная: каталог - модальный слой поверх ленты,
+     и поле ввода не должно просвечивать сквозь список. */
+  --catalog-surface: linear-gradient(145deg, #fffdf8 0%, #f9f4e9 100%);
+  --catalog-border: rgba(180, 135, 44, 0.55);
+  --catalog-shadow:
+    0 18px 44px rgba(48, 65, 52, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --catalog-ink: #2f4b35;
+  --catalog-ink-strong: #20332d;
+  --catalog-muted: #7d8478;
+  --catalog-gold: #826125;
+  --catalog-gold-soft: rgba(169, 133, 63, 0.12);
+  --catalog-line: rgba(160, 124, 54, 0.28);
+  --catalog-hairline: rgba(180, 135, 44, 0.34);
+  --catalog-input: rgba(255, 253, 248, 0.92);
+  --catalog-hover: rgba(131, 183, 135, 0.16);
+  --catalog-hover-border: rgba(63, 122, 81, 0.32);
+  --catalog-focus-border: #3f7a51;
+  --catalog-focus-ring: rgba(63, 122, 81, 0.16);
+  --catalog-scroll: rgba(63, 122, 81, 0.45);
+  --catalog-error: #9a3f38;
+
   position: absolute;
   inset: 62px 12px 12px;
   z-index: 6;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 14px 14px 10px;
-  border: 1px solid rgba(180, 135, 44, 0.6);
-  border-radius: 20px;
-  background: rgba(255, 253, 248, 0.97);
-  box-shadow: 0 12px 28px rgba(25, 52, 43, 0.22);
+  padding: 0;
+  border: 1px solid var(--catalog-border);
+  border-radius: 22px;
+  background: var(--catalog-surface);
+  box-shadow: var(--catalog-shadow);
+  color: var(--catalog-ink);
+  overflow: hidden;
+  animation: chatCatalogIn 0.18s ease both;
+}
+
+@keyframes chatCatalogIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .chat-catalog-header {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-bottom: 10px;
-  color: #3f6a46;
+  flex-shrink: 0;
+  padding: 14px 16px 12px;
+  color: var(--catalog-ink-strong);
   font-size: 15px;
 }
 
+/* Тот же золотой волосок, что под шапкой чата. */
+.chat-catalog-header::after {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--catalog-hairline) 22%,
+    var(--catalog-hairline) 78%,
+    transparent 100%
+  );
+}
+
+.chat-catalog-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.chat-catalog-title strong {
+  overflow: hidden;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-catalog-count {
+  flex-shrink: 0;
+  min-width: 22px;
+  padding: 1px 7px;
+  border: 1px solid var(--catalog-line);
+  border-radius: 999px;
+  background: var(--catalog-gold-soft);
+  color: var(--catalog-gold);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 .chat-catalog-close {
-  width: 26px;
-  height: 26px;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 1px solid rgba(180, 135, 44, 0.45);
+  border: 1px solid var(--catalog-line);
   border-radius: 50%;
-  background: rgba(255, 253, 248, 0.75);
-  color: #3f6a46;
-  font-size: 16px;
+  background: transparent;
+  color: var(--catalog-gold);
+  font-size: 18px;
   line-height: 1;
   cursor: pointer;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
 }
 
 .chat-catalog-close:hover {
-  background: #fffdf8;
-  border-color: rgba(180, 135, 44, 0.75);
+  border-color: var(--catalog-gold);
+  background: var(--catalog-gold-soft);
+  color: var(--catalog-ink-strong);
+}
+
+.chat-catalog-close:focus-visible {
+  outline: 2px solid var(--catalog-focus-border);
+  outline-offset: 2px;
+}
+
+.chat-catalog-search-field {
+  position: relative;
+  flex-shrink: 0;
+  margin: 0 14px;
+}
+
+.chat-catalog-search-icon {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  width: 16px;
+  height: 16px;
+  color: var(--catalog-muted);
+  pointer-events: none;
+  transform: translateY(-50%);
 }
 
 .chat-catalog-search {
-  height: 36px;
-  padding: 0 10px;
-  border: 1px solid rgba(180, 135, 44, 0.4);
-  border-radius: 10px;
-  background: rgba(255, 253, 248, 0.85);
-  color: #333;
+  width: 100%;
+  height: 40px;
+  padding: 0 12px 0 36px;
+  border: 1px solid var(--catalog-line);
+  border-radius: 12px;
+  background: var(--catalog-input);
+  color: var(--catalog-ink-strong);
   font: inherit;
   font-size: 13px;
+  transition:
+    border-color 0.16s ease,
+    background 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.chat-catalog-search::placeholder {
+  color: var(--catalog-muted);
 }
 
 .chat-catalog-search:focus {
   outline: none;
-  border-color: #83b787;
-  box-shadow: 0 0 0 3px rgba(131, 183, 135, 0.16);
+  border-color: var(--catalog-focus-border);
+  box-shadow: 0 0 0 3px var(--catalog-focus-ring);
 }
 
 .chat-catalog-list {
   flex: 1;
   min-height: 0;
   margin-top: 10px;
+  padding: 0 8px 10px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--catalog-scroll) transparent;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
+}
+
+.chat-catalog-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.chat-catalog-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.chat-catalog-list::-webkit-scrollbar-thumb {
+  background: var(--catalog-scroll);
+  border-radius: 10px;
 }
 
 .chat-catalog-item {
   display: grid;
-  grid-template-columns: 42px minmax(0, 1fr);
-  gap: 1px 8px;
-  padding: 7px 8px;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: center;
+  gap: 0 10px;
+  padding: 8px;
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: 12px;
   background: transparent;
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease;
 }
 
 .chat-catalog-item:hover {
-  background: rgba(131, 183, 135, 0.14);
-  border-color: rgba(131, 183, 135, 0.45);
+  background: var(--catalog-hover);
+  border-color: var(--catalog-hover-border);
 }
 
+.chat-catalog-item:focus-visible {
+  outline: 2px solid var(--catalog-focus-border);
+  outline-offset: 1px;
+}
+
+/* ECO - золотая плашка слева: чёткая колонка кодов, по которой легко
+   скользить взглядом. */
 .chat-catalog-eco {
   grid-row: 1 / span 2;
   align-self: center;
-  color: #8b7440;
-  font-size: 11px;
-  font-weight: 600;
+  justify-self: start;
+  min-width: 44px;
+  padding: 3px 6px;
+  border: 1px solid var(--catalog-line);
+  border-radius: 7px;
+  background: var(--catalog-gold-soft);
+  color: var(--catalog-gold);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
 }
 
 .chat-catalog-name {
   overflow: hidden;
-  color: #2f4b35;
+  color: var(--catalog-ink-strong);
   font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .chat-catalog-line {
   overflow: hidden;
-  color: #7d8478;
+  color: var(--catalog-muted);
   font-size: 11px;
+  line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
 }
 
 .chat-catalog-note {
-  padding: 10px 4px;
-  color: #7d8478;
+  padding: 12px 8px;
+  color: var(--catalog-muted);
   font-size: 12px;
+  text-align: center;
 }
 
 .chat-catalog-note--error {
-  color: #9a3f38;
+  color: var(--catalog-error);
+}
+
+.chat-catalog-note--loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.chat-catalog-note--loading::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--catalog-line);
+  border-top-color: var(--catalog-gold);
+  border-radius: 50%;
+  animation: chatCatalogSpin 0.8s linear infinite;
+}
+
+@keyframes chatCatalogSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-catalog,
+  .chat-catalog-note--loading::before {
+    animation: none;
+  }
 }
 
 /* --- Лента сообщений --- */
@@ -3775,12 +4100,13 @@ img[src^="/pieces/"] {
   /* Жёсткие 3 колонки: инфо | доска | чат. Чат всегда справа и никогда
      не переносится вниз - переполнение чинилось именно переносом. */
   display: grid;
-  grid-template-columns: minmax(300px, clamp(310px, 22vw, 370px)) minmax(0, 1fr) minmax(320px, min(28vw, 520px));
+  --puzzle-info-column: minmax(300px, clamp(310px, 22vw, 370px));
+  grid-template-columns: var(--puzzle-info-column) minmax(0, 1fr) minmax(320px, min(28vw, 520px));
   gap: 24px;
   align-items: stretch;
   width: 100%;
-  max-width: 100%;
-  margin: 0;
+  max-width: var(--desktop-workspace-max);
+  margin: 0 auto;
   box-sizing: border-box;
   flex: 0 0 auto;
   min-height: 0;
@@ -3790,7 +4116,9 @@ img[src^="/pieces/"] {
 
 @media (min-width: 1451px) {
   .puzzles-layout {
-    grid-auto-rows: var(--puzzle-board-row-height, auto);
+    /* Строка не ниже доски, но растёт, если инфо-панели нужно больше
+       места: так каталог задачи никогда не превращается в скролл-контейнер. */
+    grid-auto-rows: minmax(var(--puzzle-board-row-height, auto), max-content);
   }
 }
 
@@ -3825,12 +4153,18 @@ img[src^="/pieces/"] {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 14px;
+  gap: clamp(8px, 1.3vh, 14px);
   max-height: none;
-  overflow-x: hidden;
-  overflow-y: visible;
+  /* Панель не должна становиться скролл-контейнером: при overflow-x:
+     hidden и overflow-y: visible последняя ось вычисляется как auto,
+     и карточка получает невидимый внутренний скролл. Все элементы
+     сжимаются и помещаются целиком. */
+  overflow: visible;
   scrollbar-width: none;
-  justify-content: flex-start;
+  /* Если панель выше своего содержимого (колонка растянута под доску),
+     свободное место распределяется между блоками, а не собирается в один
+     пустой провал посередине. */
+  justify-content: space-between;
 }
 
 /* В левой колонке задач расстояние между карточками задаёт flex-gap.
@@ -3839,6 +4173,31 @@ img[src^="/pieces/"] {
    обнуляем его только внутри панели. */
 .puzzle-info-panel .learning-crosslink--compact {
   margin-top: 0;
+}
+
+/* Низкое окно: «Найдите лучший ход» дублирует подсказку индикатора, а
+   пояснение режима - необязательный текст. Прячем их, чтобы карточка
+   задачи помещалась целиком и не превращалась в скролл-контейнер. */
+@media (max-height: 720px) {
+  .puzzle-info-panel {
+    gap: 8px;
+    padding-top: 14px;
+    padding-bottom: 14px;
+  }
+
+  .puzzle-info-panel .puzzle-instruction,
+  .puzzle-mode-card p {
+    display: none;
+  }
+}
+
+/* Низкое, но широкое окно: поджимаем внешние отступы раскладки, чтобы
+   панель, доска и футер помещались в экран без прокрутки страницы. */
+@media (min-width: 761px) and (max-height: 720px) {
+  .puzzles-layout {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
 }
 
 .puzzle-info-heading {
@@ -3935,7 +4294,7 @@ img[src^="/pieces/"] {
 
 .puzzle-instruction {
   color: #46534d;
-  font: 600 13px/1.4 var(--font-ui);
+  font: 600 12px/1.35 var(--font-ui);
 }
 
 .puzzle-turn-indicator {
@@ -3943,9 +4302,9 @@ img[src^="/pieces/"] {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   width: 100%;
-  padding: 14px 18px;
+  padding: 10px 16px;
   border: 1px solid rgba(34, 90, 115, 0.3);
   border-radius: 14px;
   background: rgba(34, 90, 115, 0.08);
@@ -3980,79 +4339,57 @@ img[src^="/pieces/"] {
 }
 
 .puzzle-turn-indicator-main {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 750;
   text-transform: uppercase;
   letter-spacing: .04em;
 }
 
 .puzzle-turn-indicator-help {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 500;
   text-transform: none;
   letter-spacing: 0;
 }
 
-.puzzle-moves-summary {
+/* Три ключевых числа задачи в одну строку: так карточка занимает
+   заметно меньше высоты, чем отдельные блок «осталось ходов» и две
+   плитки статистики. */
+.puzzle-stats-strip {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, .7fr);
   width: 100%;
-  min-height: 78px;
-  align-items: center;
-  justify-items: center;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
-  padding: 10px 12px;
-  border-radius: 14px;
+}
+
+.puzzle-stat {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid rgba(34, 90, 115, .12);
+  border-radius: 12px;
   background: rgba(34, 90, 115, .07);
-  color: #65706a;
-  font: 600 12px/1.25 var(--font-ui);
   text-align: center;
 }
 
-.puzzle-moves-summary > span {
-  max-width: 13ch;
-  font-size: 13px;
-  line-height: 1.35;
-}
-
-.puzzle-moves-left-count {
-  font-family: var(--font-ui);
-  font-size: 48px;
-  color: #225a73;
-  font-weight: normal;
-  line-height: 1;
-  font-variant-numeric: lining-nums;
-}
-
-.puzzle-quick-stats {
-  display: grid;
-  width: 100%;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.puzzle-quick-stat {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid rgba(34, 90, 115, .1);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, .45);
-}
-
-.puzzle-quick-stat span {
+.puzzle-stat span {
   color: #77817b;
-  font: 600 11px/1.3 var(--font-ui);
+  font: 600 10.5px/1.25 var(--font-ui);
 }
 
-.puzzle-quick-stat strong {
-  color: #34483e;
-  font: 700 21px/1.15 var(--font-ui);
+.puzzle-stat strong {
+  color: #225a73;
+  font: 700 19px/1.15 var(--font-ui);
   font-variant-numeric: tabular-nums;
 }
 
-.puzzle-quick-stat strong.puzzle-streak-value--hot {
+.puzzle-stat strong.puzzle-moves-left-count {
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.puzzle-stat strong.puzzle-streak-value--hot {
   color: #b3541e;
 }
 
@@ -4062,9 +4399,9 @@ img[src^="/pieces/"] {
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  gap: 7px;
-  margin-top: auto;
-  padding: 12px;
+  gap: 6px;
+  margin-top: 0;
+  padding: 10px 12px;
   border: 1px solid rgba(180, 135, 44, .3);
   border-radius: 16px;
   background: rgba(201, 169, 110, .12);
@@ -4072,7 +4409,7 @@ img[src^="/pieces/"] {
 
 .puzzle-mode-card-heading {
   display: grid;
-  gap: 3px;
+  gap: 1px;
 }
 
 .puzzle-mode-card-heading span {
@@ -4084,21 +4421,34 @@ img[src^="/pieces/"] {
 
 .puzzle-mode-card-heading strong {
   color: #34483e;
-  font: 700 15px/1.25 var(--font-ui);
+  font: 700 14px/1.25 var(--font-ui);
 }
 
-.puzzle-mode-card p,
+.puzzle-mode-card p {
+  color: #68736c;
+  font: 500 11.5px/1.35 var(--font-ui);
+}
+
+/* Уровень и сложность - одной строкой, чтобы карточка режима не
+   разрасталась в высоту. */
+.puzzle-mode-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 10px;
+}
+
 .puzzle-mode-level,
 .puzzle-mode-difficulty {
   color: #68736c;
-  font: 500 12px/1.4 var(--font-ui);
+  font: 500 11.5px/1.35 var(--font-ui);
 }
 
 .puzzle-mode-card button {
   width: 100%;
   min-width: 0;
-  min-height: 42px;
-  padding: 8px 10px;
+  min-height: 38px;
+  padding: 6px 10px;
   border: 1px solid rgba(180, 135, 44, .4);
   border-radius: 10px;
   background: rgba(255, 255, 255, .72);
@@ -4158,7 +4508,7 @@ img[src^="/pieces/"] {
 
 .puzzle-nav-btn {
   width: 44px;
-  height: 40px;
+  height: 36px;
   border: 1px solid #c9a96e;
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.7);
@@ -4520,7 +4870,7 @@ img[src^="/pieces/"] {
    (48px) плюс отступ 24px, а освободившаяся ширина уходит доске -
    ровно как на главной странице. */
 .puzzles-layout--chat-collapsed {
-  grid-template-columns: minmax(210px, 250px) minmax(0, 1fr) 48px;
+  grid-template-columns: var(--puzzle-info-column) minmax(0, 1fr) 48px;
 }
 
 /* Узкий экран: раскладка в одну колонку, свёрнутый чат не должен
@@ -4990,18 +5340,17 @@ img[src^="/pieces/"] {
   justify-self: center;
 }
 
-/* Тулбар урока: кнопки по краям (кросс-ссылка переехала под доску). */
+/* Тулбар урока: навигация и тематические задачи стоят над колонками. */
 .training-toolbar--spread {
   display: flex;
   justify-content: space-between;
 }
 
-/* Тулбар в ширину контентного блока ниже, чтобы крайние кнопки
-   стояли ровно над ним: в уроке - над раскладкой 1460px (кнопка
-   «← Уроки модуля» слева над теорией), в списке уроков - над
+/* Тулбар в ширину контентного блока ниже, чтобы кнопки стояли ровно
+   над крайними колонками: в уроке над раскладкой 1760px, в списке - над
    тропинкой 900px. */
 .training-page--lesson .training-toolbar {
-  max-width: 1460px;
+  max-width: var(--desktop-workspace-max);
 }
 
 .training-page--lessons .training-toolbar {
@@ -5247,11 +5596,11 @@ img[src^="/pieces/"] {
 
 .training-lesson-layout {
   width: 100%;
-  max-width: 1460px;
+  max-width: var(--desktop-workspace-max);
   margin: 0 auto;
   display: grid;
-  grid-template-columns: minmax(220px, 260px) minmax(340px, 1fr) minmax(280px, 360px);
-  gap: 18px;
+  grid-template-columns: minmax(280px, 320px) minmax(0, 1fr) minmax(320px, 400px);
+  gap: 20px;
   align-items: stretch;
 }
 
@@ -5291,6 +5640,12 @@ img[src^="/pieces/"] {
   padding: 22px;
 }
 
+.training-theory-panel {
+  display: flex;
+  flex-direction: column;
+  text-align: center;
+}
+
 .training-theory-panel h2,
 .training-task-panel h2 {
   margin: 7px 0 12px;
@@ -5300,50 +5655,73 @@ img[src^="/pieces/"] {
   color: #2f5c36;
 }
 
+.training-theory-panel > .training-kicker,
+.training-theory-panel > h2 {
+  text-align: center;
+}
+
 .training-theory-panel p,
 .training-task-instruction,
 .training-result p {
   line-height: 1.55;
   font-size: 14px;
   color: #555;
-  /* Выключка по левому краю: в узкой колонке теории text-align: justify
-     растягивал пробелы до «лесенки» и рвал строки по всей ширине.
-     text-wrap: pretty убирает «сиротскую» последнюю строку, а
-     overflow-wrap спасает от переполнения длинных слов. */
   text-align: left;
   text-wrap: pretty;
   overflow-wrap: break-word;
 }
 
-.training-share-row {
-  margin-top: 12px;
-}
-
-.training-share-btn {
-  padding: 6px 12px;
-  border: 1px dashed rgba(180, 135, 44, 0.7);
-  border-radius: 999px;
-  background: rgba(251, 248, 239, 0.9);
-  color: #7a5a24;
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.training-share-btn:hover:not(:disabled) {
-  background: #f6edd9;
-}
-
-.training-share-btn:disabled {
-  cursor: default;
-  opacity: 0.55;
+.training-theory-panel p {
+  width: 100%;
+  text-align: justify;
+  text-align-last: center;
+  hyphens: auto;
 }
 
 .training-lesson-progress {
   margin-top: 22px;
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
+}
+
+.training-theory-summary {
+  width: 100%;
+  margin-top: auto;
+  padding: 14px 16px;
+  border: 1px solid rgba(180, 135, 44, 0.34);
+  border-radius: 16px;
+  background: linear-gradient(
+    145deg,
+    rgba(201, 169, 110, 0.13),
+    rgba(131, 183, 135, 0.13)
+  );
+  display: grid;
+  gap: 9px;
+  text-align: left;
+}
+
+.training-theory-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: #647066;
+  font-size: 12px;
+}
+
+.training-theory-summary-head strong {
+  color: #2f5c36;
+  font-size: 14px;
+}
+
+.training-theory-summary p {
+  margin: 0;
+  color: #647066;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
 }
 
 .training-progress-dot {
@@ -5380,6 +5758,20 @@ img[src^="/pieces/"] {
   margin-top: 14px;
   color: #64748b;
   font-size: 12px;
+}
+
+.training-variations > .training-kicker,
+.training-variations-lead,
+.training-variation-description {
+  text-align: center;
+}
+
+.training-variation-list {
+  justify-items: center;
+}
+
+.training-variation-card {
+  text-align: center;
 }
 
 .training-progress-dot--active {
@@ -5568,11 +5960,6 @@ img[src^="/pieces/"] {
   flex-direction: column;
   align-items: center;
   gap: 12px;
-}
-
-/* Кнопка строго над доской: колонка центрирует содержимое. */
-.learning-crosslink--over-board {
-  align-self: center;
 }
 
 .training-board-wrapper {

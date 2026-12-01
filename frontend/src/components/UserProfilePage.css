@@ -31,8 +31,7 @@
 
 .user-profile-page > .site-footer {
   width: 100%;
-  /* Футер отделяется тем же gap, а не глобальным margin-top: auto. */
-  margin-top: 0;
+  margin-top: auto;
   margin-left: 0;
   margin-right: 0;
 }
@@ -256,7 +255,7 @@
   }
 
   .user-profile-page > .site-footer {
-    width: calc(100% + 24px);
+    width: 100vw;
   }
 
   .user-profile-card,
@@ -651,16 +650,6 @@
 :root[data-theme="dark"] .user-profile-page .phase-accuracy__error--strong {
   color: #f0aaa1;
   background: rgba(164, 79, 74, 0.17);
-}
-
-:root[data-theme="dark"] .user-profile-page > .site-footer {
-  border-color: var(--profile-border);
-  color: var(--profile-muted);
-  background: rgba(7, 18, 22, 0.94);
-}
-
-:root[data-theme="dark"] .user-profile-page > .site-footer a {
-  color: #e0c58f;
 }
 
 .user-profile-page .user-profile-avatar--frame_bronze { border-color: #d5a66e; box-shadow: 0 0 0 3px rgba(213, 166, 110, .18), 0 0 22px rgba(213, 166, 110, .22); }
