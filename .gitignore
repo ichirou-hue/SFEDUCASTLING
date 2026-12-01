@@ -1,3 +1,11 @@
+# Local application data and private documents
+/data/
+
+# Temporary installers
+/admin_documents_installer/
+/admin_documents_ui_fix/
+/session_idle_installer/
+
 # IDE и редакторы
 .idea/
 .vscode/
@@ -12,6 +20,8 @@ venv/
 
 # Секреты и дампы БД
 .env
+.env.*
+!.env.example
 sfc.dump
 
 # Локальная база данных (создаётся скриптами, каждый разработчик свою)
@@ -59,7 +69,8 @@ ml/ilushkindataset/
 ml/synthesis_pipeline/generate.log
 
 # Документы
-progress_notes.docxwandb/
+progress_notes.docx
+wandb/
 **/wandb/
 ml/models/stockfish/*
 
@@ -111,3 +122,32 @@ frontend/dist/version.json
 
 # Rules from ml/synthesis_pipeline/rag_module_chessclip/chessclip/src/training
 /ml/synthesis_pipeline/rag_module_chessclip/chessclip/src/training/**/logs/
+
+# Private files uploaded by site administrators; never commit them.
+/data/admin_documents/
+
+# Локальные папки загрузок
+/Загрузки/
+
+# Локальные архивы установщиков
+/session_sources.zip
+/session_idle_v1.zip
+/admin_fix_me.zip
+/admin_ui_fix_sources.zip
+/GigaChess_Admin_*.zip
+
+# Отчёты и результаты тестирования
+/htmlcov/
+/coverage.xml
+/.coverage.*
+/.pytest_cache/
+
+# Дополнительные кэши Python
+/.ruff_cache/
+/.mypy_cache/
+*.egg-info/
+
+# Временные файлы редакторов
+*.swp
+*.swo
+*~

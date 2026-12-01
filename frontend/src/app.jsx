@@ -1,4 +1,6 @@
 import { useState, useRef, useEffect } from "react";
+import useSessionIdle from "./useSessionIdle.js";
+import SessionIdleWarning from "./components/SessionIdleWarning.jsx";
 import { Routes, Route, Navigate, Link, useNavigate } from "react-router-dom";
 import TopBar from "./components/TopBar.jsx";
 import SiteFooter from "./components/SiteFooter.jsx";
@@ -308,6 +310,7 @@ export default function App() {
   };
 
   const isAdmin = user?.is_admin === true || user?.role === "admin";
+  const { warningSeconds, markActive } = useSessionIdle(user);
 
   const openRegister = () => {
     setAuthMode("register");
@@ -395,6 +398,7 @@ export default function App() {
 
   return (
     <>
+      <SessionIdleWarning seconds={warningSeconds} onContinue={markActive} />
       <TopBar
         user={user}
         theme={theme}

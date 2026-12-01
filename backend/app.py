@@ -46,6 +46,7 @@ from backend.api_gateway.routes.auth import router as auth_router
 from backend.api_gateway.routes.chess_oauth import router as chess_oauth_router
 from backend.api_gateway.routes.learning import router as learning_router
 from backend.api_gateway.routes.training import router as training_router
+from backend.api_gateway.routes.admin_documents import router as admin_documents_router
 from backend.api_gateway.routes.admin import router as admin_router
 from backend.api_gateway.routes.health import router as health_router
 from backend.api_gateway.routes.gigacoins import router as gigacoins_router
@@ -116,6 +117,7 @@ app.include_router(chess_oauth_router)
 app.include_router(learning_router)
 app.include_router(training_router)
 app.include_router(admin_router)
+app.include_router(admin_documents_router)
 app.include_router(health_router)
 app.include_router(gigacoins_router)
 

@@ -5,6 +5,7 @@ import {
   fetchAdminUsers,
   updateUserRole,
 } from "../api.js";
+import AdminDocumentsPanel from "./AdminDocumentsPanel.jsx";
 import SiteFooter from "./SiteFooter.jsx";
 import "./AdminPage.css";
 
@@ -58,6 +59,7 @@ function Stat({ label, value }) {
 }
 
 export default function AdminPage({ user, onUserChange }) {
+  const [adminSection, setAdminSection] = useState("users");
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -209,6 +211,15 @@ export default function AdminPage({ user, onUserChange }) {
 
   return (
     <main className="admin-page">
+      <nav className="admin-section-nav" aria-label="Разделы администрирования">
+        <button type="button" className={`admin-section-tab ${adminSection === "users" ? "admin-section-tab--active" : ""}`} onClick={() => setAdminSection("users")}>Пользователи и статистика</button>
+        <button type="button" className={`admin-section-tab ${adminSection === "documents" ? "admin-section-tab--active" : ""}`} onClick={() => setAdminSection("documents")}>Внутренние документы</button>
+      </nav>
+      {adminSection === "documents" ? (
+        <AdminDocumentsPanel />
+      ) : (
+        <>
+
       <section className="admin-heading">
         <div>
           <div className="admin-kicker">Администрирование</div>
@@ -517,6 +528,8 @@ export default function AdminPage({ user, onUserChange }) {
             )}
           </div>
         </div>
+      )}
+        </>
       )}
       <SiteFooter />
     </main>

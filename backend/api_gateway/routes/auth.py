@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import math
 import re
+from uuid import uuid4
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -38,7 +39,8 @@ from backend.api_gateway.security import (
 from backend.config.settings import settings
 from backend.db.session import get_db
 from backend.models.gigacoin_event import GigacoinEvent
-from backend.models.user import ROLE_ADMIN, ROLE_LEARNER, RefreshToken, User
+from backend.models.user import ROLE_ADMIN, ROLE_LEARNER, AuthSession, RefreshToken, User
+from backend.services.auth_sessions import session_is_idle
 from backend.models.user_chess_account import (
     UserChessAccount,
     VERIFICATION_VERIFIED,
@@ -315,11 +317,19 @@ def _as_utc(value: datetime) -> datetime:
     return value.astimezone(UTC)
 
 
-async def _issue_tokens(db: AsyncSession, user: User) -> dict:
+async def _issue_tokens(
+    db: AsyncSession, user: User, session: AuthSession | None = None
+) -> dict:
+    if session is None:
+        session = AuthSession(
+            id=uuid4().hex, user_id=user.id, last_activity_at=datetime.now(UTC)
+        )
+        db.add(session)
     raw_refresh, token_hash = generate_refresh_token()
     db.add(
         RefreshToken(
             user_id=user.id,
+            session_id=session.id,
             token_hash=token_hash,
             expires_at=refresh_expiry(),
         )
@@ -331,6 +341,7 @@ async def _issue_tokens(db: AsyncSession, user: User) -> dict:
             user.login,
             user.effective_role,
             token_version=user.token_version,
+            session_id=session.id,
         ),
         "refresh_token": raw_refresh,
         "token_type": "bearer",
@@ -413,25 +424,28 @@ async def login(
 
 @router.post("/refresh")
 async def refresh(req: RefreshRequest, db: AsyncSession = Depends(get_db)):
-    """Ротация refresh-токена и продление активной сессии ещё на 90 дней."""
+    """Ротация токена без продления последней пользовательской активности."""
     token_hash = hash_refresh_token(req.refresh_token)
     row = await db.scalar(
-        select(RefreshToken).where(RefreshToken.token_hash == token_hash)
+        select(RefreshToken)
+        .where(RefreshToken.token_hash == token_hash)
+        .with_for_update()
     )
     now = datetime.now(UTC)
-    if not row or row.revoked or _as_utc(row.expires_at) < now:
+    if not row or row.revoked or _as_utc(row.expires_at) <= now:
         raise HTTPException(status_code=401, detail="Refresh-токен недействителен")
 
     user = await db.get(User, row.user_id)
-    if not user:
-        raise HTTPException(status_code=401, detail="Пользователь не найден")
+    session = await db.get(AuthSession, row.session_id) if row.session_id else None
+    if not user or not session or session.user_id != user.id or session.revoked:
+        raise HTTPException(status_code=401, detail="Необходимо войти в аккаунт повторно")
+    if session_is_idle(session.last_activity_at, user.effective_role, now):
+        raise HTTPException(status_code=401, detail="Сессия истекла из-за неактивности")
 
-    # Возврат пользователя с валидным refresh-токеном - тоже визит.
-    await record_user_visit(db, user.id)
-
-    # Старый refresh больше использовать нельзя; новая пара получает новый TTL.
+    # Нельзя делать record_user_visit или менять last_activity_at здесь:
+    # автоматический запрос за токеном НЕ является действием пользователя.
     row.revoked = True
-    tokens = await _issue_tokens(db, user)
+    tokens = await _issue_tokens(db, user, session=session)
     return {"message": "Токены обновлены", **tokens}
 
 
@@ -448,11 +462,30 @@ async def logout(req: RefreshRequest, db: AsyncSession = Depends(get_db)):
     )
     if row and not row.revoked:
         row.revoked = True
+        session = await db.get(AuthSession, row.session_id) if row.session_id else None
+        if session:
+            session.revoked = True
         user = await db.get(User, row.user_id)
         if user:
-            user.token_version += 1
+            user.token_version += 1  # keep existing all-access-token logout semantics
         await db.commit()
     return {"ok": True}
+
+
+@router.post("/activity")
+async def record_session_activity(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """An explicit user-interaction heartbeat. Background API calls do not renew idle time."""
+    session: AuthSession = request.state.auth_session
+    now = datetime.now(UTC)
+    # Client throttles to 30s; this limits DB writes if a client floods requests.
+    if (now - _as_utc(session.last_activity_at)).total_seconds() >= 10:
+        session.last_activity_at = now
+        await db.commit()
+    return {"ok": True, "idle_timeout_seconds": user.public()["idle_timeout_seconds"]}
 
 
 @router.get("/me")
@@ -468,6 +501,7 @@ async def me(
 
 @router.patch("/nickname")
 async def change_nickname(
+    request: Request,
     req: NicknameChangeRequest,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -505,7 +539,7 @@ async def change_nickname(
         await db.refresh(locked)
         return {
             "ok": True,
-            **await _issue_tokens(db, locked),
+            **await _issue_tokens(db, locked, session=request.state.auth_session),
             "price_paid": 0,
             "next_price": nickname_change_price(int(locked.nickname_changes or 0)),
         }
@@ -560,7 +594,7 @@ async def change_nickname(
         await db.rollback()
         raise HTTPException(status_code=409, detail="Этот логин уже занят") from exc
     await db.refresh(locked)
-    tokens = await _issue_tokens(db, locked)
+    tokens = await _issue_tokens(db, locked, session=request.state.auth_session)
     return {
         "ok": True,
         **tokens,

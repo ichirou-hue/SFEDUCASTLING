@@ -7,6 +7,7 @@ const api = axios.create({ baseURL: "" });
 const TOKEN_KEY = "gigachess_access";
 const REFRESH_KEY = "gigachess_refresh";
 const USER_KEY = "gigachess_user";
+export const IDLE_LAST_ACTIVE_KEY = "gigachess_last_ui_activity";
 export const AUTH_EXPIRED_EVENT = "sfedu-auth-expired";
 
 export function getAccessToken() {
@@ -35,6 +36,8 @@ function announceGigacoinReward(data) {
 
 export async function fetchCurrentUser() {
   const { data } = await api.get("/api/auth/me");
+  // A request may complete after logout: never restore an old profile.
+  if (!getAccessToken()) return null;
   const user = data?.user ?? data;
   if (user) {
     localStorage.setItem(USER_KEY, JSON.stringify(user));
@@ -42,16 +45,18 @@ export async function fetchCurrentUser() {
   return user;
 }
 
-function saveAuth(data) {
+function saveAuth(data, { newLogin = false } = {}) {
   localStorage.setItem(TOKEN_KEY, data.access_token);
   localStorage.setItem(REFRESH_KEY, data.refresh_token);
   localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+  // Refresh does NOT count as UI activity: only login/register sets the start.
+  if (newLogin) localStorage.setItem(IDLE_LAST_ACTIVE_KEY, String(Date.now()));
   api.defaults.headers.common["Authorization"] = `Bearer ${data.access_token}`;
   return data.user;
 }
 
 export function clearAuth() {
-  [TOKEN_KEY, REFRESH_KEY, USER_KEY].forEach((k) => localStorage.removeItem(k));
+  [TOKEN_KEY, REFRESH_KEY, USER_KEY, IDLE_LAST_ACTIVE_KEY].forEach((k) => localStorage.removeItem(k));
   delete api.defaults.headers.common["Authorization"];
 }
 
@@ -64,13 +69,32 @@ function refreshWasRejected(error) {
   return status === 401 || status === 403;
 }
 
-function requireLogin(reason = "session_expired") {
+export function requireLogin(reason = "session_expired") {
   clearAuth();
   if (typeof window !== "undefined") {
     window.dispatchEvent(
       new CustomEvent(AUTH_EXPIRED_EVENT, { detail: { reason } }),
     );
   }
+}
+
+export function localIdleTimeoutSeconds(user = getStoredUser()) {
+  const configured = Number(user?.idle_timeout_seconds);
+  if (Number.isFinite(configured) && configured > 0) return configured;
+  return user?.role === "admin" || user?.is_admin === true ? 15 * 60 : 60 * 60;
+}
+
+export function clientIdleExpired(user = getStoredUser()) {
+  if (!getAccessToken()) return false;
+  const last = Number(localStorage.getItem(IDLE_LAST_ACTIVE_KEY));
+  if (!Number.isFinite(last) || last <= 0) return true;
+  return Date.now() - last >= localIdleTimeoutSeconds(user) * 1000;
+}
+
+export async function sendUserActivity() {
+  // Only called by the real input-event handlers in useSessionIdle.js.
+  const { data } = await api.post("/api/auth/activity", {});
+  return data;
 }
 
 function authRequestMustNotAutoRefresh(url = "") {
@@ -99,19 +123,37 @@ function accessTokenExpiresSoon(token, skewSeconds = 60) {
 // Одна общая refresh-операция на все параллельные запросы этой вкладки.
 let refreshing = null;
 async function refreshSession() {
-  const refreshToken = getRefreshToken();
-  if (!refreshToken) throw new Error("Refresh token is missing");
+  if (clientIdleExpired()) throw new Error("Сессия истекла из-за неактивности");
+  const initialToken = getRefreshToken();
+  if (!initialToken) throw new Error("Refresh token is missing");
 
   if (!refreshing) {
-    refreshing = axios
-      .post("/api/auth/refresh", { refresh_token: refreshToken })
-      .then(({ data }) => {
-        saveAuth(data);
-        return data;
-      })
-      .finally(() => {
-        refreshing = null;
-      });
+    const perform = async () => {
+      // Browser Web Locks coordinate refresh across tabs sharing localStorage.
+      const currentToken = getRefreshToken();
+      if (!currentToken || clientIdleExpired()) {
+        throw new Error("Сессия завершена");
+      }
+      if (currentToken !== initialToken && !accessTokenExpiresSoon(getAccessToken())) {
+        return { access_token: getAccessToken() };
+      }
+      const { data } = await axios.post("/api/auth/refresh", { refresh_token: currentToken });
+      // Never restore credentials after another tab has logged out/rotated.
+      if (getRefreshToken() !== currentToken) {
+        if (getRefreshToken() && !accessTokenExpiresSoon(getAccessToken())) {
+          return { access_token: getAccessToken() };
+        }
+        throw new Error("Сессия изменилась во время обновления токенов");
+      }
+      if (clientIdleExpired()) throw new Error("Сессия истекла из-за неактивности");
+      saveAuth(data);
+      return data;
+    };
+    const locks = typeof navigator !== "undefined" ? navigator.locks : null;
+    refreshing = (locks?.request
+      ? locks.request("gigachess-refresh", { mode: "exclusive" }, perform)
+      : perform()
+    ).finally(() => { refreshing = null; });
   }
   return refreshing;
 }
@@ -125,6 +167,10 @@ if (getAccessToken()) {
 // ДО запроса. Так пользователь не замечает истечение короткого JWT.
 api.interceptors.request.use(async (config) => {
   if (authRequestMustNotAutoRefresh(config.url)) return config;
+  if (clientIdleExpired()) {
+    requireLogin("idle_timeout");
+    throw new Error("Сессия истекла из-за неактивности");
+  }
 
   const accessToken = getAccessToken();
   const refreshToken = getRefreshToken();
@@ -200,7 +246,7 @@ export async function register(login, password, email = null, elo = null) {
     email,
     elo,
   });
-  return saveAuth(data);
+  return saveAuth(data, { newLogin: true });
 }
 
 export async function login(loginOrEmail, password) {
@@ -208,7 +254,7 @@ export async function login(loginOrEmail, password) {
     login: loginOrEmail,
     password,
   });
-  return saveAuth(data);
+  return saveAuth(data, { newLogin: true });
 }
 
 export async function logout() {
@@ -231,7 +277,7 @@ export async function fetchOAuthProviders() {
 
 export async function completeChessOAuth() {
   const { data } = await api.post("/api/auth/oauth/complete");
-  return saveAuth(data);
+  return saveAuth(data, { newLogin: true });
 }
 
 export async function startChessOAuth(
@@ -758,4 +804,29 @@ export async function verifyChessAccount(
   returnTo = typeof window !== "undefined" ? window.location.pathname : "/",
 ) {
   return startChessOAuth(platform, "verify", returnTo);
+}
+
+// === Админ: закрытая библиотека внутренних документов ===
+export async function listAdminInternalDocuments() {
+  const { data } = await api.get("/api/admin/internal-documents");
+  return data;
+}
+
+export async function uploadAdminInternalDocument(file) {
+  const form = new FormData();
+  form.append("file", file);
+  const { data } = await api.post("/api/admin/internal-documents", form);
+  return data;
+}
+
+export async function downloadAdminInternalDocument(id) {
+  const { data } = await api.get(`/api/admin/internal-documents/${encodeURIComponent(id)}/download`, {
+    responseType: "blob",
+  });
+  return data;
+}
+
+export async function deleteAdminInternalDocument(id) {
+  const { data } = await api.delete(`/api/admin/internal-documents/${encodeURIComponent(id)}`);
+  return data;
 }
