@@ -823,14 +823,18 @@ def review_finished_game(req: GameReviewRequest):
     а точность и классификация считаются только по ходам игрока. Звёзды
     ограничены результатом: победа - до 3, ничья - до 2, поражение - до 1.
     Запрос синхронный, поэтому FastAPI выполняет его в пуле потоков: разбор
-    партии на 40 ходов занимает до 40 секунд, и фронтенд показывает
+    партии на 60 ходов занимает до 40 секунд, и фронтенд показывает
     индикатор ожидания.
     """
     if not req.moves:
         raise HTTPException(status_code=400, detail="Нет ходов для разбора")
 
     try:
-        return review_game(req.moves, player_color=req.player_color)
+        return review_game(
+            req.moves,
+            player_color=req.player_color,
+            start_fen=req.start_fen,
+        )
     except EngineUnavailable:
         raise HTTPException(
             status_code=503,

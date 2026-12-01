@@ -87,6 +87,18 @@ class User(Base):
     def effective_role(self) -> str:
         return self.role or ROLE_LEARNER
 
+    @property
+    def onboarding_completed(self) -> bool:
+        """Анкета заполнена: до этого доступ к обучению закрыт.
+
+        Анкета считается пройденной только после отправки: ``submitted_at``
+        пишется при сохранении ответов (см. /api/onboarding). Одного
+        непустого ``onboarding`` недостаточно - черновик её не закрывает.
+        """
+        return isinstance(self.onboarding, dict) and bool(
+            self.onboarding.get("submitted_at")
+        )
+
     def set_role(self, role: str) -> None:
         if role not in VALID_USER_ROLES:
             raise ValueError(f"Неизвестная роль: {role}")
@@ -119,9 +131,7 @@ class User(Base):
             "prior_band": self.prior_band,
             "rating_estimate": self.rating_estimate,
             "rating_scale": self.rating_scale,
-            "onboarding_completed": bool(
-                isinstance(self.onboarding, dict) and self.onboarding.get("submitted_at")
-            ),
+            "onboarding_completed": self.onboarding_completed,
             "assessment_completed": self.assessment_completed_at is not None,
             "role": role,
             "is_admin": role == ROLE_ADMIN,

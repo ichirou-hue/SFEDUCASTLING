@@ -219,10 +219,14 @@ class GameReviewRequest(BaseModel):
         moves: Полная история партии в нотации UCI от начальной позиции.
         player_color: Сторона игрока ("w" или "b"). Разбираются только
             ходы этой стороны.
+        start_fen: Позиция, с которой начата партия, если это не
+            стандартная расстановка (партия из загруженного FEN или
+            линии дебюта). Без неё ходы такой партии не разобрать.
     """
 
     moves: list[str] = Field(default_factory=list, max_length=600)
     player_color: str = "w"
+    start_fen: str | None = None
 
     @field_validator("moves")
     @classmethod
@@ -233,6 +237,13 @@ class GameReviewRequest(BaseModel):
     @classmethod
     def player_color_must_be_valid(cls, v: str) -> str:
         return normalize_player_color(v)
+
+    @field_validator("start_fen")
+    @classmethod
+    def start_fen_must_be_valid(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        return validate_fen(v)
 
 
 class NewGameRequest(BaseModel):

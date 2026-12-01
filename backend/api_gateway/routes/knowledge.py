@@ -1,11 +1,13 @@
 """Endpoint'ы базы знаний: дебюты, проверка теории."""
 
 import random
-import chess
-from fastapi import APIRouter
 
-from backend.api_gateway.models import FenRequest
+import chess
+from fastapi import APIRouter, HTTPException, Query
+
 from backend.api_gateway import state
+from backend.api_gateway.models import FenRequest
+from backend.services.opening_explorer import explore, search_openings
 
 router = APIRouter(tags=["knowledge"])
 
@@ -73,13 +75,50 @@ def get_opening_by_fen(fen: str = ""):
     return {"opening": covering[-1]}
 
 
+@router.get("/api/knowledge/openings/search")
+def search_opening_lines(
+    q: str = "",
+    limit: int = Query(20, ge=1, le=50),
+):
+    """Поиск по всем линиям базы: название, ECO или ходы PGN."""
+    return search_openings(q, limit=limit)
+
+
+@router.get("/api/knowledge/explorer")
+def get_opening_explorer(
+    fen: str = "",
+    limit: int = Query(12, ge=1, le=20),
+    online: bool = True,
+):
+    """Продолжения из позиции: линии базы + статистика Lichess.
+
+    ``online=false`` оставляет только локальную базу ECO (офлайн-режим).
+    """
+    if not fen.strip():
+        raise HTTPException(status_code=422, detail="FEN не указан")
+
+    try:
+        board = chess.Board(fen)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Некорректный FEN") from exc
+
+    if not board.is_valid():
+        raise HTTPException(status_code=422, detail="Некорректный FEN")
+
+    return explore(board.fen(), limit=limit, online=online)
+
+
 @router.get("/api/knowledge/random-opening")
 def get_random_opening():
     """Возвращает случайный дебют из базы знаний."""
     if not state.knowledge_base:
         return {"error": "База знаний не загружена"}
 
-    opening = random.choice(state.knowledge_base.get("openings", []))
+    openings = state.knowledge_base.get("openings", [])
+    if not openings:
+        return {"error": "База знаний пуста"}
+
+    opening = random.choice(openings)
     return {"opening": opening}
 
 

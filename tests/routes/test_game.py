@@ -535,9 +535,10 @@ class TestGameReview:
 
         seen: dict = {}
 
-        def fake_review(moves, player_color="w"):
+        def fake_review(moves, player_color="w", start_fen=None):
             seen["moves"] = moves
             seen["player_color"] = player_color
+            seen["start_fen"] = start_fen
             return {
                 "player_color": player_color,
                 "moves_analyzed": 1,
@@ -561,7 +562,44 @@ class TestGameReview:
         data = resp.json()
         assert data["accuracy"] == 87.5
         assert data["stars"] == 3
-        assert seen == {"moves": ["e2e4", "e7e5"], "player_color": "b"}
+        assert seen == {
+            "moves": ["e2e4", "e7e5"],
+            "player_color": "b",
+            "start_fen": None,
+        }
+
+    def test_start_fen_is_forwarded(self, monkeypatch):
+        import backend.api_gateway.routes.game as game_routes
+
+        seen: dict = {}
+
+        def fake_review(moves, player_color="w", start_fen=None):
+            seen["start_fen"] = start_fen
+            return {"stars": 0, "moves": []}
+
+        monkeypatch.setattr(game_routes, "review_game", fake_review)
+
+        start_fen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
+        resp = client.post(
+            "/api/game/review",
+            json={"moves": ["g1f3"], "start_fen": start_fen},
+        )
+
+        assert resp.status_code == 200
+        assert seen["start_fen"] == start_fen
+
+    def test_invalid_start_fen_returns_422(self, monkeypatch):
+        import backend.api_gateway.routes.game as game_routes
+
+        monkeypatch.setattr(
+            game_routes, "review_game", lambda *a, **k: {"stars": 0}
+        )
+
+        resp = client.post(
+            "/api/game/review",
+            json={"moves": ["e2e4"], "start_fen": "не позиция"},
+        )
+        assert resp.status_code == 422
 
     def test_invalid_player_color_returns_422(self, monkeypatch):
         import backend.api_gateway.routes.game as game_routes

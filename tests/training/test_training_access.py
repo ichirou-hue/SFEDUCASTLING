@@ -48,6 +48,26 @@ def test_training_modules_ok_with_token():
     assert "modules" in r.json()
 
 
+def test_training_modules_are_locked_before_onboarding():
+    """Без анкеты закрыты все модули, включая базовые с порогом Elo 0."""
+    login = _unique("noonboarding")
+    reg = client.post(
+        "/api/auth/register",
+        json={"login": login, "password": "Sup3rSecret!"},
+    )
+    assert reg.status_code == 201, reg.text
+    access = reg.json()["access_token"]
+    headers = {"Authorization": f"Bearer {access}"}
+
+    modules = client.get("/api/training/modules", headers=headers).json()["modules"]
+    assert modules
+    assert all(module["locked"] for module in modules)
+
+    r = client.get("/api/training/modules/pieces", headers=headers)
+    assert r.status_code == 403, r.text
+    assert "анкеты" in r.json()["detail"]
+
+
 def test_progress_streak_ignores_registration_and_gigacoins():
     """Серия дней в ответе API - правило курса, а не дни визитов.
 

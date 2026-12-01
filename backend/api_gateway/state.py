@@ -865,14 +865,50 @@ llava_model = None
 
 knowledge_base = None
 
-KNOWLEDGE_PATH = os.path.abspath(
-    os.path.join(
-        os.path.dirname(__file__),
-        "..",
-        "knowledge",
-        "openings.json",
+
+def _resolve_knowledge_path() -> str:
+    """Путь к openings.json: явный KNOWLEDGE_PATH из .env имеет приоритет.
+
+    На проде файл базы дебютов может лежать вне репозитория или подключаться
+    отдельно - тогда путь задаётся переменной KNOWLEDGE_PATH (он уже описан
+    в backend/config/settings.py, поле ``models.knowledge_path``). Если она
+    не задана, используем файл из репозитория.
+    """
+    try:
+        from backend.config.settings import settings
+
+        configured = settings.models.knowledge_path
+        if configured is not None:
+            path = os.path.abspath(os.path.expanduser(str(configured)))
+            if os.path.exists(path):
+                return path
+            # В .env путь часто пишут относительно корня репозитория
+            # (``knowledge/openings.json``), хотя файл лежит в
+            # ``backend/knowledge``. Проверяем оба варианта, иначе база
+            # молча не загружается при запуске из корня.
+            repo_root = os.path.abspath(
+                os.path.join(os.path.dirname(__file__), "..", "..")
+            )
+            for base in (repo_root, os.path.join(repo_root, "backend")):
+                candidate = os.path.abspath(
+                    os.path.join(base, str(configured))
+                )
+                if os.path.exists(candidate):
+                    return candidate
+            return path
+    except Exception:
+        pass
+    return os.path.abspath(
+        os.path.join(
+            os.path.dirname(__file__),
+            "..",
+            "knowledge",
+            "openings.json",
+        )
     )
-)
+
+
+KNOWLEDGE_PATH = _resolve_knowledge_path()
 
 
 def _attach_russian_names(openings: list) -> int:
@@ -933,6 +969,13 @@ def load_knowledge():
         _attach_russian_names(openings)
 
         count = len(openings)
+
+        if count == 0:
+            print(
+                "[Knowledge] ПРЕДУПРЕЖДЕНИЕ: файл дебютов загружен, "
+                "но список открытий пуст - /api/knowledge/opening будет "
+                "отвечать «Дебют не найден в базе»."
+            )
 
         print(
             "[Knowledge] "

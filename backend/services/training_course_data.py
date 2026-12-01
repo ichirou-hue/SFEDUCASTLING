@@ -72,7 +72,26 @@ def module_unlocked_for_elo(slug: str, elo: int | None) -> bool:
     return elo is not None and int(elo) >= required
 
 
-def locked_module_slugs(elo: int | None) -> set[str]:
+def module_accessible(
+    slug: str,
+    elo: int | None,
+    *,
+    onboarding_completed: bool = True,
+) -> bool:
+    """Полное правило доступа к модулю: анкета + Elo.
+
+    Пока анкета не заполнена, закрыты ВСЕ модули, включая базовые с порогом 0:
+    анкета задаёт стартовый уровень, без неё курс начинается вслепую. После
+    анкеты действует прежнее правило Elo (``module_unlocked_for_elo``).
+    """
+    if not onboarding_completed:
+        return False
+    return module_unlocked_for_elo(slug, elo)
+
+
+def locked_module_slugs(
+    elo: int | None, *, onboarding_completed: bool = True
+) -> set[str]:
     """Слаги модулей, закрытых для данного Elo.
 
     Нужны запросам, которые фильтруют контент по модулям в SQL: так лимит
@@ -81,7 +100,9 @@ def locked_module_slugs(elo: int | None) -> set[str]:
     return {
         slug
         for slug in LEVEL_MIN_ELO
-        if not module_unlocked_for_elo(slug, elo)
+        if not module_accessible(
+            slug, elo, onboarding_completed=onboarding_completed
+        )
     }
 
 
@@ -106,14 +127,18 @@ def _select(
     explanation: str,
     *,
     mode: str = "all_legal_moves",
+    hint: str | None = None,
 ) -> dict:
+    payload: dict = {"piece": _piece_at(fen, source), "mode": mode}
+    if hint:
+        payload["hint"] = hint
     return {
         "task_type": "select_squares",
         "title": title,
         "instruction": instruction,
         "fen": fen,
         "source_square": source,
-        "payload": {"piece": _piece_at(fen, source), "mode": mode},
+        "payload": payload,
         "explanation": explanation,
     }
 
@@ -127,10 +152,13 @@ def _move(
     *,
     mode: str = "accepted_moves",
     accepted: list[str] | None = None,
+    hint: str | None = None,
 ) -> dict:
     payload: dict = {"piece": _piece_at(fen, source), "mode": mode}
     if accepted is not None:
         payload["accepted_moves"] = accepted
+    if hint:
+        payload["hint"] = hint
     return {
         "task_type": "make_move",
         "title": title,
@@ -149,14 +177,19 @@ def _choose(
     options: list[dict[str, str]],
     correct: str,
     explanation: str,
+    *,
+    hint: str | None = None,
 ) -> dict:
+    payload: dict = {"options": options, "correct_option": correct}
+    if hint:
+        payload["hint"] = hint
     return {
         "task_type": "choose_option",
         "title": title,
         "instruction": instruction,
         "fen": fen,
         "source_square": None,
-        "payload": {"options": options, "correct_option": correct},
+        "payload": payload,
         "explanation": explanation,
     }
 
@@ -215,6 +248,7 @@ BOARD_COORDINATES = _lesson(
             _options(("64", "64"), ("48", "48"), ("72", "72"), ("100", "100")),
             "64",
             "Доска состоит из 8 вертикалей и 8 горизонталей: 8 × 8 = 64 поля.",
+            hint="Перемножьте число вертикалей и горизонталей.",
         ),
         _choose(
             "Как записывают поле",
@@ -228,6 +262,7 @@ BOARD_COORDINATES = _lesson(
             ),
             "letter_digit",
             "Сначала называют вертикаль (a-h), затем горизонталь (1-8): e4, d5, h8.",
+            hint="В записи поля всегда участвуют буква и цифра.",
         ),
         _choose(
             "Пересечение e и 4",
@@ -236,6 +271,7 @@ BOARD_COORDINATES = _lesson(
             _options(("e4", "e4"), ("e5", "e5"), ("d4", "d4"), ("f4", "f4")),
             "e4",
             "Буква e задаёт вертикаль, цифра 4 - горизонталь. Получается поле e4.",
+            hint="Буква задаёт вертикаль, цифра - горизонталь.",
         ),
         _choose(
             "Цвет поля a1",
@@ -244,6 +280,7 @@ BOARD_COORDINATES = _lesson(
             _options(("dark", "Тёмного"), ("light", "Светлого")),
             "dark",
             "Поле a1 тёмное. От него чередование цвета идёт по всей доске.",
+            hint="Левый нижний угол доски (a1) - тёмное поле.",
         ),
         _choose(
             "Где начинают белые",
@@ -257,6 +294,7 @@ BOARD_COORDINATES = _lesson(
             ),
             "first_second",
             "Белые занимают первую и вторую горизонтали, чёрные - седьмую и восьмую.",
+            hint="Белые стоят на двух ближних к ним горизонталях.",
         ),
     ],
 )
@@ -279,6 +317,7 @@ PIECE_SETUP = _lesson(
             _options(("e1", "e1"), ("e8", "e8"), ("d1", "d1"), ("d8", "d8")),
             "e1",
             "Белый король стоит на e1, чёрный - на e8.",
+            hint="Король и ферзь стоят в центре заднего ряда; ферзь - на поле своего цвета.",
         ),
         _choose(
             "Фигура на d1",
@@ -287,6 +326,7 @@ PIECE_SETUP = _lesson(
             _options(("queen", "Ферзь"), ("king", "Король"), ("bishop", "Слон"), ("rook", "Ладья")),
             "queen",
             "На d1 стоит белый ферзь, на e1 - король.",
+            hint="Ферзь стоит на поле своего цвета, король - на соседнем.",
         ),
         _choose(
             "Сколько пешек",
@@ -295,6 +335,7 @@ PIECE_SETUP = _lesson(
             _options(("8", "8"), ("6", "6"), ("10", "10"), ("16", "16")),
             "8",
             "У каждой стороны восемь пешек - по одной на каждой вертикали.",
+            hint="Пешки выстраиваются по одной на каждой вертикали перед фигурами.",
         ),
         _choose(
             "Где ладьи",
@@ -308,6 +349,7 @@ PIECE_SETUP = _lesson(
             ),
             "a1_h1",
             "Ладьи занимают углы первой горизонтали: a1 и h1.",
+            hint="Ладьи стоят в углах доски.",
         ),
         _choose(
             "Цвет поля ферзя",
@@ -316,6 +358,7 @@ PIECE_SETUP = _lesson(
             _options(("light", "На светлом"), ("dark", "На тёмном")),
             "light",
             "Белый ферзь стоит на d1 - это светлое поле. Ферзь любит свой цвет.",
+            hint="Белый ферзь в начальной позиции стоит на d1.",
         ),
     ],
 )
@@ -1044,11 +1087,11 @@ CHECK_DEFENSE = _lesson(
         ),
         _move(
             "Уйдите из-под шаха",
-            "Сделайте белым королём e1 любой легальный ход, устраняющий шах.",
+            "Сделайте королём e1 ход на d1, уходя от атаки ладьи e8.",
             "3rr2k/n2p4/5R2/1pP2P2/1p1P2pN/6P1/2Q5/B3K2b w - - 0 28",
             "e1",
-            "Легальный ход короля обязан вывести его из-под атаки ладьи.",
-            mode="any_legal_move",
+            "Ход на d1 уводит короля с линии e8-e1, и шах исчезает.",
+            accepted=["e1d1"],
         ),
         _choose(
             "Сколько способов защиты",

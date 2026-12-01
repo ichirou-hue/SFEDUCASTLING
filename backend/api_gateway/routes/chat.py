@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
-from backend.api_gateway.dependecies import get_optional_current_user
+from backend.api_gateway.dependecies import get_current_user, get_optional_current_user
 from backend.api_gateway.models import ChatAskRequest
 from backend.api_gateway.sanitize import sanitize_text
 from backend.api_gateway.state import (
@@ -25,6 +25,7 @@ from backend.api_gateway.state import (
 from backend.config.settings import settings
 from backend.db.session import get_db
 from backend.models.chat_message import ChatMessage
+from backend.models.user import User
 
 router = APIRouter(tags=["chat"])
 
@@ -144,22 +145,34 @@ class IngestMessage(BaseModel):
 
 
 @router.post("/api/chat/ingest")
-async def ingest_comment(req: IngestMessage, db: AsyncSession = Depends(get_db)):
-    """Принимает сообщение и сохраняет его для отправки в чат."""
-    message = ChatMessage(role=req.role, text=sanitize_text(req.message))
+async def ingest_comment(
+    req: IngestMessage,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Принимает сообщение и сохраняет его в чате владельца."""
+    # Сообщение всегда привязывается к текущему аккаунту; роль внешнего
+    # источника не доверяем - пользователь пишет как user (pentest 3.4).
+    message = ChatMessage(role="user", text=sanitize_text(req.message), user_id=user.id)
     db.add(message)
     await db.commit()
-    total = await db.scalar(select(func.count(ChatMessage.id)))
+    total = await db.scalar(
+        select(func.count(ChatMessage.id)).where(ChatMessage.user_id == user.id)
+    )
     return {"ok": True, "count": total}
 
 
 @router.get("/api/chat/messages")
-async def get_chat_messages(after: int = 0, db: AsyncSession = Depends(get_db)):
-    """Отдаёт сообщения с id > `after` (для опроса фронтендом)."""
+async def get_chat_messages(
+    after: int = 0,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Отдаёт сообщения текущего пользователя с id > `after` (для опроса)."""
     rows = (
         await db.execute(
             select(ChatMessage)
-            .where(ChatMessage.id > after)
+            .where(ChatMessage.user_id == user.id, ChatMessage.id > after)
             .order_by(ChatMessage.id.asc())
         )
     ).scalars().all()
@@ -172,9 +185,14 @@ async def get_chat_messages(after: int = 0, db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/api/chat/messages/count")
-async def get_messages_count(db: AsyncSession = Depends(get_db)):
-    """Возвращает текущее количество сообщений (для опроса)."""
-    total = await db.scalar(select(func.count(ChatMessage.id)))
+async def get_messages_count(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Возвращает текущее количество сообщений пользователя (для опроса)."""
+    total = await db.scalar(
+        select(func.count(ChatMessage.id)).where(ChatMessage.user_id == user.id)
+    )
     return {"count": total}
 
 

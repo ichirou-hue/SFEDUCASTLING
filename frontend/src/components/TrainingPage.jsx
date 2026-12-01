@@ -102,6 +102,17 @@ function ProgressBar({ value, label }) {
   );
 }
 
+// Как ходит фигура - подсказка для заданий «отметьте все ходы», когда
+// в данных курса не задан собственный текст подсказки.
+const PIECE_HINTS = {
+  P: "Пешка ходит вперёд на одну клетку (из начальной позиции - сразу на две), а бьёт по диагонали вперёд.",
+  N: "Конь ходит буквой «Г»: две клетки в одном направлении и одна в перпендикулярном, и перепрыгивает фигуры.",
+  B: "Слон ходит по диагоналям на любое число клеток, не перепрыгивая фигуры.",
+  R: "Ладья ходит по вертикалям и горизонталям на любое число клеток.",
+  Q: "Ферзь ходит как ладья и слон вместе: по вертикали, горизонтали и диагонали.",
+  K: "Король ходит на одну клетку в любом направлении.",
+};
+
 function getTaskHint(task) {
   if (!task) return "";
 
@@ -111,7 +122,12 @@ function getTaskHint(task) {
   }
 
   if (task.task_type === "select_squares") {
+    const piece = task.payload?.piece;
+    const pieceRule = piece ? PIECE_HINTS[piece] : "";
     const source = task.source_square ? ` с клетки ${task.source_square}` : "";
+    if (pieceRule) {
+      return `${pieceRule} Перечислите клетки${source}, на которые фигура может пойти или взять.`;
+    }
     return `Начните${source}: вспомните форму хода фигуры и учитывайте препятствия и занятые клетки.`;
   }
 
@@ -572,19 +588,28 @@ export default function TrainingPage({ user, onRegister }) {
     return () => clearTimeout(timer);
   }, [taskResult?.correct, taskIndex, visibleTasks.length]);
 
-  // Подсказка для закрытого модуля. Без пройденного теста уровня рейтинга
-  // ещё нет, поэтому обещать «откроется при Elo N» неверно: сначала тест.
+  // Подсказка для закрытого модуля. Сначала проверяем анкету: до неё
+  // закрыты все модули, и обещать «откроется при Elo N» неверно. Без
+  // пройденного теста уровня рейтинга тоже ещё нет - сначала тест.
   const lockedModuleHint = useCallback(
-    (module) =>
-      user?.elo == null
+    (module) => {
+      if (user && user.onboarding_completed === false) {
+        return "Модуль откроется после заполнения анкеты";
+      }
+      return user?.elo == null
         ? `Модуль откроется после теста уровня: нужен Elo ${module.required_elo}+`
-        : `Откроется с Elo ${module.required_elo}+`,
-    [user?.elo],
+        : `Откроется с Elo ${module.required_elo}+`;
+    },
+    [user?.elo, user?.onboarding_completed],
   );
 
   const openModule = useCallback(async (module) => {
     if (!module.enabled) return;
     if (module.locked) {
+      if (user && user.onboarding_completed === false) {
+        setError("Обучение откроется после заполнения анкеты: она определяет стартовый уровень.");
+        return;
+      }
       setError(
         user?.elo == null
           ? `Модуль откроется после теста уровня: нужен рейтинг Elo ${module.required_elo} и выше.`
@@ -614,8 +639,8 @@ export default function TrainingPage({ user, onRegister }) {
     } finally {
       setLoading(false);
     }
-    // Текст ошибки зависит от наличия Elo, поэтому подписка на него.
-  }, [user?.elo]);
+    // Текст ошибки зависит от наличия Elo и анкеты, поэтому подписка на них.
+  }, [user?.elo, user?.onboarding_completed]);
 
   useEffect(() => {
     // При deep link на задание модуль открывает отдельный эффект ниже:
@@ -1308,6 +1333,10 @@ export default function TrainingPage({ user, onRegister }) {
                       onClick={() => {
                         if (!module.enabled) return;
                         if (module.locked) {
+                          if (user && user.onboarding_completed === false) {
+                            setError("Обучение откроется после заполнения анкеты: она определяет стартовый уровень.");
+                            return;
+                          }
                           setError(
                             user?.elo == null
                               ? `Модуль откроется после теста уровня: нужен рейтинг Elo ${module.required_elo} и выше.`

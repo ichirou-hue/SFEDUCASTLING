@@ -16,6 +16,7 @@ from starlette.requests import Request
 
 from backend.api_gateway import windows_accept
 from backend.api_gateway.rate_limit import limiter
+from backend.config.settings import INSECURE_JWT_SECRET, settings
 
 # Windows: клиент, оборвавший соединение во время accept (закрытая
 # вкладка, отменённый запрос), на Python 3.14 закрывал слушающий сокет,
@@ -90,16 +91,28 @@ async def _rate_limit_handler(request: Request, exc: RateLimitExceeded):
     )
 
 
-# Разрешаем запросы с любых источников (для разработки)
+# CORS из настроек (по умолчанию "*" для разработки; в проде задайте
+# ALLOWED_ORIGINS списком конкретных доменов).
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=settings.cors.allowed_origins,
+    allow_methods=settings.cors.allow_methods,
+    allow_headers=settings.cors.allow_headers,
     # Без этого браузер скрывает Retry-After от JS на другом origin,
     # и форма входа не сможет показать обратный отсчёт.
     expose_headers=["Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining"],
 )
+
+# Базовые заголовки безопасности (nosniff, против кликджекинга, referrer).
+# HSTS и строгий CSP лучше задавать на nginx (за TLS), чтобы не сломать SPA.
+@app.middleware("http")
+async def _security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    return response
 
 # Подключаем маршруты, разбитые по доменам
 app.include_router(game_router)
@@ -162,6 +175,16 @@ load_llava()
 
 @app.on_event("startup")
 async def startup_event():
+    if (
+        settings.auth.jwt_secret == INSECURE_JWT_SECRET
+        and os.getenv("ALLOW_INSECURE_JWT", "").strip() != "1"
+    ):
+        raise RuntimeError(
+            "JWT_SECRET_KEY не задан или равен небезопасному дефолту "
+            f"({INSECURE_JWT_SECRET!r}). Задайте случайный JWT_SECRET_KEY в .env. "
+            "Для локальной разработки можно временно разрешить ALLOW_INSECURE_JWT=1."
+        )
+
     # Глушим трейсбеки от оборванных клиентов (WinError 64 при accept).
     windows_accept.quiet_loop_noise()
 

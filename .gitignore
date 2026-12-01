@@ -59,7 +59,7 @@ ml/ilushkindataset/
 ml/synthesis_pipeline/generate.log
 
 # Документы
-progress_notes.docxwandb/
+progress_notes.docx
 **/wandb/
 ml/models/stockfish/*
 

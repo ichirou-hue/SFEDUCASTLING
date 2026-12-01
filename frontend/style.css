@@ -2296,6 +2296,27 @@ img[src^="/pieces/"] {
   cursor: default;
 }
 
+/* Кнопка действия под сообщением чата: например, «Выбрать линию» после
+   того, как ассистент назвал дебют на доске. */
+.chat-msg .msg-action-btn {
+  margin-top: 8px;
+  padding: 8px 14px;
+  background: rgba(255, 253, 248, 0.9);
+  border: 1px solid rgba(180, 135, 44, 0.55);
+  border-radius: 12px;
+  color: #4a3220;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s, box-shadow 0.2s;
+}
+
+.chat-msg .msg-action-btn:hover {
+  background: #fffdf8;
+  border-color: rgba(180, 135, 44, 0.85);
+  box-shadow: 0 1px 4px rgba(74, 50, 32, 0.12);
+}
+
 /* ========================================= */
 /*       Р›Р•Р’РђРЇ РџРђРќР•Р›Р¬: РРЎРўРћР РРЇ РҐРћР”РћР’         */
 /* ========================================= */
@@ -3839,6 +3860,67 @@ img[src^="/pieces/"] {
   font: 700 10px/1.2 var(--font-ui);
   letter-spacing: .09em;
   text-transform: uppercase;
+}
+
+/* Плашка «Задача дня» над темой: ежедневный набор стоит первым в списке. */
+.puzzle-daily-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 5px;
+  padding: 3px 10px;
+  border: 1px solid rgba(180, 135, 44, 0.5);
+  border-radius: 999px;
+  background: rgba(180, 135, 44, 0.14);
+  color: #80652f;
+  font: 700 10px/1.2 var(--font-ui);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+/* Строка «Задачи дня: N» с переходом к набору. */
+.puzzle-daily-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid rgba(180, 135, 44, 0.35);
+  border-radius: 12px;
+  background: rgba(180, 135, 44, 0.08);
+}
+
+.puzzle-daily-note-text {
+  min-width: 0;
+  color: #6b5a34;
+  font: 600 12px/1.3 var(--font-ui);
+}
+
+.puzzle-daily-note-text b {
+  color: #80652f;
+  font-weight: 700;
+}
+
+.puzzle-daily-note-btn {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border: 1px solid rgba(180, 135, 44, 0.55);
+  border-radius: 999px;
+  background: transparent;
+  color: #80652f;
+  font: 600 11px/1.2 var(--font-ui);
+  cursor: pointer;
+}
+
+.puzzle-daily-note-btn:hover,
+.puzzle-daily-note-btn:focus-visible {
+  background: rgba(180, 135, 44, 0.16);
+}
+
+.puzzle-daily-note-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .puzzle-theme-name {

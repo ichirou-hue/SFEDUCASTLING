@@ -4,17 +4,28 @@ import os
 import json
 import sys
 import io
+from types import SimpleNamespace
 from unittest.mock import patch, MagicMock, PropertyMock
 import pytest
 import chess
 from fastapi.testclient import TestClient
 from backend.app import app
 from backend.api_gateway import state as st
+from backend.api_gateway.dependecies import get_current_user
 from backend.api_gateway.routes.game import make_move, ai_move
 from backend.api_gateway.models import MoveRequest, FenRequest
 
 client = TestClient(app)
 START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+
+
+@pytest.fixture()
+def auth_override():
+    """Подменяет get_current_user анонимным пользователем (без обращения к БД)."""
+    fake = SimpleNamespace(id=1, token_version=0, effective_role="learner")
+    app.dependency_overrides[get_current_user] = lambda: fake
+    yield fake
+    app.dependency_overrides.pop(get_current_user, None)
 
 
 # ============================
@@ -202,7 +213,7 @@ class TestKnowledgeLoaded:
 class TestDataSaveSuccess:
     """Покрываем success-путь save_move_to_dataset и PGN error handler."""
 
-    def test_save_move_success(self):
+    def test_save_move_success(self, auth_override):
         """Stockfish загружен, сохраняем ход в БД."""
         mock_sf = MagicMock()
         mock_sf.get_best_move_time.return_value = "e2e4"
@@ -218,7 +229,7 @@ class TestDataSaveSuccess:
         assert data["status"] == "saved"
         assert data["dataset_size"] >= 1
 
-    def test_save_move_exception(self):
+    def test_save_move_exception(self, auth_override):
         """Stockfish загружен, set_fen_position падает."""
         mock_sf = MagicMock()
         mock_sf.set_fen_position.side_effect = ValueError("bad fen")

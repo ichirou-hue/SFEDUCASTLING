@@ -474,10 +474,11 @@ export async function fetchLocalGameHistory() {
  * Запрос синхронный: на партию из 40 ходов сервер отвечает не дольше
  * 40 секунд, поэтому кнопку разбора показываем с индикатором.
  */
-export async function reviewGame(moves, playerColor = "w") {
+export async function reviewGame(moves, playerColor = "w", startFen = null) {
   const { data } = await api.post("/api/game/review", {
     moves,
     player_color: playerColor,
+    ...(startFen ? { start_fen: startFen } : {}),
   });
   return data;
 }
@@ -602,6 +603,11 @@ export async function fetchAdaptivePuzzles(count = 20) {
   return data;
 }
 
+export async function fetchDailyPuzzles(count = 20) {
+  const { data } = await api.get("/api/learning/puzzles/daily", { params: { count } });
+  return data;
+}
+
 
 // === Учебная подсистема ===
 
@@ -673,6 +679,16 @@ export async function fetchOpeningByFen(fen) {
   const { data } = await api.get("/api/knowledge/opening", {
     params: { fen },
   });
+  return data;
+}
+
+export async function fetchOpeningExplorer(fen, limit = 12) {
+  const { data } = await api.get("/api/knowledge/explorer", { params: { fen, limit } });
+  return data;
+}
+
+export async function searchOpeningLines(query, limit = 20) {
+  const { data } = await api.get("/api/knowledge/openings/search", { params: { q: query, limit } });
   return data;
 }
 

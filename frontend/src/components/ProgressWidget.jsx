@@ -163,7 +163,7 @@ export default function ProgressWidget() {
             <span style={{ width: barWidth(modules?.percent) ?? "0%" }} />
           </div>
           <div className="progress-track-card__footer">
-            <span>Точность</span>
+            <span>Точность курса</span>
             <strong>{percent(trainingAttempts?.accuracy)}</strong>
           </div>
         </article>
@@ -183,7 +183,7 @@ export default function ProgressWidget() {
             <span style={{ width: barWidth(learning?.accuracy) ?? "0%" }} />
           </div>
           <div className="progress-track-card__footer">
-            <span>Точность попыток</span>
+            <span>Точность пазлов</span>
             <strong>{percent(learning?.accuracy)}</strong>
           </div>
         </article>

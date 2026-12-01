@@ -195,10 +195,12 @@ async def compute_learning_progress(
     for row in attempt_rows:
         is_first_attempt = row.puzzle_id not in seen_puzzle_ids
         seen_puzzle_ids.add(row.puzzle_id)
-        if not row.correct or row.hint_used:
-            puzzle_streak = 0
-        elif is_first_attempt:
-            puzzle_streak += 1
+        # Серию меняет только первая попытка; повторная - нейтральна.
+        if is_first_attempt:
+            if not row.correct or row.hint_used:
+                puzzle_streak = 0
+            else:
+                puzzle_streak += 1
 
     return {
         "attempted": attempted,

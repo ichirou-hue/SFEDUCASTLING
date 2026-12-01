@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { fetchLocalGameHistory, fetchStockfishAnalysis, getAccessToken, getStoredUser, reviewGame } from "../api.js";
 import { getLocalBotGames } from "../localBotGames.js";
 import { playMoveSound } from "../moveSound.js";
+import { formatEval, gradeKeyFor } from "../reviewEval.js";
 import MiniBoard from "./MiniBoard.jsx";
 import "./GameReviewPage.css";
 
@@ -19,15 +20,13 @@ function parsePgn(source) {
   game.loadPgn(source.trim());
   const history = game.history({ verbose: true });
   if (history.length < 1) throw new Error("В партии нет ходов.");
-  const replay = new Chess();
-  const positions = [replay.fen()];
-  const moves = history.map((move) => {
-    replay.move(move);
-    positions.push(replay.fen());
-    return `${move.from}${move.to}${move.promotion || ""}`;
-  });
-  return { moves, positions, sanMoves: history.map((move) => move.san), headers: game.header() };
+  const positions = [history[0].before, ...history.map((move) => move.after)];
+  const moves = history.map((move) => `${move.from}${move.to}${move.promotion || ""}`);
+  return { moves, positions, startFen: positions[0], sanMoves: history.map((move) => move.san), headers: game.header() };
 }
+
+const STANDARD_START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w";
+const startsFromStandardPosition = (fen) => (fen || "").startsWith(STANDARD_START);
 
 function fromServerGame(saved) {
   const chess = new Chess();
@@ -147,7 +146,8 @@ export default function GameReviewPage() {
     setBusy(true);
     setReport(null);
     setError("");
-    Promise.all([reviewGame(game.moves, "w"), reviewGame(game.moves, "b")])
+    const startFen = startsFromStandardPosition(game.startFen) ? null : game.startFen;
+    Promise.all([reviewGame(game.moves, "w", startFen), reviewGame(game.moves, "b", startFen)])
       .then(([white, black]) => { if (active) setReport({ white, black }); })
       .catch((cause) => { if (active) setError(cause?.response?.data?.detail || "Не удалось оценить ходы Stockfish. Партию можно просмотреть без оценок."); })
       .finally(() => { if (active) setBusy(false); });
@@ -173,7 +173,8 @@ export default function GameReviewPage() {
   })) || [], [parsed, report]);
   const current = parsed?.positions[selected + 1] || new Chess().fen();
   const analysisPlies = report?.white?.plies || [];
-  const currentEval = selected >= 0 ? analysisPlies[selected]?.eval_cp : null;
+  const currentAnalysis = selected >= 0 ? analysisPlies[selected] : null;
+  const currentEval = currentAnalysis?.eval_cp ?? null;
   const stage = busy
     ? selected < plies.length - 1 ? "Воспроизводим партию и оцениваем ходы…" : "Готовим оценки и классификацию ходов…"
     : report ? "Разбор готов. Выберите ход или запустите повтор." : "Просмотр партии";
@@ -258,11 +259,14 @@ export default function GameReviewPage() {
       <div className="review-workspace"><div className="review-board-column"><div className="review-board-with-eval">
         <div className="review-eval-bar" role="img" aria-label={evalLabel(currentEval)} title={evalLabel(currentEval)}>
           <span className="review-eval-black" style={{ height: `${currentEval == null ? 50 : Math.max(5, Math.min(95, 50 - Math.tanh(currentEval / 450) * 45))}%` }} />
-          <strong>{currentEval == null ? "—" : `${currentEval > 0 ? "+" : ""}${(currentEval / 100).toFixed(1)}`}</strong>
+          <strong>{currentAnalysis?.mate != null ? formatEval(currentAnalysis) : currentEval == null ? "—" : `${currentEval > 0 ? "+" : ""}${(currentEval / 100).toFixed(1)}`}</strong>
         </div><div className="review-board">
         <MiniBoard fen={practice && selected >= 0 ? plies[selected].fen : current}
           width={Math.min(600, Math.max(250, window.innerWidth - 360))}
           orientation={side === "w" ? "white" : "black"} arePiecesDraggable={practice}
+          arrows={selected >= 0 && plies[selected]?.analysis?.best_move
+            ? [{ from: plies[selected].analysis.best_move.slice(0, 2), to: plies[selected].analysis.best_move.slice(2, 4) }]
+            : []}
           onPieceDrop={tryPracticeMove} /></div></div>
         {selected >= 0 && ["inaccuracy", "mistake", "blunder"].includes(plies[selected]?.classification) &&
           <div className="review-practice"><button type="button" onClick={startPractice} disabled={practiceLoading}>
@@ -270,13 +274,17 @@ export default function GameReviewPage() {
             {practice && <button type="button" onClick={() => setPracticeMessage(`Лучший ход: ${bestMove.san}`)}>Показать ответ</button>}
             {practice && <p>Сделайте лучший ход на доске.</p>}{practiceMessage && <p role="status">{practiceMessage}</p>}
           </div>}</div>
-        <div className="review-moves-panel"><h2>Ходы партии</h2>
+          <div className="review-moves-panel"><h2>Ходы партии</h2>
           <div className="review-moves">{plies.map((ply, index) => {
-            const grade = ply.analysis?.decided ? null : GRADES[ply.classification] || (report && ply.analysis?.eval_cp == null ? ["…", "Без оценки Stockfish"] : null);
+            const gradeKey = gradeKeyFor(ply);
+            const evalText = formatEval(ply.analysis);
+            const gradeLabel = GRADES[gradeKey]?.[1] || (ply.analysis?.decided ? "Позиция решена" : "Без оценки Stockfish");
             return <button type="button" key={index} onClick={() => navigateTo(index)}
-              className={`review-move ${index === selected ? "is-selected" : ""}`}>
+              className={`review-move ${index === selected ? "is-selected" : ""}`}
+              title={`${gradeLabel}: ${evalText}`}
+              aria-label={`${ply.move_no} ${ply.san}, ${gradeLabel}, оценка ${evalText}`}>
               <span>{ply.move_no}{index % 2 ? "..." : "."} {ply.san}</span>
-              {grade && <span className={`review-move-grade review-grade--${ply.classification || "unscored"}`}>{grade[0]} {grade[1]}</span>}
+              <span className={`review-eval review-eval--${gradeKey}`}>{evalText}</span>
             </button>;
           })}</div>
           <div className="review-navigation"><button type="button" onClick={() => navigateTo(-1)}>Начало</button>

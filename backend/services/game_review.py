@@ -56,7 +56,9 @@ from backend.analysis.win_probability import (
     DECIDED_WIN_PERCENT,
     DROP_EXCELLENT,
     MATE_CP,
+    accuracy_by_loss,
     classify,
+    classify_by_loss,
     is_decided,
     move_accuracy,
     player_win_percent,
@@ -350,11 +352,13 @@ def review_game(
     search_time_ms: int = DEFAULT_SEARCH_MS,
     max_player_moves: int = MAX_PLAYER_MOVES,
     max_plies: int = MAX_PLIES,
+    start_fen: str | None = None,
 ) -> dict:
     """Разбирает партию и возвращает точность, звёзды и оценки ходов.
 
     Args:
         moves: Полная история партии в UCI от начальной позиции.
+        start_fen: Начальная позиция для игры, загруженной из FEN/линии.
         player_color: Сторона игрока ("w" или "b").
         search_time_ms: Время поиска движка на одну позицию.
         max_player_moves: Сколько ходов игрока разбирать.
@@ -374,16 +378,21 @@ def review_game(
     with stockfish_lock:
         _ensure_single_line(engine)
 
-    # Оценка стартовой позиции нужна как «до» для первого хода белых.
+    try:
+        start_board = chess.Board(start_fen) if start_fen else chess.Board()
+    except ValueError as exc:
+        raise ValueError(f"Некорректный начальный FEN: {exc}") from exc
+
+    # Оценка стартовой позиции нужна как «до» для первого хода игрока.
     # У чёрных первый ход делает соперник, и «до» для их первого хода
     # придёт из следующего поиска, поэтому старт не ищем зря.
-    if player_turn == chess.WHITE:
-        prev_cp, _ = _position_eval(engine, chess.Board(), search_time_ms)
+    if start_board.turn == player_turn:
+        prev_cp, _ = _position_eval(engine, start_board, search_time_ms)
     else:
         prev_cp = 0.0
     win_values: list[float] = [win_percent(prev_cp)]
 
-    board = chess.Board()
+    board = start_board.copy()
     plies: list[dict] = []
     player_moves: list[dict] = []
     analyzed = 0
@@ -417,6 +426,8 @@ def review_game(
             "loss_cp": None,
             "accuracy": None,
             "classification": None,
+            "grade": None,
+            "accuracy_model": None,
             "decided": False,
         }
 
@@ -439,9 +450,16 @@ def review_game(
                     # его качество бессмысленно - в безнадёжном положении
                     # любой ход получает 100 % точности.
                     entry["decided"] = True
-                accuracy = move_accuracy(win_before, win_after)
-                entry["accuracy"] = round(accuracy, 1)
-                entry["classification"] = classify(win_before, win_after)
+                    entry["accuracy"] = round(accuracy_by_loss(loss_cp), 1)
+                    entry["classification"] = classify_by_loss(loss_cp)
+                    entry["accuracy_model"] = "centipawn_loss"
+                else:
+                    accuracy = move_accuracy(win_before, win_after)
+                    entry["accuracy"] = round(accuracy, 1)
+                    entry["classification"] = classify(win_before, win_after)
+                    entry["accuracy_model"] = "win_probability"
+
+                    entry["grade"] = entry["classification"]
 
                 player_moves.append(entry)
                 analyzed += 1
@@ -449,7 +467,7 @@ def review_game(
                 if is_player:
                     truncated = True
 
-            prev_cp = cp
+                prev_cp = cp
         else:
             truncated = True
             # Оценки нет, но порядок полуходов сохраняем: при расчёте
@@ -460,6 +478,21 @@ def review_game(
 
     accuracy = game_accuracy(win_values, player_turn)
 
+    # Показать класс и у ходов соперника, не добавляя их в счётчики игрока.
+    for index, entry in enumerate(plies):
+        if entry["by_player"] or entry["classification"] is not None:
+            continue
+        if index == 0 or entry["eval_cp"] is None:
+            continue
+        previous_cp = plies[index - 1]["eval_cp"]
+        if previous_cp is None:
+            continue
+        opponent = not player_turn
+        before = player_win_percent(previous_cp, opponent)
+        after = player_win_percent(entry["eval_cp"], opponent)
+        loss = max(0.0, (before - after) * 4.0)
+        entry["grade"] = classify_by_loss(loss) if is_decided(before) else classify(before, after)
+
     # Бриллиант - надстройка над классом хода, а не отдельная ступень
     # падения оценки. Помечаем после прохода, когда известен ответ
     # соперника и можно проверить, была ли жертва принята.
@@ -467,10 +500,10 @@ def review_game(
         if _is_brilliant_sacrifice(plies, index, win_values, player_turn):
             entry["classification"] = "brilliant"
 
-    scored = [m for m in player_moves if m["classification"] is not None and not m["decided"]]
+    scored = [m for m in player_moves if m["classification"] is not None and m["accuracy_model"] != "centipawn_loss"]
     decided = [m for m in player_moves if m["decided"]]
 
-    losses = [m["loss_cp"] for m in scored if m["loss_cp"] is not None]
+    losses = [m["loss_cp"] for m in scored if m["accuracy_model"] == "win_probability" and m["loss_cp"] is not None]
     average_loss = round(sum(losses) / len(losses), 1) if losses else None
 
     counts = {

@@ -2,11 +2,21 @@
 
 import os
 import tempfile
-from fastapi import APIRouter, UploadFile, File
+from fastapi import APIRouter, UploadFile, File, HTTPException
 
 from backend.api_gateway.state import llava_model, load_llava, extract_fen_from_image
 
 router = APIRouter(tags=["vision"])
+
+MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 МБ - предел загружаемого изображения
+
+
+async def _read_upload_limited(file: UploadFile) -> bytes:
+    """Читает загрузку с ограничением, чтобы не исчерпать память."""
+    contents = await file.read(MAX_IMAGE_BYTES + 1)
+    if len(contents) > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="Изображение слишком большое")
+    return contents
 
 
 @router.post("/api/analyze-image")
@@ -22,7 +32,7 @@ async def analyze_image(file: UploadFile = File(...)):
 
     tmp_path = None
     try:
-        contents = await file.read()
+        contents = await _read_upload_limited(file)
 
         filename = file.filename or "image.png"
         ext = filename.split(".")[-1].lower()

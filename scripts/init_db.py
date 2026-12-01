@@ -6,7 +6,7 @@
 Использование (из корня проекта, с активированным venv):
 
     python -m scripts.init_db                         # только схема
-    python -m scripts.init_db --admin admin Parol2026  # + админ
+    python -m scripts.init_db --admin LOGIN PASSWORD  # + админ
     python -m scripts.init_db --check                 # показать текущую ревизию
 
 Без .env используется локальный SQLite (см. .env.example).
@@ -159,6 +159,14 @@ def main(argv: list[str] | None = None) -> int:
             )
         return 1
     print(f"Схема обновлена до ревизии {head}.")
+
+    # Синхронизируем декларативный курс обучения с БД (идемпотентно):
+    # старые уроки/задания, которых больше нет в данных, скрываются,
+    # а новые - создаются. Без этого в уже созданной базе оставались бы
+    # устаревшие уроки (например, «сделай любой ход фигурой»).
+    from backend.services.training_seed import seed_training
+
+    asyncio.run(seed_training())
 
     if args.admin:
         from scripts.create_admin import create_admin

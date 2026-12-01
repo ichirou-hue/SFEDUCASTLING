@@ -4,6 +4,7 @@ import {
   askLLM,
   checkOpeningMove,
   fetchOpeningByFen,
+  fetchOpeningExplorer,
   fetchOpenings,
 } from "../api.js";
 import { isStartingPosition } from "../chessStatus.js";
@@ -110,6 +111,7 @@ function uciToSan(fen, uci) {
 
 export default function ChatPanel({
   onAnalyze,
+  onOpenExplorer,
   onLoadOpening,
   hintMessage,
   currentFen,
@@ -128,6 +130,7 @@ export default function ChatPanel({
   const [loading, setLoading] = useState(false);
   const messagesListRef = useChatAutoScroll(messages);
   const lastHintMessageIdRef = useRef(null);
+  const openingLoadingRef = useRef(false);
   const rootRef = useRef(null);
   // Ширина панели в развёрнутом виде: с неё начинается анимация сворачивания.
   const naturalWidthRef = useRef(0);
@@ -413,66 +416,30 @@ export default function ChatPanel({
    * показываем карточку прямо в чате.
    */
   const handleShowOpening = async () => {
-    if (loading) return;
+    if (loading || openingLoadingRef.current) return;
+    openingLoadingRef.current = true;
     const fen = (currentFen || "").trim();
     if (!fen) {
       addMessage("ai", "Позиция на доске ещё не определена.");
+      openingLoadingRef.current = false;
       return;
     }
-
-    if (isStartingPosition(fen)) {
-      addMessage(
-        "ai",
-        "Партия ещё не начата. Сделайте первый ход — и я определю дебют.",
-      );
-      return;
-    }
-
-    setLoading(true);
     try {
-      const data = await fetchOpeningByFen(fen);
-      if (data.error) {
-        addMessage("ai", data.error);
-      } else if (!data.opening) {
-        addMessage("ai", data.message || "Дебют не найден в базе знаний.");
-      } else {
-        const o = data.opening;
-        /*
-         * Название показываем по-русски. Если бэкенд не смог перевести
-         * какое-то редкое имя, name_ru не будет - тогда остаётся
-         * оригинальное английское.
-         */
-        const title = o.name_ru || o.name;
-        const lines = [`**${title}**${o.eco ? ` (${o.eco})` : ""}`];
-        if (o.name_ru && o.name && o.name_ru !== o.name) {
-          lines.push(`*${o.name}*`);
-        }
-        if (o.pgn) {
-          lines.push(`Продолжение: ${o.pgn}`);
-        }
-        /*
-         * check-move добавляет книжные продолжения из всех дебютов,
-         * покрывающих позицию. Это подсказка «что ещё играют по теории»,
-         * которой нет в карточке отдельного дебюта. Ошибка проверки не
-         * должна ломать основную карточку.
-         */
-        try {
-          const theory = await checkOpeningMove(fen);
-          const nextMoves = (theory?.next_moves || [])
-            .map((uci) => uciToSan(fen, uci))
-            .filter(Boolean);
-          if (theory?.in_theory && nextMoves.length > 0) {
-            lines.push(`По теории можно продолжить: ${nextMoves.join(", ")}.`);
-          }
-        } catch {
-          // Карточка дебюта уже собрана - без этой строки она корректна.
-        }
-        addMessage("ai", lines.join("\n"));
-      }
+      const data = await fetchOpeningExplorer(fen);
+      const opening = data?.opening;
+      const popularMove = data?.moves?.[0];
+      const title = opening ? `${opening.name_ru || opening.name}${opening.eco ? ` (${opening.eco})` : ""}` :
+        (isStartingPosition(fen) ? "Дебют ещё не определён: на доске начальная позиция." : (data?.message || "Дебют не найден."));
+      setMessages((prev) => {
+        const continuation = popularMove ? `\n\nСамое популярное продолжение: **${popularMove.san}**${popularMove.name ? ` - ${popularMove.name_ru || popularMove.name}` : ""}.` : "";
+        const message = { role: "ai", kind: "opening", text: `${title}${continuation}`, action: "Выбрать линию" };
+        return prev[prev.length - 1]?.kind === "opening" ? [...prev.slice(0, -1), message] : [...prev, message];
+      });
     } catch {
       addMessage("ai", "Не удалось загрузить данные о дебюте.");
+    } finally {
+      openingLoadingRef.current = false;
     }
-    setLoading(false);
   };
 
   const handleSend = async () => {
@@ -636,6 +603,7 @@ export default function ChatPanel({
                   arrows={msg.arrows || (msg.arrow ? [msg.arrow] : null)}
                 />
               )}
+              {msg.action && <button type="button" className="msg-action-btn" onClick={onOpenExplorer}>{msg.action}</button>}
             </div>
           </div>
         ))}

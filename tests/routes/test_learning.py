@@ -25,6 +25,7 @@ from backend.models.user_chess_account import (
     VERIFICATION_VERIFIED,
 )
 from backend.services.assessment import SELF_REPORT_CAP
+from backend.services.local_time import local_today
 
 client = TestClient(app)
 
@@ -383,7 +384,8 @@ class TestPuzzleStreakWithHint:
             assert first.status_code == 200, first.text
             assert first.json()["puzzle_streak"] == 1
 
-            # С подсказкой: задача засчитана как решённая, но серия обнуляется.
+            # С подсказкой: задача засчитана как решённая, но серия обнуляется,
+            # а GigaCoin не начисляется - награда только за самостоятельный ответ.
             hinted = client.post(
                 "/api/learning/puzzle/attempt",
                 json={
@@ -396,6 +398,8 @@ class TestPuzzleStreakWithHint:
             )
             assert hinted.status_code == 200, hinted.text
             assert hinted.json()["puzzle_streak"] == 0
+            assert hinted.json()["gigacoins_earned"] == 0
+            assert hinted.json()["gigacoins_balance"] == 1
 
             # Снова без подсказки: серия растёт с нуля.
             third = client.post(
@@ -1070,3 +1074,137 @@ class TestLearningProgressAccuracy:
             assert data["accuracy"] is None
         finally:
             self._cleanup(user_id)
+
+
+def _daily_pool(count: int = 6) -> dict:
+    """Свежие id на каждый тест: чужие попытки не помечают задачи решёнными."""
+    suffix = uuid.uuid4().hex[:6]
+    return {
+        "puzzles": [
+            {
+                "id": f"daily_{suffix}_{index}",
+                "fen": RATING_FEN,
+                "moves": RATING_MOVES,
+                "rating": 900 + index * 100,
+                "themes": ["fork"],
+            }
+            for index in range(count)
+        ]
+    }
+
+
+class TestDailyPuzzles:
+    def test_daily_set_is_stable_across_reloads(self, cleanup):
+        token = _authed_user(cleanup)
+        pool = _daily_pool()
+        with patch(MATCH_ANCHOR, pool):
+            first = client.get(
+                "/api/learning/puzzles/daily", headers=_headers(token)
+            )
+            second = client.get(
+                "/api/learning/puzzles/daily", headers=_headers(token)
+            )
+
+        assert first.status_code == 200, first.text
+        data = first.json()
+        assert data["total"] == 3
+        assert len(data["puzzles"]) == 3
+        assert [p["id"] for p in data["puzzles"]] == [
+            p["id"] for p in second.json()["puzzles"]
+        ]
+        assert data["solved"] == 0
+        assert all(p["solved_today"] is False for p in data["puzzles"])
+        assert data["date"] == local_today().isoformat()
+        assert all("moves" in p and "fen" in p for p in data["puzzles"])
+
+    def test_daily_set_marks_today_solutions(self, cleanup):
+        login = cleanup(f"dailysolved_{uuid.uuid4().hex[:8]}")
+        r = client.post(
+            "/api/auth/register", json={"login": login, "password": PASSWORD}
+        )
+        assert r.status_code == 201, r.text
+        token = r.json()["access_token"]
+        user_id = r.json()["user"]["id"]
+        r = client.post(
+            "/api/auth/onboarding", json=ONBOARDING, headers=_headers(token)
+        )
+        assert r.status_code == 200, r.text
+
+        pool = _daily_pool()
+        with patch(MATCH_ANCHOR, pool):
+            ids = [
+                p["id"]
+                for p in client.get(
+                    "/api/learning/puzzles/daily", headers=_headers(token)
+                ).json()["puzzles"]
+            ]
+        _add_puzzle_attempts(user_id, ids[:1])
+
+        with patch(MATCH_ANCHOR, pool):
+            data = client.get(
+                "/api/learning/puzzles/daily", headers=_headers(token)
+            ).json()
+
+        assert data["solved"] == 1
+        solved_flags = {p["id"]: p["solved_today"] for p in data["puzzles"]}
+        assert solved_flags[ids[0]] is True
+        assert all(
+            flag is False for pid, flag in solved_flags.items() if pid != ids[0]
+        )
+
+    def test_yesterday_solutions_do_not_count(self, cleanup):
+        login = cleanup(f"dailyold_{uuid.uuid4().hex[:8]}")
+        r = client.post(
+            "/api/auth/register", json={"login": login, "password": PASSWORD}
+        )
+        assert r.status_code == 201, r.text
+        token = r.json()["access_token"]
+        user_id = r.json()["user"]["id"]
+        r = client.post(
+            "/api/auth/onboarding", json=ONBOARDING, headers=_headers(token)
+        )
+        assert r.status_code == 200, r.text
+
+        pool = _daily_pool()
+        with patch(MATCH_ANCHOR, pool):
+            ids = [
+                p["id"]
+                for p in client.get(
+                    "/api/learning/puzzles/daily", headers=_headers(token)
+                ).json()["puzzles"]
+            ]
+        _add_puzzle_attempts(user_id, ids, days_ago=1)
+
+        with patch(MATCH_ANCHOR, pool):
+            data = client.get(
+                "/api/learning/puzzles/daily", headers=_headers(token)
+            ).json()
+
+        assert data["solved"] == 0
+        assert all(p["solved_today"] is False for p in data["puzzles"])
+
+    def test_preview_user_gets_no_daily_set(self, cleanup):
+        # До анкеты есть только три лёгкие задачи - ежедневный набор не выдаём.
+        token, _uid = _registered_user(cleanup)
+        with patch(MATCH_ANCHOR, _daily_pool()):
+            resp = client.get(
+                "/api/learning/puzzles/daily", headers=_headers(token)
+            )
+
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        assert data["puzzles"] == []
+        assert data["total"] == 0
+        assert data["preview_locked"] is True
+
+    def test_without_puzzle_base(self, cleanup):
+        token = _authed_user(cleanup)
+        with patch(MATCH_ANCHOR, None):
+            resp = client.get(
+                "/api/learning/puzzles/daily", headers=_headers(token)
+            )
+
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        assert data["puzzles"] == []
+        assert data["error"] == "База паззлов не загружена"

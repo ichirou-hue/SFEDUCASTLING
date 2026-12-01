@@ -1,8 +1,14 @@
-"""Тесты endpoint'ов базы знаний: /api/knowledge/openings, /api/knowledge/opening, /api/knowledge/random-opening, /api/knowledge/check-move."""
+"""Тесты endpoint'ов базы знаний.
 
-import pytest
-from fastapi.testclient import TestClient
+Проверяются /api/knowledge/openings, /api/knowledge/opening,
+/api/knowledge/random-opening, /api/knowledge/check-move,
+/api/knowledge/explorer и /api/knowledge/openings/search.
+"""
+
 from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
 from backend.app import app
 
 client = TestClient(app)
@@ -97,6 +103,57 @@ NEW_OPENINGS = {
 AFTER_E4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
 AFTER_D4 = "rnbqkbnr/pp2pppp/3p4/2p5/3PP3/5N2/PPP2PPP/RNBQKB1R w KQkq - 2 4"
 MATCH_ANCHOR = "backend.api_gateway.state.knowledge_base"
+
+
+class TestOpeningExplorer:
+    def test_lists_continuations_without_network(self):
+        with (
+            patch(MATCH_ANCHOR, NEW_OPENINGS),
+            patch("backend.services.opening_explorer.fetch_masters", return_value=None),
+        ):
+            resp = client.get("/api/knowledge/explorer", params={"fen": START_FEN})
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["source"] == "local"
+        assert data["stats_available"] is False
+        assert [move["san"] for move in data["moves"]] == ["e4"]
+
+    def test_explorer_after_e4_returns_sicilian(self):
+        with (
+            patch(MATCH_ANCHOR, NEW_OPENINGS),
+            patch("backend.services.opening_explorer.fetch_masters", return_value=None),
+        ):
+            resp = client.get("/api/knowledge/explorer", params={"fen": AFTER_E4})
+        assert resp.status_code == 200
+        data = resp.json()
+        assert [move["san"] for move in data["moves"]] == ["c5"]
+
+    def test_invalid_fen_returns_422(self):
+        resp = client.get("/api/knowledge/explorer", params={"fen": "bad"})
+        assert resp.status_code == 422
+
+    def test_blank_fen_returns_422(self):
+        resp = client.get("/api/knowledge/explorer", params={"fen": ""})
+        assert resp.status_code == 422
+
+    def test_search_returns_matching_lines(self):
+        with patch(MATCH_ANCHOR, NEW_OPENINGS):
+            resp = client.get("/api/knowledge/openings/search", params={"q": "sicilian"})
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["total"] == 2
+        assert {item["name"] for item in data["openings"]} == {
+            "Sicilian Deep",
+            "Sicilian Shallow",
+        }
+        deep = next(item for item in data["openings"] if item["name"] == "Sicilian Deep")
+        assert deep["line"] == ["e4", "c5", "Nf3", "d6", "d4"]
+        assert deep["fens"][-1] == deep["fen"]
+
+    def test_search_without_query_is_empty(self):
+        resp = client.get("/api/knowledge/openings/search", params={"q": ""})
+        assert resp.status_code == 200
+        assert resp.json()["openings"] == []
 
 
 class TestDeepMatch:

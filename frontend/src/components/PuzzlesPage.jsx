@@ -5,6 +5,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   askLLM,
   fetchAdaptivePuzzles,
+  fetchDailyPuzzles,
   fetchPuzzles,
   getAccessToken,
   recordPuzzleAttempt,
@@ -165,6 +166,10 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
 
   const [puzzles, setPuzzles] = useState([]);
   const [adaptiveMeta, setAdaptiveMeta] = useState(null);
+  // Сколько задач дня осталось в наборе: по нему видно, есть ли что смотреть
+  // сегодня, даже если открыт персональный подбор (там задачи дня не мешаются
+  // с адаптивными, и без этой строки их вообще не найти).
+  const [dailyCount, setDailyCount] = useState(0);
   // Пробный режим до анкеты: сколько задач доступно и не исчерпан ли лимит.
   const [previewInfo, setPreviewInfo] = useState(null);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -540,16 +545,41 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
     failedPuzzleIdsRef.current = new Set();
     setAdaptiveMeta(null);
     setPreviewInfo(null);
+    setDailyCount(0);
 
     const request = adaptiveMode
       ? fetchAdaptivePuzzles(20)
       : fetchPuzzles(20, requestedTopic?.slug || null, ratingMin);
+    // Ежедневный набор грузим параллельно и мягко: если он недоступен,
+    // практика работает как обычно, без плашки «Задача дня». Запрос идёт
+    // всегда, когда пользователь вошёл, - даже в персональном подборе
+    // счётчик показывает, что задачи дня есть, и даёт к ним перейти.
+    // В сам набор подбора задачи дня не подмешиваем: там подборка
+    // собрана под слабые места, и задачи дня её ломают.
+    const mergeDaily = !adaptiveMode && !requestedTopic;
+    const dailyRequest =
+      Boolean(user?.id) && Boolean(getAccessToken())
+        ? fetchDailyPuzzles().catch(() => null)
+        : Promise.resolve(null);
 
-    request
-      .then((data) => {
+    Promise.all([request, dailyRequest])
+      .then(([data, daily]) => {
         if (cancelled) return;
         const qs = data.puzzles || [];
         const preview = data.preview === true;
+        // Задачи дня идут первыми и помечаются для плашки. Уже решённые
+        // сегодня не повторяем: практика не должна начинаться с пройденного.
+        const dailyAll = (daily?.puzzles || []).map((puzzle) => ({ ...puzzle, daily: true }));
+        const dailyPuzzles = dailyAll.filter((puzzle) => !puzzle.solved_today);
+        setDailyCount(dailyAll.length);
+        const dailyIds = new Set(dailyAll.map((puzzle) => String(puzzle.id)));
+        const merged = mergeDaily
+          ? [
+              ...dailyPuzzles,
+              ...dailyAll.filter((puzzle) => puzzle.solved_today),
+              ...qs.filter((puzzle) => !dailyIds.has(String(puzzle.id))),
+            ]
+          : qs;
         setPreviewInfo(
           preview
             ? {
@@ -559,7 +589,7 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
               }
             : null,
         );
-        if (qs.length === 0) {
+        if (merged.length === 0) {
           puzzlesRef.current = [];
           setPuzzles([]);
           if (!(preview && data.preview_locked)) {
@@ -583,8 +613,8 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
             playerLevel: data.player_level || null,
           });
         }
-        puzzlesRef.current = qs;
-        setPuzzles(qs);
+        puzzlesRef.current = merged;
+        setPuzzles(merged);
         setCurrentIndex(0);
       })
       .catch((e) => {
@@ -597,7 +627,7 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
     return () => {
       cancelled = true;
     };
-  }, [adaptiveMode, ratingMin, requestedTopic?.slug, requestedTopic?.title]);
+  }, [adaptiveMode, ratingMin, requestedTopic?.slug, requestedTopic?.title, user?.id]);
 
   useEffect(() => {
     if (puzzles.length > 0 && puzzles[currentIndex]) {
@@ -628,6 +658,32 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
     puzzles.length > 0 && currentIndex === puzzles.length - 1;
   const completionTopic = requestedTopic || relatedCourseTopic;
   const nextTopic = getNextCourseTopicMeta(completionTopic?.slug);
+
+  // Задачи дня живут в общем наборе первыми. В персональном подборе их нет,
+  // поэтому кнопка ведёт в общий набор: иначе до них не добраться.
+  const dailyIndexes = puzzles.reduce(
+    (acc, puzzle, index) => (puzzle.daily ? [...acc, index] : acc),
+    [],
+  );
+  const nextDailyIndex = dailyIndexes.find((index) => index > currentIndex);
+  const openDailyPuzzles = () => {
+    if (dailyIndexes.length) {
+      setCurrentIndex(nextDailyIndex ?? dailyIndexes[0]);
+      return;
+    }
+    navigate("/puzzles?mode=all");
+  };
+
+  // Счётчики в навигации раздельные: задачи дня не раздувают общий набор,
+  // иначе получается «1 / 23» вместо «1 / 20 + 3 задачи дня».
+  const dailyPosition = dailyIndexes.indexOf(currentIndex);
+  const regularBefore = dailyIndexes.filter((index) => index < currentIndex).length;
+  const regularTotal = Math.max(0, puzzles.length - dailyIndexes.length);
+  const navCounter = currentPuzzle?.daily
+    ? `Задача дня ${dailyPosition + 1} / ${dailyIndexes.length}`
+    : regularTotal > 0
+      ? `Задача ${currentIndex - regularBefore + 1} / ${regularTotal}`
+      : null;
 
   // Пробный доступ исчерпан: либо бэкенд уже вернул пусто (лимит на сегодня
   // выбран), либо на третьей решённой задаче открыт гейт анкеты.
@@ -1206,12 +1262,37 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
       <div className="puzzle-info-panel">
         <div className="puzzle-info-heading">
           <div className="puzzle-info-heading-copy">
+            {currentPuzzle?.daily && (
+              <span className="puzzle-daily-badge">Задача дня</span>
+            )}
             <span className="puzzle-theme-label">ТЕМА ЗАДАЧИ</span>
             <h2 className="puzzle-theme-name">{themeInfo.label}</h2>
           </div>
         </div>
 
         <div className="puzzle-instruction">Найдите лучший ход</div>
+
+        {dailyCount > 0 && (
+          <div className="puzzle-daily-note">
+            <span className="puzzle-daily-note-text">
+              <b>Задачи дня:</b> {dailyCount} на сегодня
+            </span>
+            <button
+              type="button"
+              className="puzzle-daily-note-btn"
+              onClick={openDailyPuzzles}
+              disabled={Boolean(currentPuzzle?.daily) && !nextDailyIndex}
+            >
+              {currentPuzzle?.daily
+                ? nextDailyIndex
+                  ? "Следующая задача дня"
+                  : "Это последняя"
+                : dailyIndexes.length
+                  ? "К задаче дня"
+                  : "Открыть набор"}
+            </button>
+          </div>
+        )}
 
         <div className="puzzle-nav-buttons" aria-label="Навигация по задачам">
           <button
@@ -1224,7 +1305,11 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
             ←
           </button>
           <span className="puzzle-nav-index">
-            {currentIndex + 1} <span>/</span> {puzzles.length}
+            {navCounter ?? (
+              <>
+                {currentIndex + 1} <span>/</span> {puzzles.length}
+              </>
+            )}
           </span>
           <button
             type="button"

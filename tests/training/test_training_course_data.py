@@ -7,6 +7,7 @@ from backend.services.training_course_data import (
     LESSONS_BY_MODULE,
     MODULES,
     locked_module_slugs,
+    module_accessible,
     module_required_elo,
     module_unlocked_for_elo,
 )
@@ -90,6 +91,26 @@ def test_locked_module_slugs_match_access_rule():
     assert locked_module_slugs(None) == {"endgames", "openings", "middlegame"}
     assert locked_module_slugs(999) == {"endgames", "openings", "middlegame"}
     assert locked_module_slugs(1000) == set()
+
+
+def test_all_modules_locked_until_onboarding_is_submitted():
+    """До анкеты закрыты все модули, включая базовые с порогом 0."""
+    for slug in LEVEL_MIN_ELO:
+        assert not module_accessible(slug, None, onboarding_completed=False), slug
+        assert not module_accessible(slug, 3000, onboarding_completed=False), slug
+
+    # После анкеты действует прежнее правило Elo.
+    assert module_accessible("pieces", None)
+    assert module_accessible("pieces", None, onboarding_completed=True)
+    assert not module_accessible("openings", None)
+    assert module_accessible("openings", 1000)
+
+
+def test_locked_module_slugs_include_base_modules_without_onboarding():
+    assert locked_module_slugs(None, onboarding_completed=False) == set(LEVEL_MIN_ELO)
+    assert locked_module_slugs(3000, onboarding_completed=False) == set(LEVEL_MIN_ELO)
+    # После анкеты набор закрытых слагов прежний.
+    assert locked_module_slugs(None) == {"endgames", "openings", "middlegame"}
 
 
 @pytest.mark.parametrize("module", MODULES, ids=lambda item: item["slug"])

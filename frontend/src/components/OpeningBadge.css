@@ -1,0 +1,82 @@
+/* Строка дебюта над историей ходов. */
+
+.opening-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid rgba(180, 135, 44, 0.35);
+  border-radius: 14px;
+  background: rgba(255, 253, 247, 0.72);
+  color: #20332d;
+  font-family: var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.opening-badge:hover,
+.opening-badge:focus-visible {
+  border-color: rgba(180, 135, 44, 0.6);
+  background: rgba(247, 243, 232, 0.95);
+}
+
+.opening-badge-kicker {
+  flex: 0 0 auto;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #a8792f;
+}
+
+.opening-badge-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.opening-badge-name--empty {
+  font-weight: 500;
+  color: #6b7a72;
+}
+
+.opening-badge-eco {
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #6b7a72;
+}
+
+.opening-badge-chevron {
+  flex: 0 0 auto;
+  font-size: 16px;
+  line-height: 1;
+  color: #a8792f;
+}
+
+:root[data-theme="dark"] .opening-badge {
+  border-color: rgba(213, 180, 118, 0.28);
+  background: rgba(12, 28, 32, 0.72);
+  color: var(--sf-ink);
+}
+
+:root[data-theme="dark"] .opening-badge:hover,
+:root[data-theme="dark"] .opening-badge:focus-visible {
+  border-color: rgba(213, 180, 118, 0.5);
+  background: rgba(20, 40, 44, 0.9);
+}
+
+:root[data-theme="dark"] .opening-badge-kicker,
+:root[data-theme="dark"] .opening-badge-chevron {
+  color: var(--sf-gold);
+}
+
+:root[data-theme="dark"] .opening-badge-eco,
+:root[data-theme="dark"] .opening-badge-name--empty {
+  color: var(--sf-muted-2);
+}

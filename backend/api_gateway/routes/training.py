@@ -29,8 +29,8 @@ from backend.services.gigacoin_service import (
 from backend.services.training_course_data import (
     LEVEL_LABELS,
     locked_module_slugs,
+    module_accessible,
     module_required_elo,
-    module_unlocked_for_elo,
 )
 from backend.services.training_checker import TrainingCheckError, check_training_task
 from backend.services.assessment import rating_for_selection
@@ -66,15 +66,26 @@ def _base_difficulty_for_user(user: User) -> int:
 
 
 def _ensure_module_unlocked(module: TrainingModule, user: User) -> None:
-    """403, если модуль закрыт по Elo.
+    """403, если модуль закрыт: сначала анкета, потом Elo.
 
-    Правило то же, что в ``list_modules``: модуль открывается с нижней
-    границы своей метки уровня, а без рейтинга доступны только пороги 0.
+    Правило то же, что в ``list_modules``: пока анкета не заполнена, закрыты
+    все модули - она задаёт стартовый уровень. После анкеты модуль
+    открывается с нижней границы своей метки уровня, а без рейтинга
+    доступны только пороги 0.
     """
-    if module_unlocked_for_elo(module.slug, user.elo):
+    if module_accessible(
+        module.slug,
+        user.elo,
+        onboarding_completed=user.onboarding_completed,
+    ):
         return
     required = module_required_elo(module.slug)
-    if user.elo is None:
+    if not user.onboarding_completed:
+        detail = (
+            "Обучение откроется после заполнения анкеты: она определяет "
+            "стартовый уровень и доступные модули."
+        )
+    elif user.elo is None:
         detail = (
             "Модуль откроется после теста уровня: "
             f"нужен рейтинг Elo {required} и выше."
@@ -191,9 +202,15 @@ async def training_progress(
     задание модуля. Дни визитов и награды GigaCoin в серию не входят,
     поэтому ``progress["streak"]`` здесь НЕ перезаписывается.
 
-    В цели курса учитываются только модули, открытые пользователю по Elo.
+    В цели курса учитываются только доступные модули: до анкеты их нет,
+    после анкеты - открытые по Elo.
     """
-    return await get_training_progress(db, user.id, user_elo=user.elo)
+    return await get_training_progress(
+        db,
+        user.id,
+        user_elo=user.elo,
+        onboarding_completed=user.onboarding_completed,
+    )
 
 
 @router.get("/due")
@@ -207,9 +224,12 @@ async def training_due(
         db,
         user_id=user.id,
         limit=limit,
-        # Повторения из закрытых по Elo модулей отсекаются в SQL: пользователь
+        # Повторения из закрытых модулей отсекаются в SQL: пользователь
         # не должен получать задание, которое не сможет открыть.
-        locked_slugs=locked_module_slugs(user.elo),
+        locked_slugs=locked_module_slugs(
+            user.elo,
+            onboarding_completed=user.onboarding_completed,
+        ),
     )
     return {
         "total": len(items),
@@ -233,9 +253,16 @@ async def training_modules(
     """Все карточки учебных модулей, включая будущие disabled-модули.
 
     Учебный модуль доступен только зарегистрированным пользователям.
-    Модули выше Elo-корзины пользователя отдаются с ``locked: true``.
+    До заполнения анкеты закрыты все модули, после неё модули выше
+    Elo-корзины пользователя отдаются с ``locked: true``.
     """
-    return {"modules": await list_modules(db, user_elo=user.elo)}
+    return {
+        "modules": await list_modules(
+            db,
+            user_elo=user.elo,
+            onboarding_completed=user.onboarding_completed,
+        )
+    }
 
 
 @router.get("/modules/{slug}")
@@ -260,7 +287,11 @@ async def training_module(
             "sort_order": module.sort_order,
             "level_label": LEVEL_LABELS.get(module.slug),
             "required_elo": module_required_elo(module.slug),
-            "locked": not module_unlocked_for_elo(module.slug, user.elo),
+            "locked": not module_accessible(
+                module.slug,
+                user.elo,
+                onboarding_completed=user.onboarding_completed,
+            ),
         },
         "lessons": await list_module_lessons(db, module.id) if module.enabled else [],
     }
