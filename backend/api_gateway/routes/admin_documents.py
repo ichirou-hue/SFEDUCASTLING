@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.api_gateway.upload_security import stream_upload_to_temp, looks_like_svg
 from backend.api_gateway.dependecies import get_current_admin
 from backend.config.settings import BASE_DIR
 from backend.db.session import get_db
@@ -72,6 +73,39 @@ def _validate_bytes(data: bytes, ext: str) -> None:
             raise HTTPException(status_code=415, detail="Некорректный формат Office") from exc
 
 
+def _validate_document_on_disk(path: Path, ext: str, prefix: bytes) -> None:
+    """Validate allowed formats without materializing a 20 MiB file in RAM."""
+    import codecs
+    if looks_like_svg(prefix):
+        raise HTTPException(status_code=415, detail="Загрузка SVG запрещена")
+    if ext == ".pdf":
+        if not prefix.startswith(b"%PDF-"):
+            raise HTTPException(status_code=415, detail="Файл не является PDF")
+    elif ext == ".txt":
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="strict")
+        try:
+            with path.open("rb") as src:
+                while chunk := src.read(65536):
+                    decoder.decode(chunk, final=False)
+                decoder.decode(b"", final=True)
+        except UnicodeError as exc:
+            raise HTTPException(status_code=415, detail="TXT должен быть в UTF-8") from exc
+    else:
+        if not prefix.startswith(b"PK"):
+            raise HTTPException(status_code=415, detail="Некорректная сигнатура Office-файла")
+        try:
+            with zipfile.ZipFile(path) as archive:
+                parts = set(archive.namelist())
+                if "[Content_Types].xml" not in parts or REQUIRED_OFFICE_PART[ext] not in parts:
+                    raise HTTPException(status_code=415, detail="Некорректный формат Office")
+                if any(name.lower().endswith(".svg") for name in parts):
+                    raise HTTPException(status_code=415, detail="Вложенные SVG запрещены")
+                if any(name.lower().endswith("vbaproject.bin") for name in parts):
+                    raise HTTPException(status_code=415, detail="Документы с макросами запрещены")
+        except (zipfile.BadZipFile, ValueError, OSError) as exc:
+            raise HTTPException(status_code=415, detail="Некорректный формат Office") from exc
+
+
 def _public(doc: AdminDocument) -> dict:
     date = doc.created_at
     if date is not None and date.tzinfo is None:
@@ -104,35 +138,33 @@ async def upload_internal_document(
     db: AsyncSession = Depends(get_db),
 ):
     filename, ext = _checked_filename(file.filename)
-    try:
-        data = await file.read(MAX_DOCUMENT_BYTES + 1)
-    finally:
-        await file.close()
-    _validate_bytes(data, ext)
-
-    document_id = uuid.uuid4().hex
-    storage_key = document_id + ext
-    STORAGE_DIR.mkdir(parents=True, exist_ok=True)
-    path = STORAGE_DIR / storage_key
-    with path.open("xb") as output:
-        output.write(data)
-    doc = AdminDocument(
-        id=document_id,
-        filename=filename,
-        storage_key=storage_key,
-        content_type=TYPES[ext],
-        size_bytes=len(data),
-        uploaded_by_id=admin.id,
-        created_at=datetime.now(UTC),
+    temp_path, size, prefix = await stream_upload_to_temp(
+        file, max_bytes=MAX_DOCUMENT_BYTES, suffix=ext, directory=STORAGE_DIR,
     )
-    db.add(doc)
+    final_path = None
     try:
-        await db.commit()
-    except Exception:
-        await db.rollback()
-        path.unlink(missing_ok=True)
-        raise
-    return {"document": _public(doc)}
+        if looks_like_svg(prefix):
+            raise HTTPException(status_code=415, detail="Загрузка SVG запрещена")
+        _validate_document_on_disk(temp_path, ext, prefix)
+        document_id = uuid.uuid4().hex
+        storage_key = document_id + ext
+        final_path = STORAGE_DIR / storage_key
+        temp_path.replace(final_path)
+        doc = AdminDocument(
+            id=document_id, filename=filename, storage_key=storage_key,
+            content_type=TYPES[ext], size_bytes=size,
+            uploaded_by_id=admin.id, created_at=datetime.now(UTC),
+        )
+        db.add(doc)
+        try:
+            await db.commit()
+        except Exception:
+            await db.rollback()
+            final_path.unlink(missing_ok=True)
+            raise
+        return {"document": _public(doc)}
+    finally:
+        temp_path.unlink(missing_ok=True)
 
 
 @router.get("/{document_id}/download")

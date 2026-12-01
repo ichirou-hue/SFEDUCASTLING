@@ -168,3 +168,7 @@ frontend/dist/version.json
 # Local security audit artifacts
 /security_log_audit.txt
 /security_runtime.log
+
+# Upload security patch (local installer)
+/upload_security_installer/
+/GigaChess_Upload_Security_*.zip

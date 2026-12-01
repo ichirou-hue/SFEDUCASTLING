@@ -5,6 +5,7 @@
 """
 
 import os
+from backend.api_gateway.upload_security import UploadBodyLimitMiddleware
 from backend.api_gateway.log_redaction import install_safe_log_redaction
 install_safe_log_redaction()  # Avoid leaking secrets during engine setup
 from backend.api_gateway.security_headers import SecurityHeadersMiddleware
@@ -56,6 +57,8 @@ from backend.api_gateway.routes.health import router as health_router
 from backend.api_gateway.routes.gigacoins import router as gigacoins_router
 
 app = FastAPI(title="SFEDUCASTLING API")
+# Early multipart body guard: before FastAPI parses UploadFile.
+app.add_middleware(UploadBodyLimitMiddleware)
 
 # slowapi: жёсткий лимит частоты запросов (см. backend/api_gateway/rate_limit.py).
 # Ключ — IP клиента; 429 уже содержит Retry-After благодаря headers_enabled.

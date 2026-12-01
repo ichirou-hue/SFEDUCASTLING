@@ -6,12 +6,13 @@ from datetime import UTC, datetime
 
 import chess
 import chess.pgn
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, UploadFile, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
+from backend.api_gateway.upload_security import PGN_MAX_BYTES, stream_upload_to_temp, check_pgn_prefix, looks_like_svg
 from backend.api_gateway.models import DatasetMoveRequest, PGNTextRequest
 from backend.api_gateway.state import ensure_stockfish, stockfish_lock
 from backend.config.settings import settings
@@ -194,97 +195,60 @@ def parse_pgn_text(req: PGNTextRequest):
 
 @router.post("/api/parse-pgn")
 async def parse_pgn(file: UploadFile = File(...)):
-    """Разбирает загруженный PGN-файл в структурированные данные партий."""
+    """Разбирает только настоящий PGN; загрузка ограничена 5 МиБ."""
+    filename = (file.filename or "").replace("\\", "/").split("/")[-1]
+    if not filename.lower().endswith(".pgn"):
+        await file.close()
+        raise HTTPException(status_code=415, detail="Разрешены только файлы .pgn")
+
+    path, _size, prefix = await stream_upload_to_temp(
+        file, max_bytes=PGN_MAX_BYTES, suffix=".pgn",
+    )
     try:
-        print(f"[PGN] Начало обработки файла: {file.filename}")
-        contents = await file.read()
-        print(f"[PGN] Файл прочитан: {len(contents)} байт")
-
-        if isinstance(contents, bytes):
-            try:
-                contents = contents.decode("utf-8")
-            except UnicodeDecodeError:
-                contents = contents.decode("latin-1")
-
-        print(f"[PGN] Содержимое:\n{contents[:500]}")
-
-        pgn_io = io.StringIO(contents)
+        check_pgn_prefix(prefix)
+        raw = path.read_bytes()  # уже проверенные <= 5 МиБ
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = raw.decode("latin-1")  # совместимость со старыми PGN
+        if looks_like_svg(raw[:16384]):
+            raise HTTPException(status_code=415, detail="Загрузка SVG запрещена")
+        pgn_io = io.StringIO(text)
         games = []
-        game_num = 0
-
-        while True:
+        total_moves = 0
+        while len(games) < settings.data.max_games_to_parse:
             game = chess.pgn.read_game(pgn_io)
             if game is None:
                 break
-
-            game_num += 1
+            if game.errors:
+                raise HTTPException(status_code=422, detail="В PGN найдены некорректные ходы")
             headers = game.headers
-            white = headers.get("White", "Unknown")
-            black = headers.get("Black", "Unknown")
-            result = headers.get("Result", "*")
-
-            print(f"[PGN] Партия {game_num}: {white} vs {black}")
-
             board = game.board()
-            moves_list = []
-
-            moves_list.append({
-                "fen": board.fen(),
-                "move": "start",
-                "move_number": 0,
-                "turn": "white",
-            })
-
+            moves_list = [{"fen": board.fen(), "move": "start", "move_number": 0, "turn": "white"}]
             move_number = 1
             for move in game.mainline_moves():
+                total_moves += 1
+                if total_moves > 50000:
+                    raise HTTPException(status_code=413, detail="Слишком много ходов в PGN")
                 fen_before = board.fen()
                 san = board.san(move)
-                turn_color = "white" if board.turn == chess.WHITE else "black"
-
-                moves_list.append({
-                    "fen": fen_before,
-                    "move": san,
-                    "move_number": move_number,
-                    "turn": turn_color,
-                    "uci": move.uci(),
-                })
-
+                color = "white" if board.turn == chess.WHITE else "black"
+                moves_list.append({"fen": fen_before, "move": san, "move_number": move_number,
+                                   "turn": color, "uci": move.uci()})
                 board.push(move)
-                if turn_color == "black":
+                if color == "black":
                     move_number += 1
-
-            moves_list.append({
-                "fen": board.fen(),
-                "move": "end",
-                "move_number": move_number,
-                "turn": "white" if board.turn == chess.WHITE else "black",
-            })
-
-            print(f"[PGN] Всего позиций в партии: {len(moves_list)}")
-
-            games.append({
-                "id": game_num,
-                "white": white,
-                "black": black,
-                "result": result,
-                "date": headers.get("Date", "?"),
-                "opening": headers.get("Opening", "?"),
-                "moves": moves_list,
-            })
-
-            # Используем лимит из настроек
-            if game_num >= settings.data.max_games_to_parse:
-                break
-
-        print(f"[PGN] Итого партий: {len(games)}")
-
-        if len(games) == 0:
-            return {"error": "Не удалось найти партии в файле"}
-
+            if len(moves_list) == 1:
+                raise HTTPException(status_code=422, detail="Партия PGN не содержит ходов")
+            moves_list.append({"fen": board.fen(), "move": "end", "move_number": move_number,
+                               "turn": "white" if board.turn == chess.WHITE else "black"})
+            games.append({"id": len(games) + 1, "white": headers.get("White", "Unknown"),
+                          "black": headers.get("Black", "Unknown"),
+                          "result": headers.get("Result", "*"),
+                          "date": headers.get("Date", "?"),
+                          "opening": headers.get("Opening", "?"), "moves": moves_list})
+        if not games:
+            raise HTTPException(status_code=415, detail="Файл не содержит корректных партий PGN")
         return {"games_count": len(games), "games": games}
-
-    except Exception as e:
-        import traceback
-        print(f"[PGN] ОШИБКА: {e}")
-        traceback.print_exc()
-        return {"error": str(e)}
+    finally:
+        path.unlink(missing_ok=True)
