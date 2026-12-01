@@ -516,6 +516,35 @@ def _maia3_checkpoint_is_cached(model_id: str) -> bool:
     )
 
 
+def _maia3_base_args() -> list[str]:
+    """Флаги запуска Maia3 из настроек, без выбора локального чекпоинта.
+
+    Вынесено отдельной функцией, чтобы тест мог сверить эти флаги с
+    argparse самого UCI wrapper: незнакомый флаг argparse встречает
+    ``SystemExit(2)``, и движок молча не поднимается. Раньше такой
+    рассинхрон уже случался - флаг отключения WDL в wrapper отсутствовал.
+    """
+
+    from backend.config.settings import settings
+
+    return [
+        "--model",
+        settings.maia3.model_id,
+        "--device",
+        settings.maia3.device,
+        "--use-uci-history",
+        "--history",
+        str(settings.maia3.history),
+        "--elo",
+        str(settings.maia3.default_elo),
+    ]
+
+
+# Приложению нужен только лучший ход, поэтому MultiPV ограничен одним
+# кандидатом. Отдельного флага отключения WDL у wrapper нет.
+MAIA3_SPEED_FLAGS = ["--multipv", "1"]
+
+
 def get_maia3():
     """Возвращает UCI-движок Maia3 или None."""
 
@@ -548,27 +577,13 @@ def get_maia3():
                 sys.executable,
                 "-m",
                 "maia3.uci",
-                "--model",
-                settings.maia3.model_id,
-                "--device",
-                settings.maia3.device,
-                "--use-uci-history",
-                "--history",
-                str(settings.maia3.history),
-                "--elo",
-                str(settings.maia3.default_elo),
+                *_maia3_base_args(),
             ]
 
             if _maia3_checkpoint_is_cached(settings.maia3.model_id):
                 cmd.append("--local-files-only")
 
-            # Приложению нужен только лучший ход, поэтому ограничиваем MultiPV
-            # одним кандидатом. Текущий UCI wrapper не поддерживает отдельный
-            # флаг отключения WDL: argparse завершает процесс с кодом 2.
-            speed_flags = [
-                "--multipv",
-                "1",
-            ]
+            speed_flags = MAIA3_SPEED_FLAGS
 
             if os.name == "nt":
                 stderr_stream = _maia3_stderr()

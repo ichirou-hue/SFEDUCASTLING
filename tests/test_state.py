@@ -1,11 +1,42 @@
 """Тесты модуля state.py: ModelManager, загрузка моделей, fallback-поведение."""
 
+import ast
 import os
 import json
+from pathlib import Path
 from unittest.mock import patch, MagicMock
 import pytest
 
 from backend.api_gateway import state
+
+# Исходник UCI wrapper из сабмодуля: флаги запуска сверяем с его argparse.
+MAIA3_UCI_SOURCE = (
+    Path(__file__).resolve().parents[1] / "maia3" / "maia3" / "uci.py"
+)
+
+
+def _declared_uci_flags() -> set[str]:
+    """Длинные флаги из ``add_argument`` в maia3/uci.py.
+
+    Разбор исходника, а не импорт: ``maia3.uci`` импортирует torch, которого
+    в CI нет (requirements-ci.txt ставится без ML-зависимостей).
+    """
+    tree = ast.parse(MAIA3_UCI_SOURCE.read_text(encoding="utf-8"))
+    flags: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if not (isinstance(func, ast.Attribute) and func.attr == "add_argument"):
+            continue
+        for arg in node.args:
+            if (
+                isinstance(arg, ast.Constant)
+                and isinstance(arg.value, str)
+                and arg.value.startswith("--")
+            ):
+                flags.add(arg.value)
+    return flags
 
 
 @pytest.fixture(autouse=True)
@@ -173,19 +204,32 @@ class TestMaia3Checkpoint:
         )
 
     def test_maia3_speed_arguments_are_supported_by_uci_wrapper(self):
-        from maia3.uci import parse_args
+        """Флаги, с которыми мы запускаем Maia3, объявлены в UCI wrapper.
 
-        args = parse_args([
-            "--model", "maia3-5m",
-            "--device", "cpu",
-            "--use-uci-history",
-            "--history", "8",
-            "--elo", "1500",
-            "--multipv", "1",
-        ])
+        Импортировать ``maia3.uci`` здесь нельзя: пакет тянет torch, а CI
+        ставит только requirements-ci.txt (без torch и без ``pip install -e
+        maia3``). Поэтому флаги wrapper читаем из исходника: проверяем ровно
+        контракт «каждый наш флаг wrapper знает», а не поведение библиотеки.
+        """
+        if not MAIA3_UCI_SOURCE.is_file():
+            pytest.skip("сабмодуль maia3 не инициализирован")
 
-        assert args.multipv == 1
-        assert args.device == "cpu"
+        declared = _declared_uci_flags()
+        # --local-files-only добавляется в get_maia3 при закэшированном
+        # чекпоинте, поэтому проверяем и его.
+        used = [
+            *state._maia3_base_args(),
+            *state.MAIA3_SPEED_FLAGS,
+            "--local-files-only",
+        ]
+        flags = [item for item in used if item.startswith("--")]
+        assert flags, "список флагов запуска пуст"
+
+        missing = [flag for flag in flags if flag not in declared]
+        assert not missing, (
+            f"UCI wrapper Maia3 не знает флаги запуска: {missing}. "
+            "Незнакомый флаг завершает процесс с кодом 2, и движок не стартует."
+        )
 
 
 class TestResetMaia3:

@@ -4,13 +4,29 @@
 /api/training/* требуют access-токен, гость получает 401.
 """
 
+import asyncio
 import uuid
 
+import pytest
 from fastapi.testclient import TestClient
 
 from backend.app import app
+from backend.services.training_seed import seed_training
 
 client = TestClient(app)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def seeded_course():
+    """Наполняет курс так же, как это делает run.bat и sync_training_course.
+
+    В CI база создаётся с нуля одними миграциями, а ``scripts.sync_training_course``
+    запускается уже после pytest. Без сида модулей нет, и проверка «до анкеты
+    закрыты все модули» падала на ``assert []``: не правило нарушалось, а
+    данных не было. Сид идемпотентный, поэтому в локальной базе он ничего
+    не меняет.
+    """
+    asyncio.run(seed_training())
 
 
 def _unique(base: str) -> str:
