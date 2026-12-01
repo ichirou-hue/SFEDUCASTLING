@@ -119,6 +119,7 @@ export default function ChatPanel({
   isComparing,
   collapsed = false,
   onToggleCollapsed,
+  boardOrientation = "white",
 }) {
   const [messages, setMessages] = useState([
     {
@@ -637,6 +638,10 @@ export default function ChatPanel({
                   width={230}
                   lastMove={msg.lastMove}
                   arrows={msg.arrows || (msg.arrow ? [msg.arrow] : null)}
+                  // Мини-доска подсказки развёрнута так же, как большая:
+                  // иначе та же стрелка Stockfish или Maia3 смотрит в другую
+                  // сторону и «не совпадает с подсказкой под доской».
+                  orientation={boardOrientation}
                 />
               )}
               {msg.action && <button type="button" className="msg-action-btn" onClick={onOpenExplorer}>{msg.action}</button>}

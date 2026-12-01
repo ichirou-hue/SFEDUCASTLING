@@ -173,6 +173,9 @@ function MainPage({ user }) {
           currentFen={boardState.fen}
           currentMoves={boardState.moveHistory}
           isComparing={boardState.isComparing}
+          // Мини-доска подсказки разворачивается вместе с главной доской:
+          // иначе стрелка в чате показывает ход «наоборот».
+          boardOrientation={boardState.boardFlipped ? "black" : "white"}
           onAnalyze={() => boardRef.current?.requestBestMove?.()}
           onOpenExplorer={() => setBoardState((prev) => ({ ...prev, openingExplorerOpen: true }))}
           collapsed={chatCollapsed}

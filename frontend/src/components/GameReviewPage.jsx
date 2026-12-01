@@ -314,7 +314,10 @@ export default function GameReviewPage() {
     catch (cause) { setError(cause.message || "Не удалось прочитать партию."); return; }
     setParsed(game);
     setSelected(-1);
-    setPlaying(true);
+    // Разбор не должен прокручивать партию: пока Stockfish считает оценки,
+    // доска оставалась на последней позиции (а в матовой партии - на мате).
+    // Начинаем с начала партии, повтор включается кнопкой «Воспроизвести».
+    setPlaying(false);
     setSide(selectedGame.playerColor || "w");
     setBusy(true);
     setReport(null);
@@ -349,7 +352,7 @@ export default function GameReviewPage() {
   const currentAnalysis = selected >= 0 ? analysisPlies[selected] : null;
   const currentEval = currentAnalysis?.eval_cp ?? null;
   const stage = busy
-    ? selected < plies.length - 1 ? "Воспроизводим партию и оцениваем ходы…" : "Готовим оценки и классификацию ходов…"
+    ? "Оцениваем ходы Stockfish…"
     : report ? "Разбор готов. Выберите ход или запустите повтор." : "Просмотр партии";
 
   function navigateTo(index) { setPlaying(false); setSelected(Math.max(-1, Math.min(plies.length - 1, index))); }

@@ -957,6 +957,19 @@
   color: var(--sf-ink);
 }
 
+/* Плашка «неверный ход»: на тёмном фоне красный текст должен светлеть. */
+:root[data-theme="dark"] .puzzle-move-error {
+  border-color: rgba(211, 112, 91, 0.6);
+  background: rgba(24, 10, 8, 0.96);
+  color: #f0b6a8;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme="dark"] .puzzle-move-error-icon {
+  background: rgba(211, 112, 91, 0.9);
+  color: #1a0f0c;
+}
+
 :root[data-theme="dark"] .puzzles-loading,
 :root[data-theme="dark"] .puzzles-error {
   color: var(--sf-muted);

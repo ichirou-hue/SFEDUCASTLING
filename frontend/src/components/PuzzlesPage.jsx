@@ -6,6 +6,7 @@ import {
   askLLM,
   fetchAdaptivePuzzles,
   fetchDailyPuzzles,
+  fetchLearningProgress,
   fetchPuzzles,
   getAccessToken,
   recordPuzzleAttempt,
@@ -231,6 +232,33 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
       // Если хранилище недоступно, серия живёт до ухода со страницы.
     }
   };
+
+  /*
+   * Плашка «неверный ход». Раньше отказ никак не комментировался: фигура
+   * молча возвращалась на место, и непонятно было, ошибся ты или просто
+   * промахнулся мышью. Плашка лежит поверх доски и гаснет сама.
+   */
+  const [moveError, setMoveError] = useState("");
+  const moveErrorTimerRef = useRef(0);
+  // Номер последней отправленной попытки: по нему отбрасываем устаревшие
+  // ответы сервера, которые иначе откатывали только что начисленную серию.
+  const streakSeqRef = useRef(0);
+
+  // Показать «неверный ход» и погасить плашку через пару секунд.
+  const showMoveError = useCallback(() => {
+    setMoveError("Неверный ход - попробуйте другой.");
+    window.clearTimeout(moveErrorTimerRef.current);
+    moveErrorTimerRef.current = window.setTimeout(() => setMoveError(""), 3000);
+  }, []);
+
+  // Снять плашку сразу: при смене задачи или верном ходе таймеру ждать нечего.
+  const clearMoveError = useCallback(() => {
+    window.clearTimeout(moveErrorTimerRef.current);
+    setMoveError("");
+  }, []);
+
+  useEffect(() => () => window.clearTimeout(moveErrorTimerRef.current), []);
+
   const [hintArrow, setHintArrow] = useState(null);
   const [boardArrows, setBoardArrows] = useState([]);
   const [boardOrientation, setBoardOrientation] = useState("white");
@@ -527,6 +555,7 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
       setPuzzleSolved(false);
       setRegGate(false);
       setPreviewGate(false);
+      clearMoveError();
 
       const turn = puzzle.fen.split(" ")[1];
       setBoardOrientation(turn === "b" ? "black" : "white");
@@ -538,7 +567,7 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
       solutionIndexRef.current = 0;
       setMovesLeft(countPlayerMoves(puzzle.moves));
     },
-    [countPlayerMoves],
+    [countPlayerMoves, clearMoveError],
   );
 
   useEffect(() => {
@@ -640,6 +669,35 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
     }
   }, [currentIndex, puzzles, loadPuzzle]);
 
+  /*
+   * Вошедшему пользователю серию ведёт сервер. При открытии страницы
+   * показываем его значение, а не sessionStorage: там мог остаться счёт
+   * с прошлого захода, и на первой же попытке число менялось «само» -
+   * серия «начислилась и сразу откатилась».
+   */
+  useEffect(() => {
+    if (!user || !getAccessToken()) return undefined;
+    let active = true;
+    fetchLearningProgress()
+      .then((data) => {
+        if (!active) return;
+        const serverStreak = Number(data?.puzzle_streak);
+        if (!Number.isFinite(serverStreak)) return;
+        setStreak(serverStreak);
+        setBestStreak((prev) => {
+          const nextBest = Math.max(prev, serverStreak);
+          persistPuzzleStreak(serverStreak, nextBest);
+          return nextBest;
+        });
+      })
+      .catch(() => {
+        // Без прогресса остаётся локальный счёт из sessionStorage.
+      });
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
   const currentPuzzle = puzzles[currentIndex];
   const themeInfo = currentPuzzle
     ? getThemeInfo(currentPuzzle)
@@ -724,6 +782,13 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
   const savePuzzleProgress = useCallback(
     (correct, usedHint = false) => {
       if (!currentPuzzle?.id || !getAccessToken()) return;
+      /*
+       * Попытки уходят параллельно, и ответы могут прийти не по порядку:
+       * ответ на неверный ход, отправленный раньше, приходил после ответа
+       * на верный - и обнулял только что полученную серию. Применяем
+       * только ответ на последнюю отправленную попытку.
+       */
+      const seq = (streakSeqRef.current += 1);
       recordPuzzleAttempt(
         currentPuzzle.id,
         correct,
@@ -732,10 +797,11 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
       )
         .then((data) => {
           window.dispatchEvent(new Event("sfedu-progress-updated"));
+          if (seq !== streakSeqRef.current) return;
           // Сервер - источник истины для серии: локальный счётчик
           // синхронизируем с его значением. Так повторное решение пазла
-          // с ошибкой (в том числе с прошлых заходов на страницу) не
-          // оставляет завышенный локальный стрик.
+          // (в том числе с прошлых заходов на страницу) не начисляет и не
+          // сбрасывает серию: он один знает, решалась ли задача раньше.
           const serverStreak = Number(data?.puzzle_streak);
           if (Number.isFinite(serverStreak)) {
             setStreak(serverStreak);
@@ -756,6 +822,15 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
   const handleMove = useCallback(
     (sourceSquare, targetSquare, promotionChoice = null) => {
       if (waitingForOpponent || showSolution || showRegGate || previewGate) return false;
+
+      /*
+       * Вошедшему пользователю серию считает сервер: только он знает,
+       * решалась ли задача раньше (в этой сессии, в прошлые заходы или
+       * в прошлые дни), и положен ли за неё прирост. Локальная
+       * арифметика на повторных решениях расходилась с сервером -
+       * отсюда «начислилось и сразу откатилось».
+       */
+      const syncedStreak = Boolean(getAccessToken());
 
       // Сейчас очередь хода соперника: его ответ ставит таймер на 400 мс.
       // Быстрый клик в это окно раньше попадал в ветку «неверный ход» и
@@ -783,6 +858,17 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
 
       const expectedMove = solutionMovesRef.current[solutionIndexRef.current];
       if (!expectedMove) return false;
+
+      /*
+       * Нелегальный для позиции ход - это промах мышью, а не ошибка решения.
+       * Раньше он попадал в ветку ниже: обнулял серию, отправлял на сервер
+       * попытку с correct=false и навсегда помечал задачу «проваленной»,
+       * поэтому даже верное решение потом не росло в серию.
+       */
+      const legalTargets = game
+        .moves({ square: sourceSquare, verbose: true })
+        .map((move) => move.to);
+      if (!legalTargets.includes(targetSquare)) return false;
 
       const expectedCore = expectedMove.substring(0, 4);
       const moveCore = sourceSquare + targetSquare;
@@ -829,28 +915,46 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
           // Пазл, на котором в этой загрузке страницы уже была ошибка,
           // больше не может расти серию: его решение нейтрально.
           const isFailedRetry = failedPuzzleIdsRef.current.has(currentPuzzle?.id);
+          // Возврат к уже решённой в этой сессии задаче: сервер такие
+          // повторы считает нейтральными, локальный счётчик обязан вести
+          // себя так же, иначе серия «начисляется и сразу откатывается».
+          const isRepeatSolve = Boolean(
+            currentPuzzle?.id && solvedPuzzleIdsRef.current.has(currentPuzzle.id),
+          );
           if (currentPuzzle?.id) {
             solvedPuzzleIdsRef.current.add(currentPuzzle.id);
           }
           setSolvedCount(solvedPuzzleIdsRef.current.size);
+          clearMoveError();
           if (usedHintRef.current) {
             // Решение с подсказкой не растягивает серию, а обрывает её:
             // задача засчитана как решённая, стрик сбрасывается в 0.
-            persistPuzzleStreak(0, bestStreak);
-            setStreak(0);
+            // Вошедшему пользователю ноль присылает сервер (см. ниже).
+            if (!syncedStreak) {
+              persistPuzzleStreak(0, bestStreak);
+              setStreak(0);
+            }
             setPuzzleSolved(true);
             savePuzzleProgress(true, true);
             return true;
           }
-          if (isFailedRetry) {
-            // Серия не растёт за повторное решение пазла с ошибкой в прошлом,
-            // но и не обрывается (ошибка уже обнулила счётчик).
+          if (isFailedRetry || isRepeatSolve) {
+            // Серия не растёт за повторное решение пазла с ошибкой в прошлом
+            // и за возврат к уже решённой задаче, но и не обрывается.
             setPuzzleSolved(true);
             savePuzzleProgress(true);
             return true;
           }
-          // Серия растёт: задача решена без подсказок и неверных ставок
-          // (ошибка в ветке ниже уже обнулила счётчик).
+          if (syncedStreak) {
+            // Счёт серии ведёт сервер: он один знает, решалась ли задача
+            // раньше (в прошлых заходах на страницу или в прошлые дни) и
+            // положен ли прирост. Ответ с точным значением приходит в
+            // savePuzzleProgress и сам выставляет счётчик.
+            setPuzzleSolved(true);
+            savePuzzleProgress(true);
+            return true;
+          }
+          // Гость: сохранять статистику некуда, серию считаем локально.
           const nextStreak = streak + 1;
           const nextBestStreak = Math.max(bestStreak, nextStreak);
           persistPuzzleStreak(nextStreak, nextBestStreak);
@@ -902,13 +1006,18 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
       }
 
       // Ошибка рвёт серию: счётчик обнуляется.
-      persistPuzzleStreak(0, bestStreak);
-      setStreak(0);
+      // Вошедшему пользователю ноль присылает сервер - он же не трогает
+      // серию, если этот пазл уже решался раньше (см. backend).
+      if (!syncedStreak) {
+        persistPuzzleStreak(0, bestStreak);
+        setStreak(0);
+      }
       if (currentPuzzle?.id) {
         // С этого момента пазл «пробован с ошибкой»: его повторное верное
         // решение в этой сессии не будет расти серию.
         failedPuzzleIdsRef.current.add(currentPuzzle.id);
       }
+      showMoveError();
       savePuzzleProgress(false);
       return false;
     },
@@ -923,6 +1032,8 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
       savePuzzleProgress,
       streak,
       bestStreak,
+      showMoveError,
+      clearMoveError,
     ],
   );
 
@@ -1051,13 +1162,18 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
      * плашка появлялась в потоке и сдвигала доску. В чате сообщение
      * живёт вместе с остальной перепиской и не меняет высоту доски;
      * стрелка на доске остаётся как визуальный ключ.
+     *
+     * Мини-доска показывает ТЕКУЩУЮ позицию: подсказка относится к ходу
+     * из неё, а не из начальной позиции задачи (после пары ходов стрелка
+     * на старой диаграмме указывала бы в пустоту).
      */
     setChatMessages((prev) => [
       ...prev,
       {
         role: "ai",
         text: `💡 Подсказка: попробуйте ход с ${from} на ${to}.`,
-        fen: currentPuzzle.fen,
+        fen,
+        lastMove: lastMove || null,
         arrows: [{ from, to, color: hintArrowColor }],
       },
     ]);
@@ -1490,6 +1606,14 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
               flipped={boardOrientation === "black"}
             />
             {dragGhost}
+            {moveError && (
+              <div className="puzzle-move-error" role="alert">
+                <span className="puzzle-move-error-icon" aria-hidden="true">
+                  !
+                </span>
+                <span>{moveError}</span>
+              </div>
+            )}
           </div>
           {pendingPromotion && (
             <PromotionDialog
@@ -1619,6 +1743,9 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
                       width={220}
                       lastMove={msg.lastMove}
                       arrows={msg.arrows || null}
+                      // Мини-доска в чате повторяет ориентацию большой доски:
+                      // иначе та же стрелка подсказки смотрит в другую сторону.
+                      orientation={boardOrientation}
                     />
                   )}
                 </div>
