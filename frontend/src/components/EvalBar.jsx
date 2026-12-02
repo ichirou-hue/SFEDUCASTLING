@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { formatMateLabel } from "../mateIn.js";
 
 /*
  * Шкала показывает оценку Stockfish, переведённую в вероятность победы
@@ -25,18 +26,16 @@ function engineAdvantage(engineEval) {
   return 2 / (1 + Math.exp(-0.00368208 * cp)) - 1;
 }
 
-// Подпись на шкале: "+1,2", "-0,4", "#" (мат на доске).
-// Для мата, который ещё не на доске, показываем предельную оценку
-// ±10,0: точное число ходов на коротком поиске недостоверно, а число
-// не спорит с историей ходов. Расшифровка - в подсказке.
+// Подпись на шкале: "+1,2", "-0,4", "#3" или "-#3" при прогнозе
+// мата. Число ходов возвращает Stockfish; оно может измениться по
+// мере углубления поиска. Знак задан относительно нижней стороны.
 function engineLabel(engineEval, bottomSign) {
   if (!engineEval) return "";
 
   if (engineEval.type === "mate") {
     const mate = Number(engineEval.value) || 0;
     if (mate === 0) return "#";
-    const sign = mate > 0 ? 1 : -1;
-    return sign * bottomSign > 0 ? "+10,0" : "-10,0";
+    return formatMateLabel(engineEval.value, bottomSign);
   }
 
   const pawns = ((Number(engineEval.value) || 0) / 100) * bottomSign;
@@ -208,6 +207,11 @@ export default function EvalBar({
       >
         {label && <span className="eval-bar-label">{label}</span>}
       </div>
+      {label && (
+        <span className="eval-bar-horizontal-label" aria-hidden="true">
+          {label}
+        </span>
+      )}
     </div>
   );
 }

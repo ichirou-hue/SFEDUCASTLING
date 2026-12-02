@@ -1678,3 +1678,41 @@
     font-size: 24px;
   }
 }
+
+
+/* GigaChess horizontal Stockfish evaluation labels (fix v1.1) */
+.eval-bar-horizontal-label {
+  display: none;
+}
+
+/* Mobile and intermediate layouts place the evaluation bar above the board. */
+@media (max-width: 1450px) {
+  .main-area .eval-bar {
+    height: 24px !important;
+    min-height: 24px;
+  }
+
+  .main-area .eval-bar .eval-bar-horizontal-label {
+    display: inline-flex;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 2;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    min-height: 18px;
+    padding: 1px 7px;
+    border: 1px solid rgba(180, 135, 44, 0.8);
+    border-radius: 999px;
+    background: rgba(255, 253, 247, 0.97);
+    color: #2f5c36;
+    font-family: var(--font-ui, sans-serif);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 14px;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+}

@@ -630,6 +630,8 @@ class TestLevelTestSubmitDeterminism:
         me = client.get("/api/auth/me", headers=_headers(token))
         assert me.status_code == 200, me.text
         assert me.json()["user"]["onboarding"]["placement"] == "level_test"
+        # Профиль показывает не число 500, а звание этого рейтинга.
+        assert me.json()["user"]["rating_band"]["current_band"]["title"] == "Начальный"
 
     def test_unlinked_user_is_capped_even_with_perfect_score(self, cleanup):
         """Без Lichess/Chess.com итог не выше 800 при любом числе верных."""

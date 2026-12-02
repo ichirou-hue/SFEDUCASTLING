@@ -1,8 +1,11 @@
 import { useState, useRef, useEffect } from "react";
-import { Routes, Route, Navigate, Link, useNavigate } from "react-router-dom";
+import useSessionIdle from "./useSessionIdle.js";
+import SessionIdleWarning from "./components/SessionIdleWarning.jsx";
+import { Routes, Route, Navigate, Link, useNavigate, useLocation } from "react-router-dom";
 import TopBar from "./components/TopBar.jsx";
 import SiteFooter from "./components/SiteFooter.jsx";
 import ChessboardComponent from "./components/Chessboard.jsx";
+import { isPlayRoute, shouldKeepPlayMounted, playOwnerKey } from "./routeKeepAlive.js";
 import MoveHistory from "./components/MoveHistory.jsx";
 import MaiaLevelProgress from "./components/MaiaLevelProgress.jsx";
 import ChatPanel from "./components/ChatPanel.jsx";
@@ -65,7 +68,7 @@ function OAuthCallbackPage({ onSuccess }) {
   );
 }
 
-function MainPage({ user }) {
+function MainPage({ user, active = true }) {
   const boardRef = useRef(null);
   const [boardState, setBoardState] = useState({
     fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
@@ -125,6 +128,17 @@ function MainPage({ user }) {
     return () => cancelAnimationFrame(frame);
   }, [boardState.moveHistory.length, mobileGamePanel]);
 
+  // После возврата из скрытого состояния видимые размеры колонок
+  // отличаются от нулевых размеров скрытого DOM. Сообщаем измерителям
+  // доски и чата, что снова можно считать геометрию.
+  useEffect(() => {
+    if (!active) return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [active]);
+
   return (
     // Своя скролл-колонка: футер в потоке контента (внизу при проскролле),
     // а не зафиксированной полосой поверх страницы.
@@ -166,9 +180,11 @@ function MainPage({ user }) {
             ref={boardRef}
             onStateChange={setBoardState}
             chatCollapsed={chatCollapsed}
+            active={active}
           />
         </div>
         <ChatPanel
+          active={active}
           hintMessage={boardState.hintMessage}
           currentFen={boardState.fen}
           currentMoves={boardState.moveHistory}
@@ -303,6 +319,14 @@ function HomePage({ user, onRegister, onOpenOnboarding }) {
 
 export default function App() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const playActive = isPlayRoute(location.pathname);
+  // Lazy keep-alive: don't mount a game before the user first opens /play.
+  // After first visit, hide it instead of unmounting on internal navigation.
+  const [playWasOpened, setPlayWasOpened] = useState(playActive);
+  useEffect(() => {
+    if (playActive) setPlayWasOpened(true);
+  }, [playActive]);
   const [showRegister, setShowRegister] = useState(false);
   const [authMode, setAuthMode] = useState("register");
   const [authNotice, setAuthNotice] = useState("");
@@ -322,6 +346,7 @@ export default function App() {
   };
 
   const isAdmin = user?.is_admin === true || user?.role === "admin";
+  const { warningSeconds, markActive } = useSessionIdle(user);
 
   const openRegister = () => {
     setAuthMode("register");
@@ -409,6 +434,7 @@ export default function App() {
 
   return (
     <>
+      <SessionIdleWarning seconds={warningSeconds} onContinue={markActive} />
       <TopBar
         user={user}
         theme={theme}
@@ -468,7 +494,7 @@ export default function App() {
             />
           }
         />
-        <Route path="/play" element={<MainPage user={user} />} />
+        <Route path="/play" element={null} />
         <Route path="/review" element={<GameReviewPage />} />
         <Route path="/review/game/:gameId" element={<GameReviewPage />} />
         <Route
@@ -576,6 +602,19 @@ export default function App() {
           }
         />
       </Routes>
+      {shouldKeepPlayMounted(playActive, playWasOpened) && (
+        // Hidden route is kept alive to preserve chess.js, move history, Maia
+        // requests, chat, pre-moves and the result overlay. Change of account
+        // forces a fresh game and prevents one user's board leaking to another.
+        <div
+          data-gigachess-retained-play=""
+          aria-hidden={!playActive}
+          inert={!playActive}
+          style={{ display: playActive ? "contents" : "none" }}
+        >
+          <MainPage key={playOwnerKey(user)} user={user} active={playActive} />
+        </div>
+      )}
       <RegisterModal
         isOpen={showRegister}
         initialMode={authMode}

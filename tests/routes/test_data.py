@@ -199,10 +199,11 @@ class TestParsePgnText:
 # --- /api/parse-pgn ---
 
 class TestParsePgn:
-    def test_valid_pgn_file(self):
+    def test_valid_pgn_file(self, auth_headers):
         resp = client.post(
             "/api/parse-pgn",
-            files={"file": ("game.pgn", SAMPLE_PGN, "text/plain")}
+            files={"file": ("game.pgn", SAMPLE_PGN, "text/plain")},
+            headers=auth_headers,
         )
         assert resp.status_code == 200
         data = resp.json()
@@ -210,15 +211,16 @@ class TestParsePgn:
         assert len(data["games"]) > 0
         assert data["games"][0]["moves"][0]["move"] == "start"
 
-    def test_empty_file(self):
+    def test_empty_file_is_rejected(self, auth_headers):
         resp = client.post(
             "/api/parse-pgn",
-            files={"file": ("empty.pgn", "", "text/plain")}
+            files={"file": ("empty.pgn", "", "text/plain")},
+            headers=auth_headers,
         )
-        assert resp.status_code == 200
-        data = resp.json()
-        assert "error" in data
+        # stream_upload_to_temp отклоняет пустое тело до разбора PGN.
+        assert resp.status_code == 400
+        assert "Пустой" in resp.json()["detail"]
 
-    def test_no_file(self):
-        resp = client.post("/api/parse-pgn")
+    def test_no_file(self, auth_headers):
+        resp = client.post("/api/parse-pgn", headers=auth_headers)
         assert resp.status_code == 422

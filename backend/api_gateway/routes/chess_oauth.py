@@ -546,25 +546,23 @@ async def _login_or_create_from_oauth(
 
 
 def _popup_html(payload: dict[str, Any], target_origin: str) -> HTMLResponse:
-    message_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
+    # Use inert base64-encoded data instead of a dynamically generated inline
+    # script.  /oauth-popup.js is a same-origin, immutable source-controlled
+    # asset permitted by the strict script-src 'self' policy.
+    message_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    payload_b64 = base64.b64encode(message_bytes).decode("ascii")
     parts = urlsplit(target_origin)
     normalized_origin = f"{parts.scheme}://{parts.netloc}" if parts.scheme and parts.netloc else target_origin
-    origin_json = json.dumps(normalized_origin)
+    origin_attr = html.escape(normalized_origin, quote=True)
     fallback_text = html.escape(payload.get("message") or "OAuth завершён")
-    body = f"""<!doctype html>
-<html lang=\"ru\"><head><meta charset=\"utf-8\"><title>GigaChess OAuth</title></head>
-<body style=\"font-family:system-ui,sans-serif;padding:24px\">
+    body = f'''<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><title>GigaChess OAuth</title></head>
+<body style="font-family:system-ui,sans-serif;padding:24px">
 <p>{fallback_text}</p>
-<script>
-(function() {{
-  var message = {message_json};
-  if (window.opener && !window.opener.closed) {{
-    window.opener.postMessage(message, {origin_json});
-    window.close();
-  }}
-}})();
-</script>
-</body></html>"""
+<div id="gigachess-oauth-result" data-payload="{payload_b64}"
+     data-target-origin="{origin_attr}" hidden></div>
+<script src="/oauth-popup.js"></script>
+</body></html>'''
     return HTMLResponse(body)
 
 

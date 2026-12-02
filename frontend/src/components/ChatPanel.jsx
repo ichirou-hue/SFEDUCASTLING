@@ -112,6 +112,7 @@ function uciToSan(fen, uci) {
 }
 
 export default function ChatPanel({
+  active = true,
   onAnalyze,
   onOpenExplorer,
   onLoadOpening,
@@ -406,13 +407,13 @@ export default function ChatPanel({
 
   // Escape закрывает каталог, не сворачивая сам чат.
   useEffect(() => {
-    if (!catalogOpen) return undefined;
+    if (!active || !catalogOpen) return undefined;
     const handleKeyDown = (event) => {
       if (event.key === "Escape") setCatalogOpen(false);
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [catalogOpen]);
+  }, [catalogOpen, active]);
 
   /*
    * Дебют из базы знаний: определяем дебют по текущей позиции и

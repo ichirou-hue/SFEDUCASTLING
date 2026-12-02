@@ -897,6 +897,19 @@ img[src^="/pieces/"] {
   user-select: none;
 }
 
+/* Декоративные иконки, аватары и логотипы не выделяются как текст
+   и не перетаскиваются нативно (защита от «кражи» глифов мышкой). */
+img,
+svg,
+[class*="icon"],
+[class*="avatar"],
+[class*="logo"],
+[aria-hidden="true"] {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
 .eval-board-surface,
 .chat-board,
 .puzzle-board-wrapper,
@@ -3492,6 +3505,10 @@ img[src^="/pieces/"] {
 .auth-side--brand .auth-subtitle {
   max-width: none;
   text-wrap: pretty;
+}
+/* Заголовок шага регистрации по центру левой панели. */
+.auth-side--brand .auth-title {
+  text-align: center;
 }
 
 /* --- Секция импорта --- */

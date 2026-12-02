@@ -2605,3 +2605,77 @@ body::-webkit-scrollbar {
 :root[data-theme="dark"] .opening-explorer-search input::placeholder {
   color: rgba(246, 244, 239, 0.42);
 }
+
+/* --- Подтверждение отвязки аккаунта ---------------------------------- */
+
+:root[data-theme="dark"] .chess-unlink-backdrop {
+  background: rgba(2, 9, 11, 0.76);
+}
+
+:root[data-theme="dark"] .chess-unlink-dialog {
+  border-color: var(--sf-line-strong);
+  background: var(--sf-surface-raised);
+  color: var(--sf-ink);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme="dark"] .chess-unlink-dialog h2 {
+  color: var(--sf-ink-strong);
+}
+
+:root[data-theme="dark"] .chess-unlink-text {
+  color: var(--sf-muted);
+}
+
+:root[data-theme="dark"] .chess-unlink-account {
+  border-color: var(--sf-line);
+  background: var(--sf-soft);
+}
+
+:root[data-theme="dark"] .chess-unlink-account-icon {
+  background: var(--sf-soft-2);
+  color: var(--sf-green);
+}
+
+:root[data-theme="dark"] .chess-unlink-account-icon--chesscom {
+  background: var(--sf-gold-soft);
+  color: var(--sf-gold);
+}
+
+:root[data-theme="dark"] .chess-unlink-account-platform {
+  color: var(--sf-ink);
+}
+
+:root[data-theme="dark"] .chess-unlink-account strong {
+  color: var(--sf-ink-strong);
+}
+
+:root[data-theme="dark"] .chess-unlink-dialog__error {
+  border-color: rgba(190, 106, 88, 0.4);
+  background: var(--sf-error-soft);
+  color: var(--sf-error);
+}
+
+:root[data-theme="dark"] .chess-unlink-cancel {
+  border-color: var(--sf-gold-bright);
+  background: var(--sf-gold);
+  color: #141a16;
+}
+
+:root[data-theme="dark"] .chess-unlink-cancel:hover:not(:disabled) {
+  background: var(--sf-gold-bright);
+}
+
+:root[data-theme="dark"] .chess-unlink-confirm {
+  border-color: #b96c5e;
+  background: #853d36;
+  color: #fff8f1;
+}
+
+:root[data-theme="dark"] .chess-unlink-confirm:hover:not(:disabled) {
+  background: #a34a3f;
+}
+
+:root[data-theme="dark"] .chess-unlink-actions button:focus-visible {
+  outline-color: var(--sf-gold);
+}

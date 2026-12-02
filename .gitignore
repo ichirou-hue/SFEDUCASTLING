@@ -1,3 +1,11 @@
+# Local application data and private documents
+/data/
+
+# Temporary installers
+/admin_documents_installer/
+/admin_documents_ui_fix/
+/session_idle_installer/
+
 # IDE и редакторы
 .idea/
 .vscode/
@@ -12,6 +20,8 @@ venv/
 
 # Секреты и дампы БД
 .env
+.env.*
+!.env.example
 sfc.dump
 
 # Локальная база данных (создаётся скриптами, каждый разработчик свою)
@@ -60,6 +70,7 @@ ml/synthesis_pipeline/generate.log
 
 # Документы
 progress_notes.docx
+wandb/
 **/wandb/
 ml/models/stockfish/*
 
@@ -111,3 +122,53 @@ frontend/dist/version.json
 
 # Rules from ml/synthesis_pipeline/rag_module_chessclip/chessclip/src/training
 /ml/synthesis_pipeline/rag_module_chessclip/chessclip/src/training/**/logs/
+
+# Private files uploaded by site administrators; never commit them.
+/data/admin_documents/
+
+# Локальные папки загрузок
+/Загрузки/
+
+# Локальные архивы установщиков
+/session_sources.zip
+/session_idle_v1.zip
+/admin_fix_me.zip
+/admin_ui_fix_sources.zip
+/GigaChess_Admin_*.zip
+
+# Отчёты и результаты тестирования
+/htmlcov/
+/coverage.xml
+/.coverage.*
+/.pytest_cache/
+
+# Дополнительные кэши Python
+/.ruff_cache/
+/.mypy_cache/
+*.egg-info/
+
+# Временные файлы редакторов
+*.swp
+*.swo
+*~
+
+# Security headers installer and local audit output
+/security_headers_installer/
+/security_log_audit.txt
+/GigaChess_HTTP_Security_*.zip
+
+# Temporary analytics installers
+/admin_analytics_installer/
+/analytics_timezone_fix_v1/
+/GigaChess_Analytics_PostgreSQL_Timestamp_Fix_V1.zip
+
+# Temporary security installer
+/security_headers_installer/
+
+# Local security audit artifacts
+/security_log_audit.txt
+/security_runtime.log
+
+# Upload security patch (local installer)
+/upload_security_installer/
+/GigaChess_Upload_Security_*.zip

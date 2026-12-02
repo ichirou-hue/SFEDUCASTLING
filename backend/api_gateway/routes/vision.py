@@ -1,58 +1,46 @@
 """Endpoint'ы компьютерного зрения: распознавание доски через LLaVA."""
 
-import os
-import tempfile
-from fastapi import APIRouter, UploadFile, File, HTTPException
+from fastapi import APIRouter, Depends, File, UploadFile
 
-from backend.api_gateway.state import llava_model, load_llava, extract_fen_from_image
+from backend.api_gateway import state
+from backend.api_gateway.dependecies import get_current_admin
+from backend.api_gateway.upload_security import (
+    IMAGE_MAX_BYTES,
+    stream_upload_to_temp,
+    validate_image_file,
+)
+from backend.models.user import User
 
 router = APIRouter(tags=["vision"])
 
-MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 МБ - предел загружаемого изображения
-
-
-async def _read_upload_limited(file: UploadFile) -> bytes:
-    """Читает загрузку с ограничением, чтобы не исчерпать память."""
-    contents = await file.read(MAX_IMAGE_BYTES + 1)
-    if len(contents) > MAX_IMAGE_BYTES:
-        raise HTTPException(status_code=413, detail="Изображение слишком большое")
-    return contents
-
 
 @router.post("/api/analyze-image")
-async def analyze_image(file: UploadFile = File(...)):
-    """Распознаёт шахматную позицию с загруженного изображения доски."""
-    global llava_model
-    if llava_model is None:
-        if not load_llava():
-            return {
-                "error": "LLaVA не загружена. Проверьте что transformers и torch установлены.",
-                "hint": "pip install transformers torch pillow",
-            }
-
-    tmp_path = None
+async def analyze_image(
+    file: UploadFile = File(...),
+    _actor: User = Depends(get_current_admin),
+):
+    """Распознаёт доску из проверенного PNG/JPEG/BMP/WebP (до 10 МиБ)."""
+    path, _size, prefix = await stream_upload_to_temp(
+        file, max_bytes=IMAGE_MAX_BYTES, suffix=".upload",
+    )
     try:
-        contents = await _read_upload_limited(file)
-
-        filename = file.filename or "image.png"
-        ext = filename.split(".")[-1].lower()
-        if ext not in ["png", "jpg", "jpeg", "bmp", "webp"]:
-            ext = "png"
-
-        with tempfile.NamedTemporaryFile(delete=False, suffix=f".{ext}") as tmp:
-            tmp.write(contents)
-            tmp_path = tmp.name
-
-        fen = extract_fen_from_image(tmp_path)
-
-        if fen.startswith("ERROR"):
+        actual_ext = validate_image_file(path, filename=file.filename, prefix=prefix)
+        # The model is initialized only after content validation.
+        if state.llava_model is None and not state.load_llava():
+            return {"error": "LLaVA не загружена. Проверьте transformers, torch и pillow.",
+                    "hint": "pip install transformers torch pillow"}
+        # Some image readers require a filename suffix. The content was
+        # already verified, so create a correctly suffixed private temp file.
+        verified_path = path.with_suffix(actual_ext)
+        try:
+            path.replace(verified_path)
+            path = verified_path
+            fen = state.extract_fen_from_image(str(path))
+        finally:
+            if verified_path.exists():
+                verified_path.unlink(missing_ok=True)
+        if isinstance(fen, str) and fen.startswith("ERROR"):
             return {"error": fen.replace("ERROR: ", ""), "fen": None}
-
         return {"fen": fen, "message": "Позиция распознана!"}
-
-    except Exception as e:
-        return {"error": str(e)}
-
     finally:
-        if tmp_path and os.path.exists(tmp_path):
-            os.unlink(tmp_path)
+        path.unlink(missing_ok=True)
