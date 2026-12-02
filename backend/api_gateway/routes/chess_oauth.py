@@ -24,7 +24,7 @@ import requests
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -93,14 +93,40 @@ def _normalize_provider(provider: str) -> str:
 
 def _safe_return_to(value: str | None) -> str:
     path = (value or "/").strip()
-    if not path.startswith("/") or path.startswith("//"):
+    if not path.startswith("/") or path.startswith("//") or "\\" in path:
         return "/"
     return path
 
 
+def _cookie_secret() -> str:
+    """Секрет для подписи OAuth-кук (flow/result).
+
+    Предпочтителен отдельный OAUTH_COOKIE_SECRET: изолирует OAuth-канал от
+    подделки access-токенов. Если он не задан, используется JWT_SECRET_KEY.
+    """
+    return settings.chess_oauth.oauth_cookie_secret or settings.auth.jwt_secret
+
+
+def _request_origin(request: Request) -> str:
+    """Адрес сервера из scope, а не из заголовка Host (анти-open-redirect).
+
+    В проде задавайте OAUTH_PUBLIC_BASE_URL / FRONTEND_BASE_URL явно; значение
+    из scope указывает на реальный сокет (для локального запуска - 127.0.0.1),
+    а не на домен, который клиент подставил в Host.
+    """
+    scheme = request.scope.get("scheme", "http")
+    server = request.scope.get("server") or ("127.0.0.1", 8005)
+    host = server[0] or "127.0.0.1"
+    if isinstance(host, str) and ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    port = server[1] or (443 if scheme == "https" else 80)
+    default_port = (scheme == "https" and port == 443) or (scheme == "http" and port == 80)
+    return f"{scheme}://{host}" if default_port else f"{scheme}://{host}:{port}"
+
+
 def _public_base_url(request: Request) -> str:
     configured = settings.chess_oauth.public_base_url.strip()
-    return configured.rstrip("/") if configured else str(request.base_url).rstrip("/")
+    return configured.rstrip("/") if configured else _request_origin(request)
 
 
 def _frontend_base_url(request: Request) -> str:
@@ -120,14 +146,14 @@ def _encode_flow(payload: dict[str, Any]) -> str:
         "iat": now,
         "exp": now + timedelta(seconds=settings.chess_oauth.flow_ttl_sec),
     }
-    return jwt.encode(body, settings.auth.jwt_secret, algorithm="HS256")
+    return jwt.encode(body, _cookie_secret(), algorithm="HS256")
 
 
 def _decode_signed_cookie(raw: str | None, expected_type: str) -> dict[str, Any]:
     if not raw:
         raise HTTPException(status_code=400, detail="OAuth-сессия не найдена или истекла")
     try:
-        payload = jwt.decode(raw, settings.auth.jwt_secret, algorithms=["HS256"])
+        payload = jwt.decode(raw, _cookie_secret(), algorithms=["HS256"])
     except jwt.PyJWTError as exc:
         raise HTTPException(status_code=400, detail="OAuth-сессия недействительна") from exc
     if payload.get("type") != expected_type:
@@ -463,7 +489,14 @@ async def _unique_login(db: AsyncSession, username: str, provider: str) -> str:
     candidate = base
     suffix_base = f"_{provider}"
     n = 0
-    while await db.scalar(select(User.id).where(func.lower(User.login) == candidate.lower())):
+    while await db.scalar(
+        select(User.id).where(
+            or_(
+                func.lower(User.login) == candidate.lower(),
+                func.lower(User.nickname) == candidate.lower(),
+            )
+        )
+    ):
         n += 1
         suffix = suffix_base if n == 1 else f"{suffix_base}{n}"
         candidate = f"{base[: max(3, 32 - len(suffix))]}{suffix}"
@@ -496,6 +529,7 @@ async def _login_or_create_from_oauth(
     login = await _unique_login(db, username, provider)
     user = User(
         login=login,
+        nickname=login,
         email=None,
         elo=None,
         password_hash=hash_password(secrets.token_urlsafe(32)),
@@ -512,25 +546,23 @@ async def _login_or_create_from_oauth(
 
 
 def _popup_html(payload: dict[str, Any], target_origin: str) -> HTMLResponse:
-    message_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
+    # Use inert base64-encoded data instead of a dynamically generated inline
+    # script.  /oauth-popup.js is a same-origin, immutable source-controlled
+    # asset permitted by the strict script-src 'self' policy.
+    message_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    payload_b64 = base64.b64encode(message_bytes).decode("ascii")
     parts = urlsplit(target_origin)
     normalized_origin = f"{parts.scheme}://{parts.netloc}" if parts.scheme and parts.netloc else target_origin
-    origin_json = json.dumps(normalized_origin)
+    origin_attr = html.escape(normalized_origin, quote=True)
     fallback_text = html.escape(payload.get("message") or "OAuth завершён")
-    body = f"""<!doctype html>
-<html lang=\"ru\"><head><meta charset=\"utf-8\"><title>GigaChess OAuth</title></head>
-<body style=\"font-family:system-ui,sans-serif;padding:24px\">
+    body = f'''<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><title>GigaChess OAuth</title></head>
+<body style="font-family:system-ui,sans-serif;padding:24px">
 <p>{fallback_text}</p>
-<script>
-(function() {{
-  var message = {message_json};
-  if (window.opener && !window.opener.closed) {{
-    window.opener.postMessage(message, {origin_json});
-    window.close();
-  }}
-}})();
-</script>
-</body></html>"""
+<div id="gigachess-oauth-result" data-payload="{payload_b64}"
+     data-target-origin="{origin_attr}" hidden></div>
+<script src="/oauth-popup.js"></script>
+</body></html>'''
     return HTMLResponse(body)
 
 
@@ -752,10 +784,13 @@ async def oauth_callback(
                 "type": "chess_oauth_result",
                 "sub": str(user.id),
                 "provider": provider,
+                # Версия сессии: /complete сверяет её с users.token_version,
+                # чтобы кука, выданная до logout, не могла снова выдать токены.
+                "tv": user.token_version,
                 "iat": now,
                 "exp": now + timedelta(seconds=settings.chess_oauth.flow_ttl_sec),
             },
-            settings.auth.jwt_secret,
+            _cookie_secret(),
             algorithm="HS256",
         )
         return _finish_browser_response(
@@ -798,6 +833,17 @@ async def oauth_complete(request: Request, db: AsyncSession = Depends(get_db)):
     user = await db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="Пользователь GigaChess не найден")
+
+    # Кука результата должна быть выпущена для текущей версии сессии: после
+    # logout token_version инкрементируется, и старая кука больше не даёт токены.
+    if "tv" not in payload:
+        raise HTTPException(status_code=400, detail="Некорректный результат OAuth")
+    try:
+        cookie_tv = int(payload["tv"])
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Некорректный результат OAuth") from exc
+    if cookie_tv != user.token_version:
+        raise HTTPException(status_code=401, detail="Сессия завершена, войдите заново")
 
     tokens = await _issue_tokens(db, user)
     response = JSONResponse({"message": "OAuth-вход завершён", **tokens})

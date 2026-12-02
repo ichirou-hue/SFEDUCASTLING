@@ -39,8 +39,14 @@ fi
 
 # 3. Конфигурация
 if [ ! -f ".env" ]; then
-    cp .env.example .env
-    echo "Создан .env из .env.example"
+    if [ -f ".env.example" ]; then
+        cp .env.example .env
+        echo "Создан .env из .env.example"
+    else
+        printf 'DATABASE_URL=sqlite+aiosqlite:///./backend.db\n' > .env
+        python -c "import secrets; print('JWT_SECRET_KEY=' + secrets.token_hex(32))" >> .env
+        echo "Создан .env с локальной SQLite"
+    fi
 fi
 
 # 4. База данных (миграции)

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  changeNickname,
   fetchCurrentUser,
   fetchLinkedChessAccounts,
   getAccessToken,
@@ -181,20 +182,162 @@ function LinkedAccountsSection() {
   );
 }
 
-export default function UserProfilePage({ user, onUserChange }) {
+/*
+ * Смена логина и отображаемого имени за GigaCoin. Старый логин освобождается.
+ * Каждая следующая смена дороже: цену и счётчик смен считает сервер.
+ */
+/*
+ * Дата последней смены логина. Сервер хранит время в UTC, но SQLite может
+ * отдать ISO-строку без зоны - тогда дописываем Z, иначе браузер примет
+ * её за локальное время и у даты появится сдвиг на часовой пояс.
+ */
+function formatNicknameChangedAt(value) {
+  if (!value) return null;
+  const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : `${value}Z`;
+  const date = new Date(normalized);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString("ru-RU", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+function NicknameSection({ profile, onChanged }) {
+  const currentNickname = profile?.login || profile?.nickname || "";
+  const price = Number(profile?.nickname_change_price ?? 10);
+  const balance = Number(profile?.gigacoins || 0);
+  const changes = Number(profile?.nickname_changes || 0);
+  const changedAt = formatNicknameChangedAt(profile?.nickname_changed_at);
+  const [nickname, setNickname] = useState(currentNickname);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState(null);
+
+  useEffect(() => {
+    setNickname(currentNickname);
+  }, [currentNickname]);
+
+  const trimmed = nickname.trim();
+  const canSubmit =
+    !busy &&
+    trimmed.length >= 3 &&
+    trimmed.length <= 32 &&
+    trimmed.toLocaleLowerCase("ru") !== currentNickname.toLocaleLowerCase("ru");
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    if (!canSubmit) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await changeNickname(trimmed);
+      onChanged?.(result.user);
+      setNickname(result.user?.login || result.user?.nickname || trimmed);
+      setNotice({
+        type: "ok",
+        text: `Логин изменён. Вход теперь выполняется по новому логину. Списано ${result.price_paid} GigaCoin, следующая смена будет стоить ${result.next_price}.`,
+      });
+    } catch (err) {
+      setNotice({
+        type: "error",
+        text:
+          err?.response?.data?.detail ||
+          err?.message ||
+          "Не удалось изменить никнейм. Попробуйте ещё раз.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="user-profile-section">
+      <div className="user-profile-section-heading">
+        <div>
+          <div className="user-profile-kicker">Вход в аккаунт</div>
+          <h2>Логин</h2>
+        </div>
+        <p>
+          Смена логина стоит GigaCoin. После смены вход выполняется по новому
+          логину, а старый логин освобождается. Цена каждой следующей смены удваивается.
+        </p>
+      </div>
+
+      <form className="user-profile-account-form" onSubmit={handleSubmit}>
+        <input
+          type="text"
+          value={nickname}
+          onChange={(e) => setNickname(e.target.value)}
+          placeholder="Новый логин"
+          aria-label="Новый логин"
+          maxLength={32}
+          disabled={busy}
+        />
+        <button type="submit" disabled={!canSubmit}>
+          {busy ? "Меняем…" : `Сменить за ✦ ${price}`}
+        </button>
+      </form>
+
+      <p className="user-profile-muted">
+        Баланс: ✦ {balance.toLocaleString("ru-RU")}. Смен никнейма: {changes}.
+        {changedAt ? ` Последняя смена: ${changedAt}.` : ""}
+      </p>
+
+      {notice && (
+        <div
+          className={`user-profile-warning ${
+            notice.type === "ok" ? "user-profile-warning--ok" : ""
+          }`}
+        >
+          {notice.text}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export default function UserProfilePage({ user, onUserChange, onOpenOnboarding }) {
   const navigate = useNavigate();
   const [profile, setProfile] = useState(user || null);
   const [loading, setLoading] = useState(Boolean(user));
   const [error, setError] = useState("");
+  // Ошибку снимаем только при смене пользователя, а не при каждом обновлении
+  // user (серия, GigaCoin): иначе настоящая ошибка загрузки исчезает молча.
+  const lastUserIdRef = useRef(user?.id ?? null);
 
   useEffect(() => {
-    if (user) setProfile(user);
+    if (user) {
+      const sameUser = lastUserIdRef.current === user.id;
+      lastUserIdRef.current = user.id;
+      setProfile(user);
+      if (!sameUser) setError("");
+    } else if (!getAccessToken()) {
+      // Токена нет - пользователь вышел. Кэшированный профиль больше не
+      // показываем, иначе он выглядит как активная сессия.
+      lastUserIdRef.current = null;
+      setProfile(null);
+    }
   }, [user]);
+
+  const handleNicknameChanged = useCallback(
+    (updatedUser) => {
+      if (!updatedUser) return;
+      setProfile(updatedUser);
+      onUserChange?.(updatedUser);
+    },
+    [onUserChange],
+  );
 
   useEffect(() => {
     let cancelled = false;
 
     async function loadProfile() {
+      // Без токена /me гарантированно вернёт 401. Не превращаем это
+      // в ошибку профиля: страница покажет приглашение войти.
+      if (!getAccessToken()) {
+        setLoading(false);
+        return;
+      }
       try {
         setLoading(true);
         setError("");
@@ -204,16 +347,17 @@ export default function UserProfilePage({ user, onUserChange }) {
         onUserChange?.(freshUser);
       } catch (err) {
         if (cancelled) return;
-        // Профиль мог отрисоваться из кэша localStorage, а /me вернул 401:
-        // вместо технического «Требуется авторизация» просим пройти анкету.
+        // 401 - истёкшая сессия: интерсептор уже очистил токены и открыл
+        // форму входа, а профиль ниже покажет приглашение войти. Не выдаём
+        // это за непройденную анкету: она хранится на сервере.
         const status = err?.response?.status;
-        setError(
-          status === 401
-            ? "Требуется пройти анкету"
-            : err?.response?.data?.detail ||
-                err?.message ||
-                "Не удалось обновить данные профиля.",
-        );
+        if (status !== 401) {
+          setError(
+            err?.response?.data?.detail ||
+              err?.message ||
+              "Не удалось обновить данные профиля.",
+          );
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -235,6 +379,17 @@ export default function UserProfilePage({ user, onUserChange }) {
     );
   }
 
+  // Звание считает backend (RATING_GROUPS): для 500 - «Начальный».
+  // «Не определён» - если нет ни теста уровня, ни оценки из анкеты.
+  const ratingBand = profile?.rating_band;
+  const levelTitle = ratingBand
+    ? ratingBand.rating_available
+      ? ratingBand.current_band?.title || "Не определён"
+      : "Не определён"
+    : loading
+      ? "…"
+      : "Не определён";
+
   return (
     <main className="user-profile-page">
       <section className={`user-profile-card user-profile-card--accent-${profile?.equipped_profile_accent || "default"}`}>
@@ -245,7 +400,8 @@ export default function UserProfilePage({ user, onUserChange }) {
         <div className="user-profile-main">
           <div className="user-profile-heading">
             <div>
-              <h1>{profile?.login || "Пользователь"}</h1>
+              <div className="user-profile-kicker">Профиль пользователя</div>
+              <h1>{profile?.nickname || profile?.login || "Пользователь"}</h1>
             </div>
             {profile?.is_admin && (
               <span className="user-profile-badge">Администратор</span>
@@ -255,7 +411,15 @@ export default function UserProfilePage({ user, onUserChange }) {
           <div className="user-profile-stats">
             <div className="user-profile-stat">
               <span>Шахматный уровень</span>
-              <strong>{profile?.elo ?? "Не определён"}</strong>
+              <strong
+                title={
+                  ratingBand?.rating_available
+                    ? `Рейтинг: ${ratingBand.rating.toLocaleString("ru-RU")}`
+                    : undefined
+                }
+              >
+                {levelTitle}
+              </strong>
             </div>
             <div className="user-profile-stat">
               <span>Email</span>
@@ -287,16 +451,26 @@ export default function UserProfilePage({ user, onUserChange }) {
                 стартовая оценка не требуется (бэкенд отвечает 403), поэтому
                 им кнопку не показываем вообще. Во время загрузки свежих
                 данных кнопку тоже не показываем, чтобы она не мигала тем,
-                кто тест уже прошёл (начальный profile из кэша). */}
+                кто тест уже прошёл (начальный profile из кэша).
+
+                Без анкеты тест не стартует (бэкенд отвечает 409), поэтому
+                сначала ведём на анкету, а не на /level-test: раньше кнопка
+                отправляла в тупик - страница теста показывала отказ. */}
             {!loading &&
               !profile?.assessment_completed &&
               profile?.role !== "admin" && (
               <button
                 type="button"
                 className="user-profile-level-test-btn"
-                onClick={() => navigate("/level-test")}
+                onClick={() =>
+                  profile?.onboarding_completed
+                    ? navigate("/level-test")
+                    : onOpenOnboarding?.()
+                }
               >
-                Пройти проверку уровня
+                {profile?.onboarding_completed
+                  ? "Пройти проверку уровня"
+                  : "Заполнить анкету"}
               </button>
             )}
           </div>
@@ -307,18 +481,10 @@ export default function UserProfilePage({ user, onUserChange }) {
         </div>
       </section>
 
+      <NicknameSection profile={profile} onChanged={handleNicknameChanged} />
+
       <UserRecordsWidget />
       <PhaseAccuracyWidget />
-
-      <section className="user-profile-rating-section">
-        <div className="user-profile-section-heading">
-          <div>
-            <h2>Прогресс уровня</h2>
-          </div>
-        </div>
-        <RatingBandProgress userId={profile?.id ?? user?.id} />
-      </section>
-
 
       <section className="user-profile-progress-section">
         <div className="user-profile-section-heading">
@@ -327,6 +493,7 @@ export default function UserProfilePage({ user, onUserChange }) {
           </div>
         </div>
 
+        <RatingBandProgress compact userId={profile?.id ?? user?.id} />
         <ProgressWidget />
       </section>
       <SiteFooter />

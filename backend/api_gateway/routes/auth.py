@@ -16,12 +16,14 @@ from __future__ import annotations
 
 import math
 import re
+from uuid import uuid4
 from datetime import UTC, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field, field_validator, model_validator
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.api_gateway.dependecies import get_current_admin, get_current_user
@@ -36,7 +38,9 @@ from backend.api_gateway.security import (
 )
 from backend.config.settings import settings
 from backend.db.session import get_db
-from backend.models.user import ROLE_ADMIN, ROLE_LEARNER, RefreshToken, User
+from backend.models.gigacoin_event import GigacoinEvent
+from backend.models.user import ROLE_ADMIN, ROLE_LEARNER, AuthSession, RefreshToken, User
+from backend.services.auth_sessions import session_is_idle
 from backend.models.user_chess_account import (
     UserChessAccount,
     VERIFICATION_VERIFIED,
@@ -44,9 +48,12 @@ from backend.models.user_chess_account import (
 from backend.services.assessment import (
     RATING_FLOOR,
     onboarding_rating,
+    rating_band_progress,
     rating_group_for,
 )
+from backend.services.dynamic_difficulty import effective_player_rating
 from backend.services.login_throttle import LoginThrottle
+from backend.services.nickname import nickname_change_price, validate_nickname
 from backend.services.user_activity import record_user_visit
 from backend.services.gigacoin_service import ONBOARDING_REWARD, award_gigacoins
 
@@ -302,17 +309,29 @@ class RoleUpdateRequest(BaseModel):
     role: Literal["learner", "admin"]
 
 
+class NicknameChangeRequest(BaseModel):
+    nickname: str = Field(min_length=3, max_length=32)
+
+
 def _as_utc(value: datetime) -> datetime:
     if value.tzinfo is None:
         return value.replace(tzinfo=UTC)
     return value.astimezone(UTC)
 
 
-async def _issue_tokens(db: AsyncSession, user: User) -> dict:
+async def _issue_tokens(
+    db: AsyncSession, user: User, session: AuthSession | None = None
+) -> dict:
+    if session is None:
+        session = AuthSession(
+            id=uuid4().hex, user_id=user.id, last_activity_at=datetime.now(UTC)
+        )
+        db.add(session)
     raw_refresh, token_hash = generate_refresh_token()
     db.add(
         RefreshToken(
             user_id=user.id,
+            session_id=session.id,
             token_hash=token_hash,
             expires_at=refresh_expiry(),
         )
@@ -324,6 +343,7 @@ async def _issue_tokens(db: AsyncSession, user: User) -> dict:
             user.login,
             user.effective_role,
             token_version=user.token_version,
+            session_id=session.id,
         ),
         "refresh_token": raw_refresh,
         "token_type": "bearer",
@@ -333,7 +353,16 @@ async def _issue_tokens(db: AsyncSession, user: User) -> dict:
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
 async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)):
-    existing = await db.scalar(select(User).where(User.login == req.login))
+    # login становится стартовым никнеймом, поэтому проверяем занятость
+    # и по логинам, и по отображаемым именам (без учёта регистра).
+    existing = await db.scalar(
+        select(User).where(
+            or_(
+                User.login == req.login,
+                func.lower(User.nickname) == req.login.lower(),
+            )
+        )
+    )
     if existing:
         raise HTTPException(status_code=409, detail="Логин уже занят")
     if req.email:
@@ -343,6 +372,7 @@ async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)):
 
     user = User(
         login=req.login,
+        nickname=req.login,
         email=req.email or None,
         elo=req.elo,
         password_hash=hash_password(req.password),
@@ -396,25 +426,28 @@ async def login(
 
 @router.post("/refresh")
 async def refresh(req: RefreshRequest, db: AsyncSession = Depends(get_db)):
-    """Ротация refresh-токена и продление активной сессии ещё на 90 дней."""
+    """Ротация токена без продления последней пользовательской активности."""
     token_hash = hash_refresh_token(req.refresh_token)
     row = await db.scalar(
-        select(RefreshToken).where(RefreshToken.token_hash == token_hash)
+        select(RefreshToken)
+        .where(RefreshToken.token_hash == token_hash)
+        .with_for_update()
     )
     now = datetime.now(UTC)
-    if not row or row.revoked or _as_utc(row.expires_at) < now:
+    if not row or row.revoked or _as_utc(row.expires_at) <= now:
         raise HTTPException(status_code=401, detail="Refresh-токен недействителен")
 
     user = await db.get(User, row.user_id)
-    if not user:
-        raise HTTPException(status_code=401, detail="Пользователь не найден")
+    session = await db.get(AuthSession, row.session_id) if row.session_id else None
+    if not user or not session or session.user_id != user.id or session.revoked:
+        raise HTTPException(status_code=401, detail="Необходимо войти в аккаунт повторно")
+    if session_is_idle(session.last_activity_at, user.effective_role, now):
+        raise HTTPException(status_code=401, detail="Сессия истекла из-за неактивности")
 
-    # Возврат пользователя с валидным refresh-токеном - тоже визит.
-    await record_user_visit(db, user.id)
-
-    # Старый refresh больше использовать нельзя; новая пара получает новый TTL.
+    # Нельзя делать record_user_visit или менять last_activity_at здесь:
+    # автоматический запрос за токеном НЕ является действием пользователя.
     row.revoked = True
-    tokens = await _issue_tokens(db, user)
+    tokens = await _issue_tokens(db, user, session=session)
     return {"message": "Токены обновлены", **tokens}
 
 
@@ -431,11 +464,30 @@ async def logout(req: RefreshRequest, db: AsyncSession = Depends(get_db)):
     )
     if row and not row.revoked:
         row.revoked = True
+        session = await db.get(AuthSession, row.session_id) if row.session_id else None
+        if session:
+            session.revoked = True
         user = await db.get(User, row.user_id)
         if user:
-            user.token_version += 1
+            user.token_version += 1  # keep existing all-access-token logout semantics
         await db.commit()
     return {"ok": True}
+
+
+@router.post("/activity")
+async def record_session_activity(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """An explicit user-interaction heartbeat. Background API calls do not renew idle time."""
+    session: AuthSession = request.state.auth_session
+    now = datetime.now(UTC)
+    # Client throttles to 30s; this limits DB writes if a client floods requests.
+    if (now - _as_utc(session.last_activity_at)).total_seconds() >= 10:
+        session.last_activity_at = now
+        await db.commit()
+    return {"ok": True, "idle_timeout_seconds": user.public()["idle_timeout_seconds"]}
 
 
 @router.get("/me")
@@ -446,7 +498,115 @@ async def me(
     # Открытие приложения (фронт вызывает /me на старте) отмечает визит,
     # даже если access-токен ещё жив и refresh не понадобился.
     await record_user_visit(db, user.id)
-    return {"user": user.public()}
+    payload = user.public()
+    # Звание для профиля: та же рейтинговая группа, что и в разделе
+    # «Прогресс» (elo после теста либо оценка из анкеты).
+    payload["rating_band"] = rating_band_progress(effective_player_rating(user))
+    return {"user": payload}
+
+
+@router.patch("/nickname")
+async def change_nickname(
+    request: Request,
+    req: NicknameChangeRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Меняет логин и отображаемое имя за GigaCoin.
+
+    Старый логин после успешной транзакции освобождается. Цена удваивается
+    после каждой смены (10, 20, 40, ...). Баланс, счётчик смен и запись
+    в журнале GigaCoin обновляются в одной транзакции под блокировкой
+    строки пользователя.
+    """
+    try:
+        new_nickname = validate_nickname(req.nickname)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    locked = await db.scalar(select(User).where(User.id == user.id).with_for_update())
+    if locked is None:
+        raise HTTPException(status_code=401, detail="Пользователь не найден")
+
+    current_nickname = locked.nickname or locked.login
+
+    # Записи, сделанные до исправления смены логина: отображаемое имя уже
+    # новое, а ``users.login`` остался прежним, поэтому новый логин занят
+    # собственным никнеймом. Досинхронизируем его бесплатно и без счётчика
+    # смен: иначе пользователь не сможет ни войти по новому логину, ни
+    # зарегистрировать его.
+    if (
+        new_nickname.casefold() == current_nickname.casefold()
+        and new_nickname.casefold() != locked.login.casefold()
+    ):
+        locked.login = new_nickname
+        locked.nickname = new_nickname
+        await db.commit()
+        await db.refresh(locked)
+        return {
+            "ok": True,
+            **await _issue_tokens(db, locked, session=request.state.auth_session),
+            "price_paid": 0,
+            "next_price": nickname_change_price(int(locked.nickname_changes or 0)),
+        }
+
+    if new_nickname.casefold() == locked.login.casefold():
+        raise HTTPException(status_code=400, detail="Новый логин совпадает с текущим")
+
+    # Новый логин не должен повторять чужой логин или отображаемое имя.
+    conflict = await db.scalar(
+        select(User.id)
+        .where(
+            User.id != locked.id,
+            or_(
+                func.lower(User.nickname) == new_nickname.lower(),
+                func.lower(User.login) == new_nickname.lower(),
+            ),
+        )
+        .limit(1)
+    )
+    if conflict is not None:
+        raise HTTPException(status_code=409, detail="Этот логин уже занят")
+
+    changes = int(locked.nickname_changes or 0)
+    price = nickname_change_price(changes)
+    balance = int(locked.gigacoins or 0)
+    if balance < price:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Недостаточно GigaCoin: смена стоит {price}",
+        )
+
+    now = datetime.now(UTC)
+    locked.gigacoins = balance - price
+    locked.login = new_nickname
+    locked.nickname = new_nickname
+    locked.nickname_changes = changes + 1
+    locked.nickname_changed_at = now
+    db.add(
+        GigacoinEvent(
+            user_id=locked.id,
+            reason="nickname_change",
+            ref=f"{changes + 1}:{new_nickname}"[:128],
+            amount=-price,
+            created_at=now,
+        )
+    )
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        # Параллельная смена на тот же никнейм: уникальный индекс БД
+        # остаётся последней линией защиты.
+        await db.rollback()
+        raise HTTPException(status_code=409, detail="Этот логин уже занят") from exc
+    await db.refresh(locked)
+    tokens = await _issue_tokens(db, locked, session=request.state.auth_session)
+    return {
+        "ok": True,
+        **tokens,
+        "price_paid": price,
+        "next_price": nickname_change_price(changes + 1),
+    }
 
 
 async def _linked_rating(db: AsyncSession, user_id: int) -> dict[str, Any] | None:
@@ -475,6 +635,39 @@ async def _linked_rating(db: AsyncSession, user_id: int) -> dict[str, Any] | Non
         "username": account.username,
         "rating_type": account.rating_type,
         "games": int(account.games or 0),
+    }
+
+
+async def _linked_account_summary(
+    db: AsyncSession, user_id: int
+) -> dict[str, Any] | None:
+    """Привязанный шахматный аккаунт для показа в анкете.
+
+    ``_linked_rating`` берёт только подтверждённый рейтинг: он влияет на
+    стартовую оценку, поэтому недоверенные данные туда не попадают. Но сама
+    привязка (Lichess/Chess.com) существует и до OAuth-подтверждения, и
+    анкета должна её показывать - иначе ученик видит пустой вопрос Q2 и
+    заполняет его вручную, хотя аккаунт уже привязан.
+    """
+    account = await db.scalar(
+        select(UserChessAccount)
+        .where(UserChessAccount.user_id == user_id)
+        .order_by(
+            UserChessAccount.verified.desc(),
+            UserChessAccount.updated_at.desc(),
+            UserChessAccount.id.desc(),
+        )
+    )
+    if account is None:
+        return None
+    return {
+        "platform": account.platform,
+        "username": account.username,
+        "rating": account.rating,
+        "rating_type": account.rating_type,
+        "rating_scale": account.rating_scale,
+        "verified": bool(account.rating_trusted),
+        "verification_status": account.verification_status,
     }
 
 
@@ -524,12 +717,19 @@ async def save_onboarding(
         user.skill_band = None
         user.assessment_completed_at = None
 
+    linked_account = await _linked_account_summary(db, user.id)
+
     onboarding = {
         "answers": payload,
         "prior_band": prior_band,
         "linked_rating": linked,
         "submitted_at": datetime.now(UTC).isoformat(),
     }
+    if linked_account:
+        # Привязка сохраняется в анкете даже без OAuth: её нужно показывать
+        # пользователю, а рейтинг из неё по-прежнему берётся только после
+        # подтверждения (linked_rating выше).
+        onboarding["linked_account"] = linked_account
     if placement:
         onboarding["placement"] = placement
     user.onboarding = onboarding
@@ -543,6 +743,7 @@ async def save_onboarding(
     return {
         "message": "Анкета сохранена",
         "user": user.public(),
+        "linked_account": linked_account,
         "gigacoins_earned": gigacoins_earned,
         "gigacoins_balance": int(user.gigacoins or 0),
     }

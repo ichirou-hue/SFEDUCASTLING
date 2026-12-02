@@ -69,8 +69,10 @@ def test_accuracy_uses_win_percent_not_stored_classification():
     assert opening["accuracy_percent"] < 70
 
 
-def test_decided_positions_do_not_count_towards_accuracy():
+def test_decided_positions_are_scored_by_centipawn_loss():
     # Белые в +9 пешек: у чёрных вероятность победы ниже предела.
+    # Такие ходы не выпадают из этапа - они оцениваются потерей
+    # в сантипешках, иначе эндшпиль оставался бы без процента.
     decided_before = 900.0
     game = SimpleNamespace(
         result="1-0",
@@ -79,19 +81,43 @@ def test_decided_positions_do_not_count_towards_accuracy():
         moves=[
             move(2, "b", ev_before=decided_before, ev_after=decided_before),
             move(4, "b", ev_before=decided_before, ev_after=decided_before),
-            move(6, "b", ev_before=0.0, ev_after=0.0),
+            move(6, "b", ev_before=decided_before, ev_after=decided_before + 400.0),
         ],
     )
 
     opening = build_phase_accuracy([game])["phases"][0]
 
     assert opening["moves_evaluated"] == 3
-    assert opening["moves_decided"] == 2
-    assert opening["moves_scored"] == 1
-    # Один ход - слишком мало для процента.
-    assert opening["accuracy_percent"] is None
+    assert opening["moves_decided"] == 3
+    assert opening["moves_scored"] == 3
+    # Два спокойных хода - 100 %, потеря четырёх пешек - зевок.
+    assert opening["errors"]["blunder"] == 1
+    assert opening["accuracy_percent"] is not None
+    assert opening["accuracy_percent"] < 70
     assert MIN_SCORED_MOVES == 3
     assert DECIDED_WIN_PERCENT == 15.0
+
+
+def test_endgame_gets_accuracy_even_in_lost_game():
+    # Партия потеряна раньше, эндшпиль доигран без ошибок: этап получает
+    # процент, а не пустоту, и видно, что потеряно было не здесь.
+    game = SimpleNamespace(
+        result="1-0",
+        white="AI",
+        black="player",
+        moves=[
+            move(21, "b", fen=ENDGAME_FEN, ev_before=800.0, ev_after=800.0),
+            move(23, "b", fen=ENDGAME_FEN, ev_before=800.0, ev_after=790.0),
+            move(25, "b", fen=ENDGAME_FEN, ev_before=790.0, ev_after=800.0),
+        ],
+    )
+
+    phases = {phase["key"]: phase for phase in build_phase_accuracy([game])["phases"]}
+
+    assert phases["endgame"]["moves_total"] == 3
+    assert phases["endgame"]["moves_decided"] == 3
+    assert phases["endgame"]["accuracy_percent"] is not None
+    assert phases["endgame"]["accuracy_percent"] > 90
 
 
 def test_moves_without_eval_are_reported_separately():

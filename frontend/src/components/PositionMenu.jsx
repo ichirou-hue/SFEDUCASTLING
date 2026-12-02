@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Chess } from "chess.js";
+import copyText from "../clipboard.js";
 import "./PositionMenu.css";
 
 const NOTICE_TIMEOUT = 2600;
@@ -33,33 +34,6 @@ const isValidFen = (fen) => {
   }
 };
 
-const copyText = async (text) => {
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      // Например, страница открыта по http - пробуем резервный способ.
-    }
-  }
-
-  try {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.top = "0";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    const copied = document.execCommand("copy");
-    area.remove();
-    return copied;
-  } catch {
-    return false;
-  }
-};
-
 const downloadFile = (name, text, type) => {
   const url = URL.createObjectURL(new Blob([text], { type }));
   const link = document.createElement("a");
@@ -81,9 +55,53 @@ export default function PositionMenu({ fen, onLoadFen, getPgn }) {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const rootRef = useRef(null);
+  const buttonRef = useRef(null);
+  const panelRef = useRef(null);
   const inputRef = useRef(null);
   const fileRef = useRef(null);
   const noticeTimerRef = useRef(0);
+  // Меню открываем вниз, если под кнопкой есть место, иначе вверх.
+  // maxHeight не даёт панели выйти за пределы окна: на странице /play
+  // внешний скролл-контейнер обрезает содержимое по вертикали.
+  const [placement, setPlacement] = useState({ up: false, maxHeight: null });
+
+  useLayoutEffect(() => {
+    if (!open) return;
+
+    const place = () => {
+      const button = buttonRef.current;
+      const panel = panelRef.current;
+      if (!button || !panel) return;
+
+      // На телефоне меню рисуется фиксированным листом снизу - адаптив не нужен.
+      if (window.matchMedia("(max-width: 760px)").matches) {
+        setPlacement({ up: false, maxHeight: null });
+        return;
+      }
+
+      const rect = button.getBoundingClientRect();
+      const gap = 10;
+      const edge = 12;
+      const natural = panel.scrollHeight;
+      const spaceBelow = window.innerHeight - rect.bottom - gap - edge;
+      const spaceAbove = rect.top - gap - edge;
+      const up = natural > spaceBelow && spaceAbove > spaceBelow;
+      const maxHeight = Math.max(160, up ? spaceAbove : spaceBelow);
+      setPlacement((current) =>
+        current.up === up && current.maxHeight === maxHeight
+          ? current
+          : { up, maxHeight },
+      );
+    };
+
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("orientationchange", place);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("orientationchange", place);
+    };
+  }, [open]);
 
   const close = () => {
     setOpen(false);
@@ -214,6 +232,7 @@ export default function PositionMenu({ fen, onLoadFen, getPgn }) {
   return (
     <div className="position-menu" ref={rootRef}>
       <button
+        ref={buttonRef}
         type="button"
         className="btn-position"
         aria-haspopup="dialog"
@@ -232,7 +251,11 @@ export default function PositionMenu({ fen, onLoadFen, getPgn }) {
             onClick={close}
           />
           <div
-            className="position-menu__panel"
+            ref={panelRef}
+            className={`position-menu__panel${
+              placement.up && placement.maxHeight ? " position-menu__panel--up" : ""
+            }`}
+            style={placement.maxHeight ? { maxHeight: `${placement.maxHeight}px` } : undefined}
             role="dialog"
             aria-label="Импорт и экспорт позиции"
           >

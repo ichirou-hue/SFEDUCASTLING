@@ -128,3 +128,52 @@ def classify_move(
     win_before = player_win_percent(cp_before, turn)
     win_after = player_win_percent(cp_after, turn)
     return classify(win_before, win_after)
+
+
+# ---------------------------------------------------------------------------
+# Решённые позиции: шкала по сантипешкам
+# ---------------------------------------------------------------------------
+# В решённой позиции вероятность победы упирается в предел (ниже 15 % или
+# выше 85 %), поэтому падение на пару пунктов может означать и «ничего не
+# изменилось», и «потерян последний шанс». Оценивать качество хода по такой
+# шкале нельзя, но и оставлять ход без оценки неправильно: в разборе должно
+# быть видно каждый ход. Поэтому в решённых позициях класс и точность
+# считаются напрямую по потере в сантипешках.
+#
+# Пороги - прежняя шкала разбора: неточность от 50 cp, ошибка от 100,
+# зевок от 200. Мягче, чем в равной позиции: при перевесе в 8 пешек потеря
+# 50 cp ничего не решает.
+
+DECIDED_LOSS_BEST = 10.0
+DECIDED_LOSS_EXCELLENT = 25.0
+DECIDED_LOSS_GOOD = 50.0
+DECIDED_LOSS_INACCURACY = 100.0
+DECIDED_LOSS_MISTAKE = 200.0
+
+# Потеря, при которой точность хода в решённой позиции падает до нуля.
+DECIDED_LOSS_FULL = 400.0
+
+
+def classify_by_loss(loss_cp: float) -> str:
+    """Класс хода по потере в сантипешках (для решённых позиций)."""
+    loss = max(0.0, float(loss_cp))
+    if loss < DECIDED_LOSS_BEST:
+        return "best"
+    if loss < DECIDED_LOSS_EXCELLENT:
+        return "excellent"
+    if loss < DECIDED_LOSS_GOOD:
+        return "good"
+    if loss < DECIDED_LOSS_INACCURACY:
+        return "inaccuracy"
+    if loss < DECIDED_LOSS_MISTAKE:
+        return "mistake"
+    return "blunder"
+
+
+def accuracy_by_loss(loss_cp: float) -> float:
+    """Точность хода (0..100) по потере в сантипешках.
+
+    Линейная шкала: потеря 0 - 100 %, потеря ``DECIDED_LOSS_FULL`` - 0 %.
+    """
+    loss = max(0.0, float(loss_cp))
+    return max(0.0, min(100.0, 100.0 - loss / DECIDED_LOSS_FULL * 100.0))

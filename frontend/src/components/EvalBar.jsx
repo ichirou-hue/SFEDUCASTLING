@@ -1,16 +1,14 @@
 import { useEffect, useRef } from "react";
+import { formatMateLabel } from "../mateIn.js";
 
 /*
- * Шкала двух режимов:
+ * Шкала показывает оценку Stockfish, переведённую в вероятность победы
+ * по кривой Lichess: разница в пешку почти не двигает шкалу, а
+ * разгромная позиция прижимает её к краю.
  *
- * - "material" - материальный перевес в пешках (как раньше);
- * - "engine"   - оценка Stockfish, переведённая в вероятность победы
- *                по кривой Lichess: разница в пешку почти не двигает
- *                шкалу, а разгромная позиция прижимает её к краю.
- *
- * Сам переключатель живёт не на шкале, а в панели управления доской:
- * на капсуле кнопка занимала место у доски и на узком экране мешала
- * читать оценку.
+ * Пока оценки нет (первый ответ движка ещё не пришёл или движок
+ * недоступен), шкала показывает материальный перевес в пешках - иначе
+ * пустая капсула выглядела бы как сломанная.
  */
 
 // Материальный перевес, при котором шкала упирается в край.
@@ -28,18 +26,16 @@ function engineAdvantage(engineEval) {
   return 2 / (1 + Math.exp(-0.00368208 * cp)) - 1;
 }
 
-// Подпись на шкале: "+1,2", "-0,4", "#" (мат на доске).
-// Для мата, который ещё не на доске, показываем предельную оценку
-// ±10,0: точное число ходов на коротком поиске недостоверно, а число
-// не спорит с историей ходов. Расшифровка - в подсказке.
+// Подпись на шкале: "+1,2", "-0,4", "#3" или "-#3" при прогнозе
+// мата. Число ходов возвращает Stockfish; оно может измениться по
+// мере углубления поиска. Знак задан относительно нижней стороны.
 function engineLabel(engineEval, bottomSign) {
   if (!engineEval) return "";
 
   if (engineEval.type === "mate") {
     const mate = Number(engineEval.value) || 0;
     if (mate === 0) return "#";
-    const sign = mate > 0 ? 1 : -1;
-    return sign * bottomSign > 0 ? "+10,0" : "-10,0";
+    return formatMateLabel(engineEval.value, bottomSign);
   }
 
   const pawns = ((Number(engineEval.value) || 0) / 100) * bottomSign;
@@ -76,16 +72,13 @@ function engineLabelTitle(engineEval) {
 export default function EvalBar({
   diff = 0,
   engineEval = null,
-  mode = "material",
   flipped,
   height,
 }) {
   const barRef = useRef(null);
 
-  // Выбор пользователя и фактический режим шкалы расходятся, пока не
-  // пришла оценка движка: пустая капсула выглядела бы как сломанная,
-  // поэтому до первого ответа показываем материал.
-  const showEngine = mode === "engine" && Boolean(engineEval);
+  // Оценки ещё нет - до первого ответа движка показываем материал.
+  const showEngine = Boolean(engineEval);
   const signed = Number.isFinite(diff) ? diff : 0;
 
   /*
@@ -112,10 +105,8 @@ export default function EvalBar({
   }
 
   const title = showEngine
-    ? `Оценка движка: ${engineLabelTitle(engineEval) || "0,0"}`
-    : mode === "engine"
-      ? "Оценка движка недоступна - показан материальный перевес"
-      : `Материальный перевес: ${label || "0"}`;
+    ? `Оценка Stockfish: ${engineLabelTitle(engineEval) || "0,0"}`
+    : "Оценка Stockfish недоступна - показан материальный перевес";
 
   /*
    * Шкала держится за игровое поле, а не за карточку целиком: сверху в
@@ -203,9 +194,7 @@ export default function EvalBar({
   return (
     <div
       ref={barRef}
-      className={`eval-bar${
-        flipped ? " eval-bar--bottom-black" : ""
-      }${showEngine ? " eval-bar--engine" : ""}`}
+      className={`eval-bar${flipped ? " eval-bar--bottom-black" : ""}`}
       style={{ height: height || undefined, "--eval-fill": `${fillPct}%` }}
       title={title}
       aria-label={title}
@@ -218,6 +207,11 @@ export default function EvalBar({
       >
         {label && <span className="eval-bar-label">{label}</span>}
       </div>
+      {label && (
+        <span className="eval-bar-horizontal-label" aria-hidden="true">
+          {label}
+        </span>
+      )}
     </div>
   );
 }

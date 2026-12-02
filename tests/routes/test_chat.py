@@ -2,15 +2,64 @@
 
 from unittest.mock import MagicMock, patch
 
+import chess
+import pytest
 from fastapi.testclient import TestClient
 
+from backend.api_gateway.routes.chat import _mentions_position, extract_board_fen
 from backend.app import app
-from backend.api_gateway.routes.chat import extract_board_fen, _mentions_position
+from backend.services import opening_explorer
 
 client = TestClient(app)
 
+
+@pytest.fixture(autouse=True)
+def _disable_real_chat_fallback():
+    """Изолирует тесты от реального резервного провайдера из .env."""
+
+    with patch(
+        "backend.api_gateway.routes.chat.get_chat_fallback",
+        return_value=None,
+    ):
+        yield
+
+
 START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 ITALIAN_FEN = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK1NR b KQkq - 3 3"
+
+
+def _opening_entry(eco: str, name: str, sans: list[str], name_ru: str = "") -> dict:
+    board = chess.Board()
+    fens = [board.fen()]
+    moves = []
+    for san in sans:
+        move = board.parse_san(san)
+        moves.append(move.uci())
+        board.push(move)
+        fens.append(board.fen())
+    return {
+        "eco": eco,
+        "name": name,
+        "name_ru": name_ru,
+        "pgn": "",
+        "moves": moves,
+        "fens": fens,
+        "fen": fens[-1],
+    }
+
+
+CHAT_OPENINGS = {
+    "openings": [
+        _opening_entry("B00", "King's Pawn Game", ["e4"], "Дебют королевской пешки"),
+        _opening_entry("B20", "Sicilian Defense", ["e4", "c5"], "Сицилианская защита"),
+        _opening_entry(
+            "B50",
+            "Sicilian Defense: Modern Variations",
+            ["e4", "c5", "Nf3"],
+            "Сицилианская защита: современные варианты",
+        ),
+    ]
+}
 
 
 # --- extract_board_fen ---
@@ -141,6 +190,46 @@ class TestChatAsk:
         assert data["fen"] is None
         assert "не подключён" in data["reply"]
 
+    def test_ask_prefers_fallback_when_configured(self):
+        primary = MagicMock()
+        primary.chat.return_value = "Ответ основной модели."
+        fallback = MagicMock()
+        fallback.chat.return_value = "Ответ резервной модели."
+        with patch("backend.api_gateway.routes.chat.get_gigachess", return_value=primary), \
+                patch("backend.api_gateway.routes.chat.get_chat_fallback", return_value=fallback), \
+                patch("backend.api_gateway.routes.chat.settings.chat_fallback.prefer", True):
+            resp = client.post("/api/chat/ask", json={"message": "Привет", "is_greeting": True})
+        assert resp.status_code == 200
+        assert resp.json()["reply"] == "Ответ резервной модели."
+        fallback.chat.assert_called_once()
+        primary.chat.assert_not_called()
+
+    def test_ask_falls_back_when_primary_fails(self):
+        primary = MagicMock()
+        primary.chat.side_effect = RuntimeError("primary is down")
+        fallback = MagicMock()
+        fallback.chat.return_value = "Ответ резервной модели."
+        with patch("backend.api_gateway.routes.chat.get_gigachess", return_value=primary), \
+                patch("backend.api_gateway.routes.chat.get_chat_fallback", return_value=fallback), \
+                patch("backend.api_gateway.routes.chat.settings.chat_fallback.prefer", False):
+            resp = client.post("/api/chat/ask", json={"message": "Привет", "is_greeting": True})
+        assert resp.status_code == 200
+        assert resp.json()["reply"] == "Ответ резервной модели."
+        primary.chat.assert_called_once()
+        fallback.chat.assert_called_once()
+
+    def test_ask_reports_unavailable_when_all_engines_fail(self):
+        primary = MagicMock()
+        primary.chat.side_effect = RuntimeError("primary is down")
+        fallback = MagicMock()
+        fallback.chat.side_effect = RuntimeError("fallback is down")
+        with patch("backend.api_gateway.routes.chat.get_gigachess", return_value=primary), \
+                patch("backend.api_gateway.routes.chat.get_chat_fallback", return_value=fallback), \
+                patch("backend.api_gateway.routes.chat.settings.chat_fallback.prefer", False):
+            resp = client.post("/api/chat/ask", json={"message": "Привет", "is_greeting": True})
+        assert resp.status_code == 200
+        assert "временно недоступен" in resp.json()["reply"]
+
     def test_invalid_fen_in_marker_does_not_crash(self):
         engine = MagicMock()
         engine.chat.return_value = "Позиция не распознана [ДОСКА: abc123]."
@@ -174,6 +263,27 @@ class TestChatAsk:
             "to": "e4",
         }
 
+    def test_ask_gives_model_the_same_move_as_the_arrow(self):
+        """Подсказка в чате и стрелка под доской должны называть один ход."""
+        engine = MagicMock()
+        engine.chat.return_value = "Играйте ход из контекста."
+        fake_sf = MagicMock()
+        fake_sf.get_best_move.return_value = "e2e4"
+        with patch("backend.api_gateway.routes.chat.get_gigachess", return_value=engine), \
+                patch("backend.api_gateway.routes.chat.ensure_stockfish", return_value=fake_sf), \
+                patch("backend.api_gateway.routes.chat.stockfish_lock"):
+            resp = client.post("/api/chat/ask", json={
+                "message": "Какой лучший ход?",
+                "fen": START_FEN,
+                "is_greeting": False,
+            })
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["arrow"]["san"] == "e4"
+        prompt = engine.chat.call_args.args[0]
+        user_content = prompt[-1]["content"]
+        assert "Лучший ход Stockfish: e4 (e2e4)" in user_content
+
     def test_ask_greeting_has_no_arrow(self):
         engine = MagicMock()
         engine.chat.return_value = "Привет!"
@@ -190,3 +300,51 @@ class TestChatAsk:
         data = resp.json()
         assert data["fen"] is None
         assert data["arrow"] is None
+
+
+class TestChatAskOpeningTip:
+    """Кнопка «Определить дебют»: в промпт идёт топовое продолжение книги."""
+
+    @pytest.fixture(autouse=True)
+    def _reset_opening_explorer(self):
+        opening_explorer.reset_cache()
+        yield
+        opening_explorer.reset_cache()
+
+    def _user_content(self, engine: MagicMock) -> str:
+        prompt = engine.chat.call_args.args[0]
+        return prompt[-1]["content"]
+
+    def test_opening_question_includes_top_continuation(self):
+        engine = MagicMock()
+        engine.chat.return_value = "Играйте e4."
+        with (
+            patch("backend.api_gateway.routes.chat.get_gigachess", return_value=engine),
+            patch("backend.api_gateway.state.knowledge_base", CHAT_OPENINGS),
+        ):
+            resp = client.post("/api/chat/ask", json={
+                "message": "Какой это дебют и что играть дальше?",
+                "fen": START_FEN,
+                "is_greeting": False,
+            })
+        assert resp.status_code == 200
+        user_content = self._user_content(engine)
+        assert "Топовое продолжение дебюта" in user_content
+        assert "Топовое продолжение дебюта: e4" in user_content
+
+    def test_position_question_has_no_top_continuation(self):
+        engine = MagicMock()
+        engine.chat.return_value = "Развивайте фигуры."
+        with (
+            patch("backend.api_gateway.routes.chat.get_gigachess", return_value=engine),
+            patch("backend.api_gateway.state.knowledge_base", CHAT_OPENINGS),
+        ):
+            resp = client.post("/api/chat/ask", json={
+                "message": "Что делать в этой позиции?",
+                "fen": START_FEN,
+                "is_greeting": False,
+            })
+        assert resp.status_code == 200
+        user_content = self._user_content(engine)
+        assert "Топовое продолжение дебюта" not in user_content
+

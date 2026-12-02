@@ -53,15 +53,6 @@
     0 6px 16px rgba(34, 90, 115, 0.16);
 }
 
-.learning-crosslink-arrow {
-  display: inline-block;
-  transition: transform 0.16s ease;
-}
-
-.learning-crosslink--compact:hover .learning-crosslink-arrow {
-  transform: translateX(3px);
-}
-
 .learning-topic-filter {
   margin-top: 12px;
   padding: 10px 12px;
@@ -98,6 +89,11 @@
   border: 1px solid rgba(79, 147, 92, 0.22);
   color: #31583a;
   line-height: 1.4;
+  /* Длинная подсказка в узкой панели должна переноситься по словам,
+     а не растягивать пробелы выключкой по ширине. */
+  text-align: left;
+  text-wrap: pretty;
+  overflow-wrap: break-word;
 }
 
 .training-hint-meta {

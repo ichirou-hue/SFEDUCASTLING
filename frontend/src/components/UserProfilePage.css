@@ -31,8 +31,7 @@
 
 .user-profile-page > .site-footer {
   width: 100%;
-  /* Футер отделяется тем же gap, а не глобальным margin-top: auto. */
-  margin-top: 0;
+  margin-top: auto;
   margin-left: 0;
   margin-right: 0;
 }
@@ -40,7 +39,6 @@
 /* Промежутки между крупными блоками профиля задаёт gap контейнера. */
 .user-profile-page > .user-records,
 .user-profile-page > .phase-accuracy,
-.user-profile-page > .user-profile-rating-section,
 .user-profile-page > .user-profile-progress-section {
   margin-top: 0;
 }
@@ -63,7 +61,6 @@
 }
 
 .user-profile-card,
-.user-profile-rating-section,
 .user-profile-progress-section,
 .user-profile-empty {
   border: 1px solid rgba(34, 90, 115, 0.16);
@@ -112,6 +109,13 @@
 
 .user-profile-heading h1 {
   font-size: 28px;
+  /* Никнейм до 32 символов не должен давать горизонтальный скролл. */
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.user-profile-heading > div {
+  min-width: 0;
 }
 
 .user-profile-section-heading h2 {
@@ -142,12 +146,15 @@
   margin-top: 18px;
 }
 
-.user-profile-stat--coins {
-  border-color: rgba(180, 135, 44, 0.27);
-  background: linear-gradient(135deg, #fffaf0, #f6f0df);
+/* Баланс GigaCoin выделен золотом в обеих темах. Селекторы намеренно
+   специфичнее .user-profile-stat ниже: иначе базовый серый фон перекрывает
+   золотую заливку в светлой теме. */
+.user-profile-page .user-profile-stat.user-profile-stat--coins {
+  border-color: rgba(180, 135, 44, 0.45);
+  background: linear-gradient(135deg, #fff7e6, #f4ead2);
 }
 
-.user-profile-stat--coins strong {
+.user-profile-page .user-profile-stat.user-profile-stat--coins strong {
   color: #806127;
 }
 
@@ -182,20 +189,44 @@
   color: #9a3f38;
 }
 
+/* В основной карточке профиля подсказка стоит между кнопками и
+   разделителем блока аккаунтов. Выравниваем зазоры по краске текста
+   (~20px сверху и снизу), иначе подсказка липнет к кнопкам.
+   Селектор с `.user-profile-main >` не задевает такие же подсказки
+   внутри секций ниже, а `+` включает отступ только при показанной
+   подсказке. */
+.user-profile-main > .user-profile-warning {
+  margin-top: 16px;
+}
+
+.user-profile-main > .user-profile-warning + .chess-accounts-section--embedded {
+  margin-top: 19px;
+}
+
 .user-profile-progress-section {
   padding: 22px;
 }
 
-.user-profile-rating-section {
-  padding: 22px;
-  border: 1px solid rgba(34, 90, 115, 0.16);
-  border-radius: 20px;
-  background: rgba(255, 255, 255, 0.94);
-  box-shadow: 0 10px 32px rgba(25, 52, 43, 0.07);
+/* Уровень встроен в блок «Прогресс»: это не отдельная карточка,
+   а заголовочная полоса виджета, отделённая тонкой линией. */
+.user-profile-progress-section .rating-band-progress--compact {
+  width: 100%;
+  padding: 0 0 16px;
+  margin-bottom: 16px;
+  border: none;
+  border-bottom: 1px solid rgba(34, 90, 115, 0.14);
+  border-radius: 0;
+  background: transparent;
 }
 
-.user-profile-rating-section .rating-band-progress {
-  width: min(100%, 620px);
+/* Виджет прогресса живёт внутри карточки «Прогресс»: убираем вторую
+   рамку, чтобы блок уровня и виджет читались как одна поверхность. */
+.user-profile-page .user-profile-progress-section .progress-widget {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .user-profile-section-heading {
@@ -224,7 +255,7 @@
   }
 
   .user-profile-page > .site-footer {
-    width: calc(100% + 24px);
+    width: 100vw;
   }
 
   .user-profile-card,
@@ -407,7 +438,6 @@
 }
 
 :root[data-theme="dark"] .user-profile-page .user-profile-card,
-:root[data-theme="dark"] .user-profile-page .user-profile-rating-section,
 :root[data-theme="dark"] .user-profile-page .user-profile-progress-section,
 :root[data-theme="dark"] .user-profile-page .user-profile-section,
 :root[data-theme="dark"] .user-profile-page .user-profile-empty,
@@ -439,7 +469,6 @@
 :root[data-theme="dark"] .user-profile-page .progress-track-card,
 :root[data-theme="dark"] .user-profile-page .progress-widget__streak,
 :root[data-theme="dark"] .user-profile-page .progress-widget__adaptive,
-:root[data-theme="dark"] .user-profile-page .phase-accuracy__games,
 :root[data-theme="dark"] .user-profile-page .phase-accuracy__insight,
 :root[data-theme="dark"] .user-profile-page .phase-accuracy__summary-item,
 :root[data-theme="dark"] .user-profile-page .phase-accuracy__details {
@@ -451,6 +480,17 @@
 :root[data-theme="dark"] .user-profile-page .user-profile-stat--coins {
   border-color: rgba(213, 180, 118, 0.3);
   background: linear-gradient(145deg, rgba(213, 180, 118, 0.13), rgba(213, 180, 118, 0.045));
+}
+
+:root[data-theme="dark"] .user-profile-page .user-profile-progress-section .rating-band-progress--compact {
+  border-bottom-color: rgba(213, 180, 118, 0.22);
+  background: transparent;
+}
+
+:root[data-theme="dark"] .user-profile-page .user-profile-progress-section .progress-widget {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .user-profile-page .user-profile-stat--link {
@@ -610,16 +650,6 @@
 :root[data-theme="dark"] .user-profile-page .phase-accuracy__error--strong {
   color: #f0aaa1;
   background: rgba(164, 79, 74, 0.17);
-}
-
-:root[data-theme="dark"] .user-profile-page > .site-footer {
-  border-color: var(--profile-border);
-  color: var(--profile-muted);
-  background: rgba(7, 18, 22, 0.94);
-}
-
-:root[data-theme="dark"] .user-profile-page > .site-footer a {
-  color: #e0c58f;
 }
 
 .user-profile-page .user-profile-avatar--frame_bronze { border-color: #d5a66e; box-shadow: 0 0 0 3px rgba(213, 166, 110, .18), 0 0 22px rgba(213, 166, 110, .22); }

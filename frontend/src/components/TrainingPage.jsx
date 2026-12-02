@@ -9,9 +9,12 @@ import {
   fetchTrainingModule,
   fetchTrainingModules,
   fetchTrainingProgress,
+  fetchTrainingTask,
 } from "../api.js";
 import SiteFooter from "./SiteFooter.jsx";
 import RatingBandProgress from "./RatingBandProgress.jsx";
+import useBoardAnnotations from "../useBoardAnnotations.js";
+import BoardAnnotationCircles from "./BoardAnnotationCircles.jsx";
 import { getCheckState, getKingCheckStyle } from "../chessStatus.js";
 import { playMoveSound } from "../moveSound.js";
 import "./LearningCrossLinks.css";
@@ -100,6 +103,17 @@ function ProgressBar({ value, label }) {
   );
 }
 
+// Как ходит фигура - подсказка для заданий «отметьте все ходы», когда
+// в данных курса не задан собственный текст подсказки.
+const PIECE_HINTS = {
+  P: "Пешка ходит вперёд на одну клетку (из начальной позиции - сразу на две), а бьёт по диагонали вперёд.",
+  N: "Конь ходит буквой «Г»: две клетки в одном направлении и одна в перпендикулярном, и перепрыгивает фигуры.",
+  B: "Слон ходит по диагоналям на любое число клеток, не перепрыгивая фигуры.",
+  R: "Ладья ходит по вертикалям и горизонталям на любое число клеток.",
+  Q: "Ферзь ходит как ладья и слон вместе: по вертикали, горизонтали и диагонали.",
+  K: "Король ходит на одну клетку в любом направлении.",
+};
+
 function getTaskHint(task) {
   if (!task) return "";
 
@@ -109,7 +123,12 @@ function getTaskHint(task) {
   }
 
   if (task.task_type === "select_squares") {
+    const piece = task.payload?.piece;
+    const pieceRule = piece ? PIECE_HINTS[piece] : "";
     const source = task.source_square ? ` с клетки ${task.source_square}` : "";
+    if (pieceRule) {
+      return `${pieceRule} Перечислите клетки${source}, на которые фигура может пойти или взять.`;
+    }
     return `Начните${source}: вспомните форму хода фигуры и учитывайте препятствия и занятые клетки.`;
   }
 
@@ -136,6 +155,9 @@ export default function TrainingPage({ user, onRegister }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const requestedModuleSlug = searchParams.get("module");
+  // Deep link на конкретное задание: /training?task=42. Задание несёт
+  // только lesson_id, поэтому урок и модуль подтягиваются по нему.
+  const requestedTaskId = searchParams.get("task");
   const showBasicCourse = searchParams.get("basics") === "1";
 
   const [modules, setModules] = useState([]);
@@ -174,6 +196,9 @@ export default function TrainingPage({ user, onRegister }) {
   const [hintVisible, setHintVisible] = useState(false);
   const taskStartedAtRef = useRef(Date.now());
   const openingModuleRef = useRef(null);
+  // Какое задание уже открыто по deep link: защищает от повторного запуска
+  // эффекта (StrictMode, обновление user/модулей) и зацикливания navigate.
+  const openingTaskRef = useRef(null);
   // Слаг модуля, который реально открыт сейчас. Нужен против гонки в
   // backToModules: navigate("/training") + setSelectedModule(null) могут
   // отрендериться раньше, чем обновится searchParams, и эффект автооткрытия
@@ -219,6 +244,9 @@ export default function TrainingPage({ user, onRegister }) {
 
   const currentTask = visibleTasks[taskIndex] || null;
   const boardPosition = boardFen || currentTask?.fen || null;
+  const { circles, toggleCircle, handleBoardMouseDown } = useBoardAnnotations({
+    fen: boardPosition,
+  });
   const checkState = useMemo(
     () => getCheckState(boardPosition),
     [boardPosition],
@@ -298,7 +326,7 @@ export default function TrainingPage({ user, onRegister }) {
   const currentModuleIndex = useMemo(() => {
     if (modules.length === 0) return -1;
     const index = modules.findIndex((module) => {
-      if (!module.enabled) return false;
+      if (!module.enabled || module.locked) return false;
       const moduleProgress = moduleProgressBySlug.get(module.slug);
       if (!moduleProgress || !moduleProgress.tasks_total) return true;
       return moduleProgress.tasks_solved < moduleProgress.tasks_total;
@@ -520,18 +548,32 @@ export default function TrainingPage({ user, onRegister }) {
   useEffect(() => {
     const updateSize = () => {
       const isMobile = window.matchMedia("(max-width: 760px)").matches;
+      const isDesktop = window.matchMedia("(min-width: 1101px)").matches;
       const boardColumn = document.querySelector(".training-board-column");
-      const availableWidth = isMobile
-        ? (boardColumn?.clientWidth || window.innerWidth - 24) - 30
-        : window.innerWidth - 720;
-      const availableHeight = Math.max(320, window.innerHeight - 180);
-      setBoardWidth(Math.max(isMobile ? 240 : 320, Math.min(540, availableWidth, availableHeight)));
+      const availableWidth = Math.max(
+        0,
+        (boardColumn?.clientWidth || window.innerWidth - 24) - 30,
+      );
+      const branchBanner = boardColumn?.querySelector(".training-branch-banner");
+      const boardColumnOverhead = branchBanner
+        ? branchBanner.offsetHeight + 54
+        : 42;
+      const availableHeight = isDesktop && boardColumn?.clientHeight
+        ? Math.max(320, boardColumn.clientHeight - boardColumnOverhead)
+        : Math.max(320, window.innerHeight - 180);
+      const maxBoardWidth = isMobile ? 540 : 690;
+      setBoardWidth(
+        Math.max(
+          isMobile ? 240 : 320,
+          Math.min(maxBoardWidth, availableWidth, availableHeight),
+        ),
+      );
     };
 
     updateSize();
     window.addEventListener("resize", updateSize);
     return () => window.removeEventListener("resize", updateSize);
-  }, [selectedModule?.slug, lesson?.id]);
+  }, [branchId, selectedModule?.slug, lesson?.id]);
 
   useEffect(() => {
     if (!currentTask) return;
@@ -562,8 +604,35 @@ export default function TrainingPage({ user, onRegister }) {
     return () => clearTimeout(timer);
   }, [taskResult?.correct, taskIndex, visibleTasks.length]);
 
+  // Подсказка для закрытого модуля. Сначала проверяем анкету: до неё
+  // закрыты все модули, и обещать «откроется при Elo N» неверно. Без
+  // пройденного теста уровня рейтинга тоже ещё нет - сначала тест.
+  const lockedModuleHint = useCallback(
+    (module) => {
+      if (user && user.onboarding_completed === false) {
+        return "Модуль откроется после заполнения анкеты";
+      }
+      return user?.elo == null
+        ? `Модуль откроется после теста уровня: нужен Elo ${module.required_elo}+`
+        : `Откроется с Elo ${module.required_elo}+`;
+    },
+    [user?.elo, user?.onboarding_completed],
+  );
+
   const openModule = useCallback(async (module) => {
     if (!module.enabled) return;
+    if (module.locked) {
+      if (user && user.onboarding_completed === false) {
+        setError("Обучение откроется после заполнения анкеты: она определяет стартовый уровень.");
+        return;
+      }
+      setError(
+        user?.elo == null
+          ? `Модуль откроется после теста уровня: нужен рейтинг Elo ${module.required_elo} и выше.`
+          : `Модуль откроется при рейтинге Elo ${module.required_elo} и выше.`,
+      );
+      return;
+    }
 
     // Единая воронка открытия (эффект по URL, openDueItem): фиксируем,
     // что показываем именно этот модуль, до асинхронной загрузки.
@@ -586,9 +655,13 @@ export default function TrainingPage({ user, onRegister }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+    // Текст ошибки зависит от наличия Elo и анкеты, поэтому подписка на них.
+  }, [user?.elo, user?.onboarding_completed]);
 
   useEffect(() => {
+    // При deep link на задание модуль открывает отдельный эффект ниже:
+    // здесь он мог бы стартовать раньше и перетереть выбранное задание.
+    if (requestedTaskId) return;
     if (!requestedModuleSlug || modules.length === 0) return;
     if (selectedModule?.slug === requestedModuleSlug) return;
     if (requestedModuleSlug === displayedSlugRef.current) return;
@@ -603,7 +676,87 @@ export default function TrainingPage({ user, onRegister }) {
     openModule(module).finally(() => {
       openingModuleRef.current = null;
     });
-  }, [modules, openModule, requestedModuleSlug, selectedModule?.slug]);
+  }, [modules, openModule, requestedModuleSlug, requestedTaskId, selectedModule?.slug]);
+
+  // Deep link на задание. Задание отдаёт lesson_id; урок - module_id;
+  // модуль берём из уже загруженного списка, чтобы заодно проверить
+  // enabled/locked и взять slug для URL.
+  useEffect(() => {
+    if (!requestedTaskId) {
+      openingTaskRef.current = null;
+      return;
+    }
+    if (modules.length === 0) return;
+    if (openingTaskRef.current === requestedTaskId) return;
+    openingTaskRef.current = requestedTaskId;
+
+    (async () => {
+      try {
+        setLoading(true);
+        setError(null);
+        const taskData = await fetchTrainingTask(requestedTaskId);
+        const task = taskData.task;
+        if (!task?.lesson_id) {
+          throw new Error("Задание не привязано к уроку.");
+        }
+
+        const lessonData = await fetchTrainingLesson(task.lesson_id);
+        const module = modules.find(
+          (item) => item.id === lessonData.lesson?.module_id,
+        );
+        if (!module || !module.enabled) {
+          throw new Error("Модуль задания больше недоступен.");
+        }
+        if (module.locked) {
+          setError(
+            user?.elo == null
+              ? `Модуль откроется после теста уровня: нужен рейтинг Elo ${module.required_elo} и выше.`
+              : `Модуль откроется при рейтинге Elo ${module.required_elo} и выше.`,
+          );
+          return;
+        }
+
+        const moduleData = await fetchTrainingModule(module.slug);
+        const lessonTasks = lessonData.tasks || [];
+        /*
+         * Уроки дебютов состоят из общей линии и веток. visibleTasks на
+         * странице - это общая линия плюс задания выбранной ветки, поэтому
+         * номер задания считаем по тому же списку, а ветку открываем сразу.
+         */
+        const branch = task.payload?.branch || null;
+        const visibleList = branch
+          ? [
+              ...lessonTasks.filter((item) => !item.payload?.branch),
+              ...lessonTasks.filter((item) => item.payload?.branch === branch),
+            ]
+          : lessonTasks.filter((item) => !item.payload?.branch);
+        const index = visibleList.findIndex(
+          (item) => String(item.id) === String(task.id),
+        );
+
+        // URL держим в согласии с состоянием: без module= эффект
+        // синхронизации ниже сбросил бы только что открытый модуль.
+        displayedSlugRef.current = module.slug;
+        navigate(
+          `/training?module=${encodeURIComponent(module.slug)}&task=${encodeURIComponent(task.id)}`,
+          { replace: true },
+        );
+        saveBranchScroll("grid");
+        branchScrollRef.current.lesson = 0;
+
+        setSelectedModule(moduleData.module);
+        setLessons(moduleData.lessons || []);
+        setLesson(lessonData.lesson);
+        setTasks(lessonTasks);
+        setTaskIndex(index < 0 ? 0 : index);
+        setBranchId(branch);
+      } catch (err) {
+        setError(getApiError(err, "Не удалось открыть задание по ссылке."));
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, [modules, navigate, requestedTaskId, user?.elo]);
 
   // Стрелка браузера назад: URL вернулся на /training без ?module=,
   // а состояние ещё держит открытый модуль - сбрасываем как backToModules.
@@ -623,6 +776,13 @@ export default function TrainingPage({ user, onRegister }) {
   }, [requestedModuleSlug, selectedModule]);
 
   const openLesson = useCallback(async (lessonId, opts = {}) => {
+    // Ссылка на конкретное задание (?task=) ведёт в старый урок: после
+    // явного выбора другого урока её нужно убрать из адреса.
+    if (requestedTaskId && selectedModule?.slug) {
+      navigate(`/training?module=${encodeURIComponent(selectedModule.slug)}`, {
+        replace: true,
+      });
+    }
     // По умолчанию уходим со списка уроков: запоминаем его скролл.
     // openDueItem идёт с сетки (контейнер ещё старый) - ему сохранять
     // "lessons" нельзя, иначе туда запишется чужая позиция.
@@ -642,7 +802,7 @@ export default function TrainingPage({ user, onRegister }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [navigate, requestedTaskId, selectedModule?.slug]);
 
   // Заполняем решённые задания урока из серверного прогресса.
   // Зависим только от id урока: перезагрузка прогресса после ответа не
@@ -726,6 +886,13 @@ export default function TrainingPage({ user, onRegister }) {
   };
 
   const backToLessons = () => {
+    // Ссылка вида ?task=N ведёт в конкретное задание: после возврата к
+    // списку уроков она неактуальна и мешала бы эффекту deep link.
+    if (requestedTaskId && selectedModule?.slug) {
+      navigate(`/training?module=${encodeURIComponent(selectedModule.slug)}`, {
+        replace: true,
+      });
+    }
     saveBranchScroll("lesson");
     setLesson(null);
     setTasks([]);
@@ -735,6 +902,12 @@ export default function TrainingPage({ user, onRegister }) {
   };
 
   const currentLessonIndex = lessons.findIndex((item) => item.id === lesson?.id);
+  const solvedLessonTaskCount = visibleTasks.filter((task) =>
+    solvedTaskIds.has(task.id),
+  ).length;
+  const lessonTaskProgress = visibleTasks.length
+    ? (solvedLessonTaskCount / visibleTasks.length) * 100
+    : 0;
   const navigateLesson = (delta) => {
     const target = lessons[currentLessonIndex + delta];
     if (target) openLesson(target.id);
@@ -985,21 +1158,24 @@ export default function TrainingPage({ user, onRegister }) {
       }
       for (const square of legalMovesForSelected) {
         const targetPiece = game?.get(square);
-        styles[square] = targetPiece
+        const dotStyle = targetPiece
           ? {
               backgroundImage:
-                "radial-gradient(circle, transparent 48%, rgba(100,80,40,0.25) 50%, rgba(100,80,40,0.25) 80%, transparent 82%)",
+                "radial-gradient(circle, transparent 48%, rgba(20,50,33,0.4) 50%, rgba(20,50,33,0.4) 80%, transparent 82%)",
               backgroundPosition: "center",
               backgroundSize: "100% 100%",
               backgroundRepeat: "no-repeat",
             }
           : {
               backgroundImage:
-                "radial-gradient(circle, rgba(100,80,40,0.2) 15%, transparent 16%)",
+                "radial-gradient(circle, rgba(20,50,33,0.55) 15%, transparent 16%)",
               backgroundPosition: "center",
               backgroundSize: "100% 100%",
               backgroundRepeat: "no-repeat",
             };
+        // Не затираем подсветку клетки-источника/выбранных клеток:
+        // индикатор хода добавляется поверх неё.
+        styles[square] = { ...(styles[square] || {}), ...dotStyle };
       }
     }
 
@@ -1026,7 +1202,11 @@ export default function TrainingPage({ user, onRegister }) {
   ]);
 
   const nextTask = () => {
-    if (taskIndex < visibleTasks.length - 1) {
+    // Нельзя перескочить стрелкой через нерешённое задание. Кружочки
+    // используют то же правило: открыта только текущая или уже пройденная
+    // задача.
+    const currentSolved = currentTask && solvedTaskIds.has(currentTask.id);
+    if (currentSolved && taskIndex < visibleTasks.length - 1) {
       setTaskIndex((index) => index + 1);
     }
   };
@@ -1154,15 +1334,38 @@ export default function TrainingPage({ user, onRegister }) {
                     }}
                     className={`training-module-node-shell training-module-node-shell--${side}`}
                   >
+                    {/*
+                     * Закрытый модуль виден в программе курса, но не
+                     * открывается: доступ задаёт Elo-корзина пользователя.
+                     * Подсказку объясняем в title и в плашке внутри.
+                     */}
                     <button
                       type="button"
                       className={`training-module-node training-module-node--${side} ${
                         module.enabled ? "" : "training-module-node--disabled"
-                      }`}
-                      onClick={() =>
-                        navigate(`/training?module=${encodeURIComponent(module.slug)}`)
+                      } ${module.locked ? "training-module-node--locked" : ""}`}
+                      onClick={() => {
+                        if (!module.enabled) return;
+                        if (module.locked) {
+                          if (user && user.onboarding_completed === false) {
+                            setError("Обучение откроется после заполнения анкеты: она определяет стартовый уровень.");
+                            return;
+                          }
+                          setError(
+                            user?.elo == null
+                              ? `Модуль откроется после теста уровня: нужен рейтинг Elo ${module.required_elo} и выше.`
+                              : `Модуль откроется при рейтинге Elo ${module.required_elo} и выше.`,
+                          );
+                          return;
+                        }
+                        navigate(
+                          `/training?module=${encodeURIComponent(module.slug)}`,
+                        );
+                      }}
+                      disabled={!module.enabled || module.locked}
+                      title={
+                        module.locked ? lockedModuleHint(module) : undefined
                       }
-                      disabled={!module.enabled}
                     >
                       <span className="training-module-node-icon" aria-hidden="true">
                         {MODULE_ICONS[module.slug] || "♟"}
@@ -1178,7 +1381,7 @@ export default function TrainingPage({ user, onRegister }) {
                           {module.description}
                         </span>
 
-                        {module.enabled && moduleProgress && (
+                        {module.enabled && !module.locked && moduleProgress && (
                           <span className="training-module-progress">
                             <span className="training-module-progress__head">
                               <span>
@@ -1199,6 +1402,11 @@ export default function TrainingPage({ user, onRegister }) {
                             открытых модулей оставляем статус «Скоро». */}
                         {!module.enabled && (
                           <span className="training-module-meta">Скоро</span>
+                        )}
+                        {module.enabled && module.locked && (
+                          <span className="training-module-meta training-module-meta--locked">
+                            🔒 {lockedModuleHint(module)}
+                          </span>
                         )}
                       </span>
                     </button>
@@ -1427,6 +1635,13 @@ export default function TrainingPage({ user, onRegister }) {
         <button type="button" className="training-back-btn" onClick={backToLessons}>
           ← Уроки модуля
         </button>
+        <button
+          type="button"
+          className="learning-crosslink"
+          onClick={openPuzzlesForCurrentTopic}
+        >
+          Проверить на пазлах этой темы
+        </button>
       </div>
 
       {error && <div className="training-global-error">{error}</div>}
@@ -1511,10 +1726,18 @@ export default function TrainingPage({ user, onRegister }) {
             <button
               type="button"
               className="training-progress-nav"
-              onClick={() => setTaskIndex((index) => Math.min(visibleTasks.length - 1, index + 1))}
-              disabled={taskIndex >= visibleTasks.length - 1}
+              onClick={nextTask}
+              disabled={
+                taskIndex >= visibleTasks.length - 1 ||
+                !currentTask ||
+                !solvedTaskIds.has(currentTask.id)
+              }
               aria-label="Следующее задание"
-              title="Следующее задание"
+              title={
+                currentTask && !solvedTaskIds.has(currentTask.id)
+                  ? "Сначала решите текущее задание"
+                  : "Следующее задание"
+              }
             >
               →
             </button>
@@ -1562,16 +1785,29 @@ export default function TrainingPage({ user, onRegister }) {
               )}
             </div>
           )}
+
+          {visibleTasks.length > 0 && (
+            <div className="training-theory-summary">
+              <div className="training-theory-summary-head">
+                <span>Прогресс урока</span>
+                <strong>
+                  {solvedLessonTaskCount} / {visibleTasks.length}
+                </strong>
+              </div>
+              <ProgressBar
+                value={lessonTaskProgress}
+                label={`Выполнено заданий урока: ${solvedLessonTaskCount} из ${visibleTasks.length}`}
+              />
+              <p>
+                {solvedLessonTaskCount === visibleTasks.length
+                  ? "Все задания урока решены. Можно переходить дальше."
+                  : "Решайте задания на доске — верные ответы отмечаются в прогрессе."}
+              </p>
+            </div>
+          )}
         </aside>
 
         <main className="training-board-column">
-          <button
-            type="button"
-            className="learning-crosslink learning-crosslink--over-board"
-            onClick={openPuzzlesForCurrentTopic}
-          >
-            Проверить на пазлах этой темы
-          </button>
           {selectedVariation && (
             <div className="training-branch-banner">
               <span className="training-branch-banner-label">
@@ -1585,47 +1821,58 @@ export default function TrainingPage({ user, onRegister }) {
           )}
           {currentTask ? (
             <div className="training-board-wrapper" data-logo-anchor>
-              <ReactChessboard
-                id={boardId}
-                position={boardPosition || currentTask.fen}
-                onPieceDrop={handlePieceDrop}
-                onSquareClick={handleSquareClick}
-                boardWidth={boardWidth}
-                animationDuration={180}
-                boardOrientation="white"
-                showBoardNotation={true}
-                customNotationStyle={{
-                  fontSize: "12px",
-                  fontFamily: "var(--font-ui)",
-                  fontWeight: "500",
-                  color: "#4a3220",
-                }}
-                customPieces={customPieces}
-                customSquareStyles={customSquareStyles}
-                customBoardStyle={{
-                  borderRadius: "15px",
-                  backgroundImage:
-                    "linear-gradient(0deg, rgba(74, 178, 45, 0.43) 0%, rgba(74, 178, 45, 0.43) 100%), url(/textures/green-marble.png)",
-                  backgroundPosition: "-0.111px 0px",
-                  backgroundSize: "100.027% 100%",
-                  backgroundRepeat: "no-repeat",
-                  backgroundColor: "lightgray",
-                }}
-                customDarkSquareStyle={{
-                  boxShadow:
-                    "inset 1px 0 0 rgba(226, 213, 124, 0.5), inset 0 1px 0 rgba(226, 213, 124, 0.5)",
-                  backgroundColor: "rgba(223, 239, 252, 0.20)",
-                }}
-                customLightSquareStyle={{
-                  boxShadow:
-                    "inset 1px 0 0 rgba(226, 213, 124, 0.5), inset 0 1px 0 rgba(226, 213, 124, 0.5)",
-                  backgroundImage: "url(/textures/white-marble.png)",
-                  backgroundPosition: "50%",
-                  backgroundSize: "cover",
-                  backgroundRepeat: "no-repeat",
-                  backgroundColor: "rgba(255, 255, 255, 0.75)",
-                }}
-              />
+              <div
+                className="board-annotation-surface"
+                style={{ width: boardWidth, height: boardWidth }}
+                onMouseDown={handleBoardMouseDown}
+              >
+                <ReactChessboard
+                  id={boardId}
+                  position={boardPosition || currentTask.fen}
+                  onSquareRightClick={toggleCircle}
+                  onPieceDrop={handlePieceDrop}
+                  onSquareClick={handleSquareClick}
+                  boardWidth={boardWidth}
+                  animationDuration={180}
+                  boardOrientation="white"
+                  showBoardNotation={true}
+                  customNotationStyle={{
+                    fontSize: "12px",
+                    fontFamily: "var(--font-ui)",
+                    fontWeight: "500",
+                    color: "#4a3220",
+                  }}
+                  customPieces={customPieces}
+                  customSquareStyles={customSquareStyles}
+                  customBoardStyle={{
+                    borderRadius: "15px",
+                    backgroundImage:
+                      "linear-gradient(0deg, rgba(74, 178, 45, 0.43) 0%, rgba(74, 178, 45, 0.43) 100%), url(/textures/green-marble.png)",
+                    backgroundPosition: "-0.111px 0px",
+                    backgroundSize: "100.027% 100%",
+                    backgroundRepeat: "no-repeat",
+                    backgroundColor: "lightgray",
+                  }}
+                  customDarkSquareStyle={{
+                    boxShadow:
+                      "inset 1px 0 0 rgba(226, 213, 124, 0.5), inset 0 1px 0 rgba(226, 213, 124, 0.5)",
+                    backgroundColor: "rgba(223, 239, 252, 0.20)",
+                  }}
+                  customLightSquareStyle={{
+                    boxShadow:
+                      "inset 1px 0 0 rgba(226, 213, 124, 0.5), inset 0 1px 0 rgba(226, 213, 124, 0.5)",
+                    backgroundImage: "url(/textures/white-marble.png)",
+                    backgroundPosition: "50%",
+                    backgroundSize: "cover",
+                    backgroundRepeat: "no-repeat",
+                    backgroundColor: "rgba(255, 255, 255, 0.75)",
+                  }}
+                />
+                <BoardAnnotationCircles
+                  squares={circles}
+                  boardWidth={boardWidth}
+                />
+              </div>
             </div>
           ) : (
             <div className="training-empty">В этом уроке пока нет заданий.</div>

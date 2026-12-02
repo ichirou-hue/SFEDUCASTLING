@@ -453,6 +453,8 @@ _maia3_lock = threading.Lock()
 
 _maia3_loading_lock = threading.Lock()
 
+_maia3_preload_started = False
+
 
 def _maia3_stderr():
     """Куда писать stderr процесса Maia3.
@@ -514,6 +516,35 @@ def _maia3_checkpoint_is_cached(model_id: str) -> bool:
     )
 
 
+def _maia3_base_args() -> list[str]:
+    """Флаги запуска Maia3 из настроек, без выбора локального чекпоинта.
+
+    Вынесено отдельной функцией, чтобы тест мог сверить эти флаги с
+    argparse самого UCI wrapper: незнакомый флаг argparse встречает
+    ``SystemExit(2)``, и движок молча не поднимается. Раньше такой
+    рассинхрон уже случался - флаг отключения WDL в wrapper отсутствовал.
+    """
+
+    from backend.config.settings import settings
+
+    return [
+        "--model",
+        settings.maia3.model_id,
+        "--device",
+        settings.maia3.device,
+        "--use-uci-history",
+        "--history",
+        str(settings.maia3.history),
+        "--elo",
+        str(settings.maia3.default_elo),
+    ]
+
+
+# Приложению нужен только лучший ход, поэтому MultiPV ограничен одним
+# кандидатом. Отдельного флага отключения WDL у wrapper нет.
+MAIA3_SPEED_FLAGS = ["--multipv", "1"]
+
+
 def get_maia3():
     """Возвращает UCI-движок Maia3 или None."""
 
@@ -546,32 +577,44 @@ def get_maia3():
                 sys.executable,
                 "-m",
                 "maia3.uci",
-                "--model",
-                settings.maia3.model_id,
-                "--device",
-                settings.maia3.device,
-                "--use-uci-history",
-                "--history",
-                str(settings.maia3.history),
-                "--elo",
-                str(settings.maia3.default_elo),
+                *_maia3_base_args(),
             ]
 
             if _maia3_checkpoint_is_cached(settings.maia3.model_id):
                 cmd.append("--local-files-only")
 
+            speed_flags = MAIA3_SPEED_FLAGS
+
             if os.name == "nt":
                 stderr_stream = _maia3_stderr()
 
-            _maia3_engine = (
-                chess.engine.SimpleEngine.popen_uci(
-                    cmd,
+            def popen(extra_flags):
+                return chess.engine.SimpleEngine.popen_uci(
+                    cmd + extra_flags,
                     timeout=180,
                     cwd=str(maia3_source),
                     setpgrp=True,
                     stderr=stderr_stream,
                 )
-            )
+
+            try:
+                _maia3_engine = popen(speed_flags)
+            except Exception as exc:
+                # Сабмодуль maia3 может быть старше этих флагов (например,
+                # после git submodule update без нашего коммита), и тогда
+                # движок падает на разборе аргументов. Ходы важнее
+                # ускорения: запускаем как есть, с расчётом WDL.
+                print(
+                    "[Maia3] Запуск с флагами ускорения не удался: "
+                    f"{exc}. Повтор без них."
+                )
+                _maia3_engine = popen([])
+
+            # popen_uci завершает только uci-хендшейк. Чекпоинт грузится
+            # на первый isready, то есть без этого вызова его загрузка
+            # (и прогрев) легла бы на первый ход. ping() дожидается
+            # readyok, поэтому "ready" ниже печатается уже после загрузки.
+            _maia3_engine.ping()
 
             print(
                 "[Maia3] ready: "
@@ -598,6 +641,32 @@ def get_maia3():
                     pass
 
     return _maia3_engine
+
+
+def preload_maia3() -> None:
+    """Готовит движок Maia3 в фоне при старте приложения.
+
+    Импорт torch и загрузка чекпоинта занимают несколько секунд, и без
+    прогрева эту задержку оплачивает первый ход после запуска сервера.
+    Функция не блокирует старт: сбой прогрева ничего не ломает - первый
+    реальный запрос повторит попытку через get_maia3().
+    """
+
+    global _maia3_preload_started
+
+    if _maia3_engine is not None:
+        return
+
+    with _maia3_loading_lock:
+        if _maia3_preload_started or _maia3_engine is not None:
+            return
+        _maia3_preload_started = True
+
+    threading.Thread(
+        target=get_maia3,
+        name="maia3-preload",
+        daemon=True,
+    ).start()
 
 
 def shutdown_maia3():
@@ -654,22 +723,55 @@ def maia3_lock():
     return _maia3_lock
 
 
+# Границы шкалы температуры: до WEAK_ELO включительно играем «шумно»,
+# от STRONG_ELO и выше - точно, между ними температура падает линейно.
+MAIA_TEMP_WEAK_ELO = 800
+MAIA_TEMP_STRONG_ELO = 2000
+MAIA_TEMP_WEAK = 1.0
+MAIA_TEMP_STRONG = 0.5
+
+
 def elo_to_temperature(elo: int) -> float:
-    """Сопоставляет Elo с температурой Maia3."""
+    """Температура сэмплирования хода Maia3 для заданного Elo.
 
-    if elo >= 2400:
-        return 0.0
+    Maia3 обучена предсказывать ходы людей, а уровень передаётся ей отдельным
+    условием (Elo в embedding, интерполяция 0..5000). Идеально было бы держать
+    температуру 1.0 и доверить силу самому Elo, но у чекпоинта 5M Elo-условие
+    работает слабо, а логиты не откалиброваны как вероятности: выборка при
+    1.0 уходит в хвост распределения.
 
-    if elo >= 2000:
-        return 0.3
+    Замеры на 5M-модели (8 позиций, 5 сэмплов на уровень, оценка Stockfish
+    depth 16, средняя потеря в сантипешках):
 
-    if elo >= 1700:
-        return 0.6
+        Temperature 1.0  -> 800: 253 сп, 1500: 13 сп, 2600: 7 сп;
+        Temperature 0.45 -> 800: 14 сп,  1500: 5 сп,  2600: 2 сп.
 
-    if elo >= 1400:
-        return 0.9
+    Отдельный замер на матах в 1 (3 позиции, по 10 сэмплов на уровень): при
+    1.0 движок пропускает мат в 17-20 % случаев на уровнях 800, 1500 и 2600
+    (играет Kf1 или f4 вместо мата), при 0.45-0.6 пропусков нет.
 
-    return 1.2
+    Отсюда шкала: слабому уровню шум нужен (именно он и делает игру слабой -
+    без него 800 играет на 14 сп потери, то есть как 2000), а сильному он
+    вредит, потому что превращается в «не заметил мат в 1». Поэтому
+    температура падает с ростом Elo: 1.0 до 800, 0.5 от 2000, линейно между.
+
+    Контрольная партия 2600 против 800 с этой шкалой, разбор тем же
+    ``review_game``: у 2600 точность 99.4 % и 4.2 сп потери (ни одной ошибки),
+    у 800 - 82.3 % и 86 сп (3 ошибки). Раньше на 2600 разбор давал около 69 %:
+    это и были зевки тактики из-за температуры 1.0.
+
+    Функция оставлена отдельной точкой настройки: если понадобится намеренно
+    ослабить или усилить движок, менять нужно только её.
+    """
+
+    if elo <= MAIA_TEMP_WEAK_ELO:
+        return MAIA_TEMP_WEAK
+
+    if elo >= MAIA_TEMP_STRONG_ELO:
+        return MAIA_TEMP_STRONG
+
+    span = (elo - MAIA_TEMP_WEAK_ELO) / (MAIA_TEMP_STRONG_ELO - MAIA_TEMP_WEAK_ELO)
+    return round(MAIA_TEMP_WEAK + (MAIA_TEMP_STRONG - MAIA_TEMP_WEAK) * span, 3)
 
 
 # =============================================================
@@ -733,6 +835,71 @@ def get_gigachess():
 
 
 # =============================================================
+# CHAT FALLBACK LLM (Chat Completions API)
+# =============================================================
+
+_chat_fallback_client = None
+
+_chat_fallback_lock = threading.Lock()
+
+
+def get_chat_fallback():
+    """Возвращает singleton-клиент резервной LLM для чата."""
+
+    global _chat_fallback_client
+
+    if _chat_fallback_client is not None:
+        return _chat_fallback_client
+
+    with _chat_fallback_lock:
+
+        if _chat_fallback_client is not None:
+            return _chat_fallback_client
+
+        try:
+
+            from backend.config.settings import settings
+            from backend.llm.openai_compat import OpenAICompatClient
+
+            config = settings.chat_fallback
+
+            if not config.base_url or not config.api_key.get_secret_value():
+
+                print(
+                    "[LLMFallback] "
+                    "CHAT_FALLBACK__BASE_URL или "
+                    "CHAT_FALLBACK__API_KEY не заданы"
+                )
+
+                return None
+
+            _chat_fallback_client = OpenAICompatClient(
+                base_url=config.base_url,
+                api_key=config.api_key.get_secret_value(),
+                model=config.model,
+                connect_timeout=config.connect_timeout,
+                read_timeout=config.read_timeout,
+            )
+
+            print(
+                "[LLMFallback] Client ready: "
+                f"{config.base_url} "
+                f"(model={config.model})"
+            )
+
+            return _chat_fallback_client
+
+        except Exception as e:
+
+            print(
+                "[LLMFallback] "
+                f"Ошибка инициализации: {e}"
+            )
+
+            return None
+
+
+# =============================================================
 # LLAVA
 # =============================================================
 
@@ -745,14 +912,50 @@ llava_model = None
 
 knowledge_base = None
 
-KNOWLEDGE_PATH = os.path.abspath(
-    os.path.join(
-        os.path.dirname(__file__),
-        "..",
-        "knowledge",
-        "openings.json",
+
+def _resolve_knowledge_path() -> str:
+    """Путь к openings.json: явный KNOWLEDGE_PATH из .env имеет приоритет.
+
+    На проде файл базы дебютов может лежать вне репозитория или подключаться
+    отдельно - тогда путь задаётся переменной KNOWLEDGE_PATH (он уже описан
+    в backend/config/settings.py, поле ``models.knowledge_path``). Если она
+    не задана, используем файл из репозитория.
+    """
+    try:
+        from backend.config.settings import settings
+
+        configured = settings.models.knowledge_path
+        if configured is not None:
+            path = os.path.abspath(os.path.expanduser(str(configured)))
+            if os.path.exists(path):
+                return path
+            # В .env путь часто пишут относительно корня репозитория
+            # (``knowledge/openings.json``), хотя файл лежит в
+            # ``backend/knowledge``. Проверяем оба варианта, иначе база
+            # молча не загружается при запуске из корня.
+            repo_root = os.path.abspath(
+                os.path.join(os.path.dirname(__file__), "..", "..")
+            )
+            for base in (repo_root, os.path.join(repo_root, "backend")):
+                candidate = os.path.abspath(
+                    os.path.join(base, str(configured))
+                )
+                if os.path.exists(candidate):
+                    return candidate
+            return path
+    except Exception:
+        pass
+    return os.path.abspath(
+        os.path.join(
+            os.path.dirname(__file__),
+            "..",
+            "knowledge",
+            "openings.json",
+        )
     )
-)
+
+
+KNOWLEDGE_PATH = _resolve_knowledge_path()
 
 
 def _attach_russian_names(openings: list) -> int:
@@ -813,6 +1016,13 @@ def load_knowledge():
         _attach_russian_names(openings)
 
         count = len(openings)
+
+        if count == 0:
+            print(
+                "[Knowledge] ПРЕДУПРЕЖДЕНИЕ: файл дебютов загружен, "
+                "но список открытий пуст - /api/knowledge/opening будет "
+                "отвечать «Дебют не найден в базе»."
+            )
 
         print(
             "[Knowledge] "

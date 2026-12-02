@@ -1,6 +1,6 @@
 """GigaCoin balance, reward limits, deduplication and active-day streaks."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 import pytest_asyncio
@@ -17,11 +17,16 @@ from backend.services.gigacoin_service import (
     DAILY_CAP,
     MAIA_WIN_COINS,
     MAIA_DAILY_LOSS_CAP,
+    MAIA_LOSS_COINS,
     PUZZLE_DAILY_CAP,
+    TRAINING_FIRST_CORRECT,
+    TRAINING_REPEAT,
     award_gigacoins,
     charge_maia_loss,
+    maia_loss_penalty,
     maia_win_reward,
     puzzle_reward,
+    training_solve_reward,
 )
 
 
@@ -45,10 +50,33 @@ async def db():
 
 def test_reward_tables_match_the_proposed_difficulty_curve():
     assert [puzzle_reward(rating) for rating in (700, 1199, 1200, 1799, 1800, 2400)] == [1, 1, 2, 2, 3, 3]
-    assert list(MAIA_WIN_COINS.values()) == [2, 3, 4, 5, 7, 10, 14]
+    levels = tuple(range(800, 2601, 100))
+    # Интерфейс предлагает ровно эти уровни Maia3, значит награда и штраф
+    # должны быть определены на каждом из них.
+    assert tuple(MAIA_WIN_COINS) == levels
+    assert tuple(MAIA_LOSS_COINS) == levels
+    wins = [MAIA_WIN_COINS[level] for level in levels]
+    losses = [MAIA_LOSS_COINS[level] for level in levels]
+    assert wins == sorted(wins)
+    assert losses == sorted(losses, reverse=True)
+    assert maia_win_reward(800) == 1
     assert maia_win_reward(1100) == 2
     assert maia_win_reward(2600) == 14
     assert maia_win_reward(3600) == 0  # Stockfish isn't one of Maia's levels.
+    assert maia_loss_penalty(800) == 4
+    assert maia_loss_penalty(2600) == 1
+    assert maia_loss_penalty(3600) == 0
+
+
+def test_training_reward_is_paid_once_per_day():
+    """Повтор задачи в тот же день не приносит монет: только первое решение
+    и возврат на следующий день (иначе серия «уйти-вернуться» фармит валюту)."""
+    today = date(2026, 5, 20)
+    yesterday = date(2026, 5, 19)
+    assert training_solve_reward([], today) == ("training_first", TRAINING_FIRST_CORRECT)
+    assert training_solve_reward([yesterday], today) == ("training_repeat", TRAINING_REPEAT)
+    assert training_solve_reward([today], today) is None
+    assert training_solve_reward([yesterday, today], today) is None
 
 
 def test_game_reward_requires_a_replayed_terminal_result():
@@ -109,12 +137,29 @@ async def test_award_is_idempotent_and_puzzle_rewards_have_their_own_cap(db):
         )
     assert puzzle_total == PUZZLE_DAILY_CAP
 
-    # All ordinary activities share the 50-coin cap; puzzles are included in it.
-    assert await award_gigacoins(session, user, "maia_game", "game-1", 30, now=now) == DAILY_CAP - PUZZLE_DAILY_CAP
+    # Puzzles have a separate daily budget: their coins do not eat into
+    # the 50-coin cap for other activities, and other activities do not
+    # block puzzle rewards before their own 30-coin cap is reached.
+    assert await award_gigacoins(session, user, "maia_game", "game-1", 60, now=now) == DAILY_CAP
     assert await award_gigacoins(session, user, "maia_game", "game-2", 3, now=now) == 0
-    assert user.gigacoins == DAILY_CAP
+    assert user.gigacoins == PUZZLE_DAILY_CAP + DAILY_CAP
     event_count = await session.scalar(select(func.count(GigacoinEvent.id)))
     assert event_count == 22  # 21 reward ledger rows + one daily activity marker.
+
+
+@pytest.mark.asyncio
+async def test_puzzles_keep_rewarding_after_other_daily_cap(db):
+    """Puzzles have their own 30-coin budget, independent of the 50 cap."""
+    session, user = db
+    now = datetime(2026, 10, 21, 9, tzinfo=timezone.utc)
+
+    assert await award_gigacoins(
+        session, user, "training_first", "task-1", DAILY_CAP, now=now
+    ) == DAILY_CAP
+    assert await award_gigacoins(
+        session, user, "puzzle", "puzzle-after-cap", 3, now=now
+    ) == 3
+    assert user.gigacoins == DAILY_CAP + 3
 
 
 @pytest.mark.asyncio

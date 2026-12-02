@@ -11,6 +11,7 @@
 :root {
   --font-ui: "Manrope", "Segoe UI", system-ui, sans-serif;
   --font-display: "Calypso", Georgia, serif;
+  --desktop-workspace-max: 1760px;
 }
 
 * {
@@ -48,8 +49,9 @@ textarea {
   justify-content: stretch;
   align-items: stretch;
   gap: 24px;
-  width: auto;
-  margin: 10px 24px 0;
+  width: calc(100% - 48px);
+  max-width: var(--desktop-workspace-max);
+  margin: 10px auto 0;
   /* Ширину колонок при сворачивании чата анимирует ChatPanel.jsx
      через Web Animations API. CSS-transition здесь нельзя: переход
      между minmax() и 48px браузер делает дискретным скачком. */
@@ -70,7 +72,7 @@ textarea {
   display: flex;
   flex: initial;
   flex-direction: column;
-  gap: 12px;
+  gap: 24px;
   height: auto;
   min-height: 0;
   order: 1;
@@ -90,6 +92,13 @@ textarea {
   overflow: visible;
   order: 0;
   width: 100%;
+}
+
+/* Пустая история не растягивается на всю высоту колонки: иначе под
+   кнопкой «Позиция» остаётся огромное белое поле. Как только появляются
+   ходы, панель снова занимает доступную высоту. */
+.game-history-column > .move-history-panel--empty {
+  flex: 0 0 auto;
 }
 
 .game-history-column > .maia-level-progress {
@@ -131,15 +140,18 @@ textarea {
   white-space: nowrap;
 }
 
+/* Линия стоит ровно посередине между заголовком и чипами. Снизу отступ
+   ровно такой, как задан, а сверху из него вычитаются ~3px межстрочного
+   «воздуха» под строчными буквами заголовка (line-height: 1.15) - иначе
+   зазор до надписи визуально выходит больше, чем до чипов. */
 .maia-level-progress .title-separator {
-  margin: 8px 0 6px;
+  margin: 9px 0 12px;
 }
 
 .maia-level-progress-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
-  margin-top: 10px;
 }
 
 .maia-level-chip {
@@ -341,19 +353,27 @@ textarea {
     scrollbar-gutter: auto;
   }
 
-  /* Строка грида не должна расти из-за intrinsic-высоты колонок:
-     иначе история/чат раздувают её выше экрана, а доска центрируется
-     в этой раздутой строке и визуально уезжает вниз. */
+  /* Игровой блок занимает ровно доступную высоту, а строка грида
+     ограничена (minmax(0, 1fr)). Без этого история ходов растягивала
+     строку по содержимому: список не получал скролл, уходил вниз до
+     бесконечности, а доска после каждого хода пересчитывала высоту и
+     меняла размер. */
   .main-area {
     flex: 1 1 auto;
     min-height: 0;
     grid-template-rows: minmax(0, 1fr);
+    align-items: start;
+    align-content: start;
   }
 
   .main-area > .board-stage,
-  .main-area > .game-history-column,
-  .main-area > .chat-section {
+  .main-area > .game-history-column {
     min-height: 0;
+  }
+
+  .main-area > .chat-section:not(.chat-section--collapsed) {
+    align-self: start;
+    height: clamp(360px, calc(100dvh - 160px), 720px);
   }
 }
 
@@ -368,7 +388,10 @@ textarea {
   justify-content: center;
   flex-wrap: wrap;
   gap: 6px 18px;
-  padding: 7px 16px;
+  /* Снизу на 2px больше: сверху добавляется 1px рамки, а строчные буквы
+     садятся в строке чуть ниже её центра. Так текст встаёт ровно
+     посередине между верхней и нижней границами полосы. */
+  padding: 6px 16px 8px;
   border-top: 1px solid rgba(180, 135, 44, 0.35);
   background: rgba(255, 255, 255, 0.55);
   font-size: 12px;
@@ -390,6 +413,7 @@ textarea {
   justify-content: center;
   gap: 6px 18px;
 }
+.site-footer-mobile-docs { display: none; }
 
 .site-footer-link {
   color: #2f5c36;
@@ -422,7 +446,11 @@ textarea {
 }
 
 .level-test-page > .site-footer {
-  margin-bottom: -26px; /* padding 26px */
+  /* Футер на всю ширину страницы, как на остальных вкладках:
+     отрицательные поля компенсируют горизонтальный padding 26px. */
+  align-self: stretch;
+  margin-right: -26px;
+  margin-left: -26px;
 }
 
 .puzzles-layout > .site-footer {
@@ -480,7 +508,7 @@ textarea {
 }
 
 .topbar-gigacoins:active {
-  transform: translateY(1px);
+  transform: translateY(-1px);
 }
 
 .topbar-gigacoins svg {
@@ -683,6 +711,25 @@ textarea {
    живёт внутри меню профиля. */
 .top-bar-logout-compact {
   display: none;
+  position: relative;
+}
+
+/* Расширяем зону нажатия, не увеличивая видимую кнопку. */
+.top-bar-logout-compact::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+
+.top-bar-logout-icon {
+  display: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 @media (max-width: 640px) {
@@ -721,15 +768,16 @@ textarea {
 }
 
 .board-section {
-  /* Центрируем всю связку «перевес + доска + кнопки» по вертикали
-     относительно колонок истории и чата. */
-  align-self: center;
+  /* Верх карточки доски совпадает с верхом колонок истории и чата,
+     как на странице задач. */
+  align-self: start;
+  position: relative;
   flex: 0 0 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 12px;
   padding: 0;
   order: 2;
@@ -746,27 +794,41 @@ textarea {
   grid-area: board;
 }
 
-/* Строка материального перевеса верхней стороны: живёт над карточкой
-   доски, а не внутри неё. Высота фиксирована - появление перевеса не
-   сдвигает доску и не меняет её рассчитанный размер. */
+/* Обе стороны поимённо показывают материальный перевес в компактной
+   строке над доской. Строка участвует в раскладке, поэтому не уходит
+   под шапку и не требует прокрутки. */
 .board-material-row {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   align-self: stretch;
-  min-height: 24px;
-  /* Соседние элементы секции разделяет gap: 12px; оставляем видимый
-     зазор 6px, чтобы плашка не отрывалась от доски. */
-  margin-bottom: -6px;
+  min-height: 22px;
+  order: -1;
+  gap: 6px;
+  margin: 0 2px -6px;
+}
+
+.board-material-row > .material-display {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 1px 6px;
+  gap: 3px;
+}
+
+.board-material-row .material-piece {
+  width: 14px;
+  height: 14px;
 }
 
 .board-wrapper {
+  order: 0;
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   width: fit-content;
-  /* Карточка не должна вылезать за колонку доски, даже если внутри
-     появится широкий элемент (см. .compare-card ниже). */
+  /* Карточка не должна вылезать за колонку доски. */
   max-width: 100%;
   height: fit-content;
   border-radius: 15px;
@@ -775,6 +837,86 @@ textarea {
   padding: 12px 16px;
   box-sizing: border-box;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
+}
+
+/* --- Пометки на досках (кружочки, как на lichess) --------------------- */
+/* Кружок рисуется отдельным слоем поверх доски: так он виден и на пустой
+   клетке, и поверх фигуры, и не конфликтует с подсветкой react-chessboard.
+   Слой не перехватывает мышь - все клики остаются доске. */
+.board-annotation-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.board-annotation-circle {
+  position: absolute;
+  box-sizing: border-box;
+  border: 4px solid rgba(0, 150, 50, 0.9);
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transform: scale(0.88);
+  animation: boardAnnotationIn 0.12s ease both;
+}
+
+.board-annotation-surface {
+  position: relative;
+}
+
+.chat-board {
+  position: relative;
+}
+
+@keyframes boardAnnotationIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-annotation-circle {
+    animation: none;
+  }
+}
+
+/* Фигуры — это <img>, и браузер по умолчанию умеет выделять их
+   протяжкой мыши и тащить как картинки: можно было «схватить» сразу
+   несколько фигур и утащить их за пределы доски (а при вставке в поле
+   ввода получалась пустая строка — это картинка, а не текст).
+   Перетаскивание фигур обрабатывает сама доска (react-chessboard),
+   поэтому нативное поведение выключаем на всех досках, а не только
+   на игровой: селектор по src не зависит от разметки конкретной
+   страницы. */
+img[src^="/pieces/"] {
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+/* Декоративные иконки, аватары и логотипы не выделяются как текст
+   и не перетаскиваются нативно (защита от «кражи» глифов мышкой). */
+img,
+svg,
+[class*="icon"],
+[class*="avatar"],
+[class*="logo"],
+[aria-hidden="true"] {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.eval-board-surface,
+.chat-board,
+.puzzle-board-wrapper,
+.training-board-wrapper,
+.level-test-board-wrap {
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* Итог партии на главной доске (в духе chess.com):
@@ -1214,23 +1356,27 @@ textarea {
   box-shadow: 0 1px 3px rgba(74, 50, 32, 0.22);
 }
 
-/* Шкала в режиме движка: золотая риска границы становится ярче, чтобы
-   режим отличался от материального без дополнительных подписей. */
-.eval-bar--engine .eval-bar-fill {
-  border-top-color: rgba(201, 154, 62, 1);
-}
-
+/* Ошибка движка - всплывающая плашка поверх доски. Раньше она была
+   в потоке карточки: её появление увеличивало .board-wrapper, размер
+   доски пересчитывался, и поле «прыгало». Абсолютное позиционирование
+   не участвует в раскладке, поэтому доска остаётся неподвижной. */
 .maia-engine-error {
-  width: 100%;
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  left: 10px;
+  z-index: 20;
+  width: auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: 6px 0 8px;
+  margin: 0;
   padding: 9px 12px;
   border: 1px solid rgba(190, 106, 88, 0.5);
   border-radius: 10px;
-  background: rgba(91, 35, 31, 0.88);
+  background: rgba(91, 35, 31, 0.94);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
   color: #ffe3dc;
   font: 12px/1.4 var(--font-ui);
 }
@@ -1258,6 +1404,7 @@ textarea {
 /* Кнопки живут под рамкой доски, как на вкладке «Задачи»: отдельная
    центрированная строка, а не нижняя панель карточки. */
 .controls-row {
+  order: 2;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1287,63 +1434,6 @@ textarea {
   color: #94a3b8;
   padding: 6px 0;
   flex: 1;
-}
-
-/* Легенда сравнения Stockfish и Maia под доской. Раньше была собрана
-   на inline-стилях и в тёмной теме давала светлый текст на светлой
-   плашке. Теперь это обычная карточка в палитре страницы: бумажная
-   поверхность, золотая окантовка и приглушённая подпись. */
-.compare-card {
-  /* width: 0 + min-width: 100% - важный приём: карточка растягивается
-     по ширине доски, но её длинный текст не участвует в расчёте
-     intrinsic-ширины .board-wrapper (у него width: fit-content).
-     Иначе после подсказки плашка сравнения распирала золотую карточку
-     доски шире колонки, и та наезжала на чат. */
-  width: 0;
-  min-width: 100%;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  /* Отступы и шрифт те же, что были у inline-версии: высота карточки
-     участвует в расчёте размера доски, менять её нельзя. */
-  margin-top: 10px;
-  padding: 10px 14px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.87);
-  /* Окантовка рисуется тенью, а не border: так не добавляется 2px
-     к высоте и доска не пересчитывается. */
-  box-shadow:
-    inset 0 0 0 1px rgba(180, 135, 44, 0.55),
-    0 2px 6px rgba(0, 0, 0, 0.12);
-  color: #333;
-  font-family: var(--font-ui);
-  font-size: 15px;
-  line-height: 1.5;
-}
-
-.compare-card__dot {
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  margin-right: 7px;
-  vertical-align: middle;
-}
-
-.compare-card__dot--stockfish {
-  background: #2f8a45;
-}
-
-.compare-card__dot--maia {
-  background: #c9781c;
-}
-
-.compare-card__label {
-  color: #5f4a24;
-}
-
-.compare-card__note {
-  margin-top: 4px;
-  color: #6b6b6b;
 }
 
 /* Скруглённые кнопки в духе вкладки «Задачи»: золотые pill-кнопки
@@ -1417,15 +1507,9 @@ textarea {
   opacity: 0.65;
 }
 
-/* Переключатель шкалы: «Материал / Движок». Живёт в панели управления
-   доской - на самой шкале кнопка больше не нужна. */
-.ctrl-btn--eval-mode {
-  display: inline-block;
-}
-
 @media (max-width: 1150px) {
   /* Кнопки под доской на узком экране переносятся, а не вылезают
-     за край: к переключателю шкалы добавляется ещё одна плашка. */
+     за край. */
   .controls-actions {
     gap: 10px;
   }
@@ -1433,10 +1517,6 @@ textarea {
   .ctrl-btn {
     padding: 9px 18px;
     font-size: 15px;
-  }
-
-  .ctrl-btn--eval-mode {
-    min-width: 0;
   }
 }
 
@@ -1637,6 +1717,9 @@ textarea {
 
   /* Скруглённые углы: содержимое не должно вылезать за рамку. */
   overflow: hidden;
+
+  /* Каталог дебютов позиционируется поверх ленты сообщений. */
+  position: relative;
 }
 
 /* --- Свёрнутый чат --- */
@@ -1753,17 +1836,6 @@ textarea {
   color: #3f6a46;
 }
 
-/* Подпись читается снизу вверх - вертикальная, чтобы влезть в 48px. */
-.chat-strip-title {
-  margin: auto 0;
-  writing-mode: vertical-rl;
-  font-family: var(--font-ui);
-  font-size: 13px;
-  letter-spacing: 0.06em;
-  color: #456b4b;
-  white-space: nowrap;
-}
-
 /* --- Шапка чата --- */
 .chat-header {
   padding: 16px 24px 14px;
@@ -1815,14 +1887,13 @@ textarea {
 }
 
 .chat-avatar-glyph {
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 44px;
   height: 44px;
   box-sizing: border-box;
-  /* Глиф коня стоит на baseline и визуально уезжает вверх. Небольшой
-     верхний отступ возвращает его в геометрический центр рамки. */
-  padding-top: 0.35em;
+  padding: 0;
   border: 1px solid rgba(34, 90, 115, 0.2);
   border-radius: 12px;
   background: rgba(34, 90, 115, 0.08);
@@ -1830,6 +1901,21 @@ textarea {
   font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", serif;
   font-size: 32px;
   line-height: 1;
+}
+/* Глиф центрируется флексом, без translate-подгонок: раньше сдвиг
+   -1/-2px был рассчитан на один размер и «съезжал» на мобильном,
+   где блок и шрифт меньше. */
+.chat-avatar-glyph > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  line-height: 1;
+  /* Оптический центр глифа: у ♘ чернила находятся выше середины em-бокса.
+     Сдвиг в em масштабируется вместе со шрифтом (32px на десктопе,
+     26px на мобильном), поэтому иконка не съезжает ни на одном размере. */
+  transform: translateY(0.2em);
 }
 
 .chat-title-block {
@@ -1904,6 +1990,352 @@ textarea {
 .chat-collapse-btn:focus-visible {
   outline: 2px solid rgba(47, 92, 54, 0.55);
   outline-offset: 2px;
+}
+
+.chat-collapse-icon {
+  display: block;
+}
+
+/* Кнопки в шапке: каталог дебютов + свернуть. */
+.chat-header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
+  justify-self: end;
+}
+
+.chat-catalog-toggle {
+  font-size: 15px;
+}
+
+/* --- Каталог дебютов поверх ленты сообщений --- */
+/* Каталог собран из тех же материалов, что панель чата и история ходов:
+   плотная поверхность, золотой кант, тонкий волосок под шапкой. Все
+   цвета вынесены в токены - светлая тема задаёт значения по умолчанию,
+   а theme.css (data-theme="dark") и light.css переопределяют только их. */
+.chat-catalog {
+  /* Поверхность непрозрачная: каталог - модальный слой поверх ленты,
+     и поле ввода не должно просвечивать сквозь список. */
+  --catalog-surface: linear-gradient(145deg, #fffdf8 0%, #f9f4e9 100%);
+  --catalog-border: rgba(180, 135, 44, 0.55);
+  --catalog-shadow:
+    0 18px 44px rgba(48, 65, 52, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --catalog-ink: #2f4b35;
+  --catalog-ink-strong: #20332d;
+  --catalog-muted: #7d8478;
+  --catalog-gold: #826125;
+  --catalog-gold-soft: rgba(169, 133, 63, 0.12);
+  --catalog-line: rgba(160, 124, 54, 0.28);
+  --catalog-hairline: rgba(180, 135, 44, 0.34);
+  --catalog-input: rgba(255, 253, 248, 0.92);
+  --catalog-hover: rgba(131, 183, 135, 0.16);
+  --catalog-hover-border: rgba(63, 122, 81, 0.32);
+  --catalog-focus-border: #3f7a51;
+  --catalog-focus-ring: rgba(63, 122, 81, 0.16);
+  --catalog-scroll: rgba(63, 122, 81, 0.45);
+  --catalog-error: #9a3f38;
+
+  position: absolute;
+  inset: 62px 12px 12px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--catalog-border);
+  border-radius: 22px;
+  background: var(--catalog-surface);
+  box-shadow: var(--catalog-shadow);
+  color: var(--catalog-ink);
+  overflow: hidden;
+  animation: chatCatalogIn 0.18s ease both;
+}
+
+@keyframes chatCatalogIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.chat-catalog-header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+  padding: 14px 16px 12px;
+  color: var(--catalog-ink-strong);
+  font-size: 15px;
+}
+
+/* Тот же золотой волосок, что под шапкой чата. */
+.chat-catalog-header::after {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--catalog-hairline) 22%,
+    var(--catalog-hairline) 78%,
+    transparent 100%
+  );
+}
+
+.chat-catalog-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.chat-catalog-title strong {
+  overflow: hidden;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-catalog-count {
+  flex-shrink: 0;
+  min-width: 22px;
+  padding: 1px 7px;
+  border: 1px solid var(--catalog-line);
+  border-radius: 999px;
+  background: var(--catalog-gold-soft);
+  color: var(--catalog-gold);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-catalog-close {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--catalog-line);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--catalog-gold);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.chat-catalog-close:hover {
+  border-color: var(--catalog-gold);
+  background: var(--catalog-gold-soft);
+  color: var(--catalog-ink-strong);
+}
+
+.chat-catalog-close:focus-visible {
+  outline: 2px solid var(--catalog-focus-border);
+  outline-offset: 2px;
+}
+
+.chat-catalog-search-field {
+  position: relative;
+  flex-shrink: 0;
+  margin: 0 14px;
+}
+
+.chat-catalog-search-icon {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  width: 16px;
+  height: 16px;
+  color: var(--catalog-muted);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.chat-catalog-search {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px 0 36px;
+  border: 1px solid var(--catalog-line);
+  border-radius: 12px;
+  background: var(--catalog-input);
+  color: var(--catalog-ink-strong);
+  font: inherit;
+  font-size: 13px;
+  transition:
+    border-color 0.16s ease,
+    background 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.chat-catalog-search::placeholder {
+  color: var(--catalog-muted);
+}
+
+.chat-catalog-search:focus {
+  outline: none;
+  border-color: var(--catalog-focus-border);
+  box-shadow: 0 0 0 3px var(--catalog-focus-ring);
+}
+
+.chat-catalog-list {
+  flex: 1;
+  min-height: 0;
+  margin-top: 10px;
+  padding: 0 8px 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--catalog-scroll) transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chat-catalog-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.chat-catalog-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.chat-catalog-list::-webkit-scrollbar-thumb {
+  background: var(--catalog-scroll);
+  border-radius: 10px;
+}
+
+.chat-catalog-item {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: center;
+  gap: 0 10px;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease;
+}
+
+.chat-catalog-item:hover {
+  background: var(--catalog-hover);
+  border-color: var(--catalog-hover-border);
+}
+
+.chat-catalog-item:focus-visible {
+  outline: 2px solid var(--catalog-focus-border);
+  outline-offset: 1px;
+}
+
+/* ECO - золотая плашка слева: чёткая колонка кодов, по которой легко
+   скользить взглядом. */
+.chat-catalog-eco {
+  grid-row: 1 / span 2;
+  align-self: center;
+  justify-self: start;
+  min-width: 44px;
+  padding: 3px 6px;
+  border: 1px solid var(--catalog-line);
+  border-radius: 7px;
+  background: var(--catalog-gold-soft);
+  color: var(--catalog-gold);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-catalog-name {
+  overflow: hidden;
+  color: var(--catalog-ink-strong);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-catalog-line {
+  overflow: hidden;
+  color: var(--catalog-muted);
+  font-size: 11px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-catalog-note {
+  padding: 12px 8px;
+  color: var(--catalog-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.chat-catalog-note--error {
+  color: var(--catalog-error);
+}
+
+.chat-catalog-note--loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.chat-catalog-note--loading::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--catalog-line);
+  border-top-color: var(--catalog-gold);
+  border-radius: 50%;
+  animation: chatCatalogSpin 0.8s linear infinite;
+}
+
+@keyframes chatCatalogSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-catalog,
+  .chat-catalog-note--loading::before {
+    animation: none;
+  }
 }
 
 /* --- Лента сообщений --- */
@@ -2202,6 +2634,27 @@ textarea {
   cursor: default;
 }
 
+/* Кнопка действия под сообщением чата: например, «Выбрать линию» после
+   того, как ассистент назвал дебют на доске. */
+.chat-msg .msg-action-btn {
+  margin-top: 8px;
+  padding: 8px 14px;
+  background: rgba(255, 253, 248, 0.9);
+  border: 1px solid rgba(180, 135, 44, 0.55);
+  border-radius: 12px;
+  color: #4a3220;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s, box-shadow 0.2s;
+}
+
+.chat-msg .msg-action-btn:hover {
+  background: #fffdf8;
+  border-color: rgba(180, 135, 44, 0.85);
+  box-shadow: 0 1px 4px rgba(74, 50, 32, 0.12);
+}
+
 /* ========================================= */
 /*       Р›Р•Р’РђРЇ РџРђРќР•Р›Р¬: РРЎРўРћР РРЇ РҐРћР”РћР’         */
 /* ========================================= */
@@ -2220,15 +2673,23 @@ textarea {
   box-sizing: border-box;
   order: 1;
 }
-/* РќР°СЃС‚СЂРѕР№РєР° СЃР°РјРѕРіРѕ СЃРїРёСЃРєР° С…РѕРґРѕРІ */
+/* Настройка самого списка ходов.
+   Раньше список был жёстко ограничен 200px (~5 строк): в партии из
+   шести ходов первый ход уезжал за верхнюю границу, а в растянутой
+   панели между списком и карточкой игроков оставалась пустота.
+   Теперь список занимает всю свободную высоту панели, а при
+   переполнении по-прежнему прокручивается. */
 .move-list {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
-  max-height: 200px; /* Примерно пять строк истории по 36px. */
-  /* Keep the controls at the bottom when the capped list leaves free space. */
-  margin-bottom: auto;
+  max-height: none;
+  margin-bottom: 0;
   overflow-y: auto;
-  padding-right: 8px;
+  /* Список шире не становится, но и не сдвигается влево из-за места
+     под скроллбар: резервируем его с обеих сторон, поэтому колонки
+     ходов остаются по центру под ромбом заголовка. */
+  padding-right: 0;
+  scrollbar-gutter: stable both-edges;
 }
 
 /* РЎС‚РёР»РёР·Р°С†РёСЏ СЃРєСЂРѕР»Р»Р±Р°СЂР° РґР»СЏ Chrome, Edge, Safari */
@@ -2262,46 +2723,99 @@ textarea {
   box-sizing: border-box;
 }
 
-/* --- Р‘Р»РѕРє РїСЂРѕС„РёР»СЏ --- */
+/* --- Блок профиля ---
+   Две строки карточки: соперник сверху, игрок снизу. В узкой колонке
+   истории горизонтальная компоновка не помещалась: имена уезжали за
+   рамку, а медальоны прилипали к краям. Вертикальный стек читается
+   ровно и оставляет место рейтингу справа. */
 .player-info {
   display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 2px;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0;
   position: relative;
-  border-radius: 999px;
-  /* Чистая двухцветная заливка вместо размытого диагонального градиента:
-     своя половина с зелёным подтоном, половина соперника - тёплая бумага.
-     Стык приходится ровно под жетоном VS. */
+  border-radius: 22px;
+  /* Соперник сверху (тёплая бумага), игрок снизу (зелёный подтон) -
+     как верхняя и нижняя половины доски. */
   background: linear-gradient(
-    90deg,
-    rgba(131, 183, 135, 0.42) 0%,
-    rgba(131, 183, 135, 0.16) 45%,
-    rgba(255, 253, 248, 0.94) 55%,
-    rgba(255, 253, 248, 0.94) 100%
+    180deg,
+    rgba(255, 253, 248, 0.94) 0%,
+    rgba(255, 253, 248, 0.94) 46%,
+    rgba(131, 183, 135, 0.2) 54%,
+    rgba(131, 183, 135, 0.42) 100%
   );
   border: 2px solid rgba(180, 135, 44, 0.5);
   box-shadow:
     0 1px 4px rgba(74, 50, 32, 0.12),
     inset 0 1px 0 rgba(255, 255, 255, 0.6);
-  padding: 6px 8px;
+  padding: 4px 10px;
   /* Живёт под списком ходов: отступ сверху от списка, снизу - до навигации. */
-  margin: 14px 0 18px;
+  margin: 12px 0 14px;
   width: 100%;
-  min-height: 58px;
+  min-height: 0;
   flex-shrink: 0;
   box-sizing: border-box;
 }
-/* Р-РґРµСЃСЊ РјРѕР¶РЅРѕ РґРѕР±Р°РІРёС‚СЊ СЃС‚РёР»Рё С€СЂРёС„С‚РѕРІ РґР»СЏ .player-names РїРѕ РґР°РЅРЅС‹Рј РёР· Dev Mode */
 
-/* --- РЎРїРёСЃРѕРє С…РѕРґРѕРІ (С‡РµСЂРµРґРѕРІР°РЅРёРµ С†РІРµС‚РѕРІ РєР°Рє РЅР° РјР°РєРµС‚Рµ) --- */
+/* Тонкая линия между соперником и игроком: рвём её по центру, чтобы
+   она не проходила под жетоном VS. */
+.player-info::before,
+.player-info::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  height: 1px;
+}
+
+.player-info::before {
+  left: 20px;
+  right: calc(50% + 20px);
+  background: linear-gradient(
+    90deg,
+    rgba(180, 135, 44, 0) 0%,
+    rgba(180, 135, 44, 0.4) 100%
+  );
+}
+
+.player-info::after {
+  right: 20px;
+  left: calc(50% + 20px);
+  background: linear-gradient(
+    90deg,
+    rgba(180, 135, 44, 0.4) 0%,
+    rgba(180, 135, 44, 0) 100%
+  );
+}
+
+.player-info__row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 0;
+}
+
+.player-info__row--opponent {
+  padding-bottom: 5px;
+}
+
+.player-info__row--self {
+  padding-top: 5px;
+}
+
+/* --- Список ходов (чередование цветов как на макете) --- */
 .move-pair {
   position: relative;
   display: flex;
   align-items: center;
   height: auto;
   min-height: 36px;
-  padding: 5px 3px;
+  /* Справа резервируем столько же, сколько занимает номер хода слева:
+     две колонки ходов остаются симметричными относительно центра, и
+     ромб под заголовком попадает ровно между ними. */
+  padding: 5px 27px 5px 3px;
   font-family: var(--font-ui);
   font-size: clamp(13px, 1.05vw, 15px);
   line-height: 1.25;
@@ -2351,22 +2865,26 @@ textarea {
 .move-pair .num {
   flex: 0 0 24px;
   width: 24px;
+  min-width: 0;
   padding-inline: 0;
   color: #555;
   font-size: 13px;
+  text-align: left;
 }
 .move-pair .move-w {
   flex: 1 1 0;
   min-width: 0;
   white-space: nowrap;
-  text-align: left; /* Р‘РµР»С‹Рµ С…РѕРґС‹ РїСЂРёР¶Р°С‚С‹ РІР»РµРІРѕ (РїРѕРґ Р’С‹) */
+  justify-content: flex-start;
+  text-align: left; /* Белые ходы начинаются с одного x */
   padding-inline: 4px;
 }
 .move-pair .move-b {
   flex: 1 1 0;
   min-width: 0;
   white-space: nowrap;
-  text-align: right; /* Р§РµСЂРЅС‹Рµ С…РѕРґС‹ РїСЂРёР¶Р°С‚С‹ РІРїСЂР°РІРѕ (РїРѕРґ Maia 2) */
+  justify-content: flex-end;
+  text-align: right; /* Чёрные ходы заканчиваются на одном x */
   padding-inline: 4px;
 }
 
@@ -2633,35 +3151,33 @@ textarea {
 .player-name,
 .bot-name {
   font-family: var(--font-ui);
-  font-size: clamp(13px, 0.9vw, 16px);
+  font-size: clamp(12px, 0.85vw, 14px);
   line-height: 1.15;
   white-space: nowrap;
 }
 
-.bot-name {
-  text-align: right;
-}
+/* VS - жетон на разделительной линии между строками соперника и игрока. */
 .vs-text {
-  display: flex;
-  align-items: center;
-  justify-content: center;
   position: absolute;
   left: 50%;
   top: 50%;
-  transform: translate(-50%, -50%);
   z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 28px;
-  height: 28px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: rgba(255, 253, 248, 0.96);
+  height: 18px;
+  margin: 0;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  background: rgba(255, 253, 248, 0.97);
   border: 1px solid rgba(180, 135, 44, 0.6);
   box-shadow: 0 1px 2px rgba(74, 50, 32, 0.16);
   font-family: var(--font-ui);
-  font-size: 12px;
-  letter-spacing: 0.02em;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
   color: #8a6a26;
-  margin: 0;
 }
 
 /* РЎС‚РёР»РёР·Р°С†РёСЏ Р°РІР°С‚Р°СЂРѕРє (РµСЃР»Рё С‚С‹ РЅРµ СЌРєСЃРїРѕСЂС‚РёСЂСѓРµС€СЊ РёС… СЃ С„РѕРЅРѕРј) */
@@ -2670,13 +3186,13 @@ textarea {
   /* Медальоны: иконка в цветном круге с золотым колечком.
      user-icon.svg нарисован белым, bot-icon.svg - тёмным,
      поэтому фон у них разный. */
-  width: clamp(26px, 1.7vw, 32px);
-  height: clamp(26px, 1.7vw, 32px);
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   object-fit: contain;
   flex-shrink: 0;
   box-sizing: border-box;
-  padding: 6px;
+  padding: 5px;
   border: 2px solid rgba(180, 135, 44, 0.55);
 }
 
@@ -2690,27 +3206,35 @@ textarea {
 }
 .player-details {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  /* Ширина по содержимому: рейтинг и имя не должны сжиматься. */
-  flex: 0 0 auto;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  /* Тянется на всю ширину карточки: имя слева, рейтинг справа,
+     как в привычной строке игрока. */
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .bot-details {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  flex: 0 0 auto;
-  margin-left: auto;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: 0;
 }
 .player-rating,
 .bot-rating {
   /* Рейтинг - вторичная строка: спокойнее и мельче имени. */
   font-family: var(--font-ui);
-  font-size: 10.5px;
+  font-size: 10px;
   letter-spacing: 0.03em;
   color: #837053;
   line-height: 1;
-  margin-bottom: 3px;
+  margin-top: 0;
+  margin-bottom: 0;
   white-space: nowrap;
 }
 
@@ -2916,6 +3440,19 @@ textarea {
   color: #333;
 }
 
+/* Вход: бренд-панели нет, остаётся только форма. Карточка сжимается
+   до её ширины и центрируется оверлеем, а не растягивается на 1040px. */
+.auth-card--login {
+  grid-template-columns: minmax(0, 1fr);
+  width: 460px;
+  min-height: 0;
+  max-width: min(94vw, 460px);
+}
+
+.auth-card--login .auth-side--form {
+  padding: 48px 44px 40px;
+}
+
 /* --- Панели --- */
 .auth-side {
   padding: 40px 36px;
@@ -2968,6 +3505,10 @@ textarea {
 .auth-side--brand .auth-subtitle {
   max-width: none;
   text-wrap: pretty;
+}
+/* Заголовок шага регистрации по центру левой панели. */
+.auth-side--brand .auth-title {
+  text-align: center;
 }
 
 /* --- Секция импорта --- */
@@ -3576,12 +4117,13 @@ textarea {
   /* Жёсткие 3 колонки: инфо | доска | чат. Чат всегда справа и никогда
      не переносится вниз - переполнение чинилось именно переносом. */
   display: grid;
-  grid-template-columns: minmax(300px, clamp(310px, 22vw, 370px)) minmax(0, 1fr) minmax(320px, min(28vw, 520px));
+  --puzzle-info-column: minmax(300px, clamp(310px, 22vw, 370px));
+  grid-template-columns: var(--puzzle-info-column) minmax(0, 1fr) minmax(320px, min(28vw, 520px));
   gap: 24px;
   align-items: stretch;
   width: 100%;
-  max-width: 100%;
-  margin: 0;
+  max-width: var(--desktop-workspace-max);
+  margin: 0 auto;
   box-sizing: border-box;
   flex: 0 0 auto;
   min-height: 0;
@@ -3591,7 +4133,9 @@ textarea {
 
 @media (min-width: 1451px) {
   .puzzles-layout {
-    grid-auto-rows: var(--puzzle-board-row-height, auto);
+    /* Строка не ниже доски, но растёт, если инфо-панели нужно больше
+       места: так каталог задачи никогда не превращается в скролл-контейнер. */
+    grid-auto-rows: minmax(var(--puzzle-board-row-height, auto), max-content);
   }
 }
 
@@ -3626,12 +4170,51 @@ textarea {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 14px;
+  gap: clamp(8px, 1.3vh, 14px);
   max-height: none;
-  overflow-x: hidden;
-  overflow-y: visible;
+  /* Панель не должна становиться скролл-контейнером: при overflow-x:
+     hidden и overflow-y: visible последняя ось вычисляется как auto,
+     и карточка получает невидимый внутренний скролл. Все элементы
+     сжимаются и помещаются целиком. */
+  overflow: visible;
   scrollbar-width: none;
-  justify-content: flex-start;
+  /* Если панель выше своего содержимого (колонка растянута под доску),
+     свободное место распределяется между блоками, а не собирается в один
+     пустой провал посередине. */
+  justify-content: space-between;
+}
+
+/* В левой колонке задач расстояние между карточками задаёт flex-gap.
+   У кросс-ссылки свой margin-top для других контекстов — здесь он
+   удваивал зазор перед кнопкой «Пройти урок по теме», поэтому
+   обнуляем его только внутри панели. */
+.puzzle-info-panel .learning-crosslink--compact {
+  margin-top: 0;
+}
+
+/* Низкое окно: «Найдите лучший ход» дублирует подсказку индикатора, а
+   пояснение режима - необязательный текст. Прячем их, чтобы карточка
+   задачи помещалась целиком и не превращалась в скролл-контейнер. */
+@media (max-height: 720px) {
+  .puzzle-info-panel {
+    gap: 8px;
+    padding-top: 14px;
+    padding-bottom: 14px;
+  }
+
+  .puzzle-info-panel .puzzle-instruction,
+  .puzzle-mode-card p {
+    display: none;
+  }
+}
+
+/* Низкое, но широкое окно: поджимаем внешние отступы раскладки, чтобы
+   панель, доска и футер помещались в экран без прокрутки страницы. */
+@media (min-width: 761px) and (max-height: 720px) {
+  .puzzles-layout {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
 }
 
 .puzzle-info-heading {
@@ -3655,6 +4238,67 @@ textarea {
   text-transform: uppercase;
 }
 
+/* Плашка «Задача дня» над темой: ежедневный набор стоит первым в списке. */
+.puzzle-daily-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 5px;
+  padding: 3px 10px;
+  border: 1px solid rgba(180, 135, 44, 0.5);
+  border-radius: 999px;
+  background: rgba(180, 135, 44, 0.14);
+  color: #80652f;
+  font: 700 10px/1.2 var(--font-ui);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+/* Строка «Задачи дня: N» с переходом к набору. */
+.puzzle-daily-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid rgba(180, 135, 44, 0.35);
+  border-radius: 12px;
+  background: rgba(180, 135, 44, 0.08);
+}
+
+.puzzle-daily-note-text {
+  min-width: 0;
+  color: #6b5a34;
+  font: 600 12px/1.3 var(--font-ui);
+}
+
+.puzzle-daily-note-text b {
+  color: #80652f;
+  font-weight: 700;
+}
+
+.puzzle-daily-note-btn {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border: 1px solid rgba(180, 135, 44, 0.55);
+  border-radius: 999px;
+  background: transparent;
+  color: #80652f;
+  font: 600 11px/1.2 var(--font-ui);
+  cursor: pointer;
+}
+
+.puzzle-daily-note-btn:hover,
+.puzzle-daily-note-btn:focus-visible {
+  background: rgba(180, 135, 44, 0.16);
+}
+
+.puzzle-daily-note-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .puzzle-theme-name {
   margin-top: 4px;
   font-family: var(--font-display);
@@ -3667,7 +4311,7 @@ textarea {
 
 .puzzle-instruction {
   color: #46534d;
-  font: 600 13px/1.4 var(--font-ui);
+  font: 600 12px/1.35 var(--font-ui);
 }
 
 .puzzle-turn-indicator {
@@ -3675,9 +4319,9 @@ textarea {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   width: 100%;
-  padding: 14px 18px;
+  padding: 10px 16px;
   border: 1px solid rgba(34, 90, 115, 0.3);
   border-radius: 14px;
   background: rgba(34, 90, 115, 0.08);
@@ -3712,79 +4356,57 @@ textarea {
 }
 
 .puzzle-turn-indicator-main {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 750;
   text-transform: uppercase;
   letter-spacing: .04em;
 }
 
 .puzzle-turn-indicator-help {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 500;
   text-transform: none;
   letter-spacing: 0;
 }
 
-.puzzle-moves-summary {
+/* Три ключевых числа задачи в одну строку: так карточка занимает
+   заметно меньше высоты, чем отдельные блок «осталось ходов» и две
+   плитки статистики. */
+.puzzle-stats-strip {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, .7fr);
   width: 100%;
-  min-height: 78px;
-  align-items: center;
-  justify-items: center;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
-  padding: 10px 12px;
-  border-radius: 14px;
+}
+
+.puzzle-stat {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid rgba(34, 90, 115, .12);
+  border-radius: 12px;
   background: rgba(34, 90, 115, .07);
-  color: #65706a;
-  font: 600 12px/1.25 var(--font-ui);
   text-align: center;
 }
 
-.puzzle-moves-summary > span {
-  max-width: 13ch;
-  font-size: 13px;
-  line-height: 1.35;
-}
-
-.puzzle-moves-left-count {
-  font-family: var(--font-ui);
-  font-size: 48px;
-  color: #225a73;
-  font-weight: normal;
-  line-height: 1;
-  font-variant-numeric: lining-nums;
-}
-
-.puzzle-quick-stats {
-  display: grid;
-  width: 100%;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.puzzle-quick-stat {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid rgba(34, 90, 115, .1);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, .45);
-}
-
-.puzzle-quick-stat span {
+.puzzle-stat span {
   color: #77817b;
-  font: 600 11px/1.3 var(--font-ui);
+  font: 600 10.5px/1.25 var(--font-ui);
 }
 
-.puzzle-quick-stat strong {
-  color: #34483e;
-  font: 700 21px/1.15 var(--font-ui);
+.puzzle-stat strong {
+  color: #225a73;
+  font: 700 19px/1.15 var(--font-ui);
   font-variant-numeric: tabular-nums;
 }
 
-.puzzle-quick-stat strong.puzzle-streak-value--hot {
+.puzzle-stat strong.puzzle-moves-left-count {
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.puzzle-stat strong.puzzle-streak-value--hot {
   color: #b3541e;
 }
 
@@ -3794,9 +4416,9 @@ textarea {
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  gap: 7px;
-  margin-top: auto;
-  padding: 12px;
+  gap: 6px;
+  margin-top: 0;
+  padding: 10px 12px;
   border: 1px solid rgba(180, 135, 44, .3);
   border-radius: 16px;
   background: rgba(201, 169, 110, .12);
@@ -3804,7 +4426,7 @@ textarea {
 
 .puzzle-mode-card-heading {
   display: grid;
-  gap: 3px;
+  gap: 1px;
 }
 
 .puzzle-mode-card-heading span {
@@ -3816,21 +4438,34 @@ textarea {
 
 .puzzle-mode-card-heading strong {
   color: #34483e;
-  font: 700 15px/1.25 var(--font-ui);
+  font: 700 14px/1.25 var(--font-ui);
 }
 
-.puzzle-mode-card p,
+.puzzle-mode-card p {
+  color: #68736c;
+  font: 500 11.5px/1.35 var(--font-ui);
+}
+
+/* Уровень и сложность - одной строкой, чтобы карточка режима не
+   разрасталась в высоту. */
+.puzzle-mode-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 10px;
+}
+
 .puzzle-mode-level,
 .puzzle-mode-difficulty {
   color: #68736c;
-  font: 500 12px/1.4 var(--font-ui);
+  font: 500 11.5px/1.35 var(--font-ui);
 }
 
 .puzzle-mode-card button {
   width: 100%;
   min-width: 0;
-  min-height: 42px;
-  padding: 8px 10px;
+  min-height: 38px;
+  padding: 6px 10px;
   border: 1px solid rgba(180, 135, 44, .4);
   border-radius: 10px;
   background: rgba(255, 255, 255, .72);
@@ -3890,7 +4525,7 @@ textarea {
 
 .puzzle-nav-btn {
   width: 44px;
-  height: 40px;
+  height: 36px;
   border: 1px solid #c9a96e;
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.7);
@@ -3926,7 +4561,7 @@ textarea {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 12px;
 }
 
@@ -3961,7 +4596,7 @@ textarea {
   box-shadow: 0 0 24px rgba(131, 183, 135, 0.45), 0 2px 4px rgba(0, 0, 0, 0.25);
 }
 
-.puzzle-promotion-overlay {
+.promotion-overlay {
   position: absolute;
   inset: 0;
   z-index: 30;
@@ -3973,7 +4608,7 @@ textarea {
   backdrop-filter: blur(5px);
 }
 
-.puzzle-promotion-dialog {
+.promotion-dialog {
   display: grid;
   width: min(100%, 440px);
   gap: 10px;
@@ -3986,22 +4621,22 @@ textarea {
   text-align: center;
 }
 
-.puzzle-promotion-dialog h2 {
+.promotion-dialog h2 {
   font: 700 clamp(18px, 3vw, 22px)/1.25 var(--font-ui);
 }
 
-.puzzle-promotion-dialog > p {
+.promotion-dialog > p {
   color: #bdc4c0;
   font: 500 12px/1.4 var(--font-ui);
 }
 
-.puzzle-promotion-options {
+.promotion-options {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
-.puzzle-promotion-options button {
+.promotion-options button {
   display: grid;
   place-items: center;
   gap: 3px;
@@ -4017,21 +4652,21 @@ textarea {
   transition: background-color .15s ease, transform .15s ease, border-color .15s ease;
 }
 
-.puzzle-promotion-options button:hover,
-.puzzle-promotion-options button:focus-visible {
+.promotion-options button:hover,
+.promotion-options button:focus-visible {
   border-color: #e5c27d;
   background: rgba(213, 180, 118, .18);
   outline: none;
   transform: translateY(-1px);
 }
 
-.puzzle-promotion-options img {
+.promotion-options img {
   width: 42px;
   height: 42px;
   object-fit: contain;
 }
 
-.puzzle-promotion-cancel {
+.promotion-cancel {
   justify-self: center;
   padding: 5px 12px;
   border: 0;
@@ -4145,42 +4780,71 @@ textarea {
   box-shadow: 0 6px 18px rgba(201, 169, 110, 0.28);
 }
 
-.puzzle-result {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  width: 100%;
-  height: 72px;
-  overflow: hidden;
-  font-family: var(--font-ui);
-  font-size: 18px;
-  padding: 10px 20px;
-  border-radius: 12px;
-  text-align: center;
-  max-width: 100%;
-}
-.puzzle-result--empty { visibility: hidden; }
-.puzzle-result--success {
-  background: rgba(131, 183, 135, 0.35);
-  color: #2f5c36;
-  border: 1px solid rgba(131, 183, 135, 0.6);
-}
-.puzzle-result--error {
-  background: rgba(220, 120, 100, 0.2);
-  color: #8b3a2a;
-  border: 1px solid rgba(220, 120, 100, 0.4);
-}
-.puzzle-result--hint {
-  background: rgba(201, 169, 110, 0.25);
-  color: #6b5a2e;
-  border: 1px solid rgba(201, 169, 110, 0.5);
-}
-
 .puzzle-controls {
   display: flex;
   gap: 16px;
   margin-top: 4px;
+}
+
+/*
+ * Плашка «неверный ход»: лежит поверх доски, а не в потоке. В потоке она
+ * добавляла строку в колонку доски, размер доски пересчитывался, и она
+ * заметно прыгала - ровно то, чего избегали для подсказки.
+ */
+.puzzle-move-error {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 24px);
+  padding: 10px 18px;
+  border: 1px solid rgba(190, 70, 60, 0.55);
+  border-radius: 30px;
+  background: rgba(255, 246, 244, 0.97);
+  color: #8d2b23;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 8px 22px rgba(30, 10, 8, 0.28);
+  pointer-events: none;
+  animation: puzzle-move-error-in 160ms ease-out;
+}
+
+.puzzle-move-error-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgba(190, 70, 60, 0.85);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+@keyframes puzzle-move-error-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .puzzle-move-error {
+    animation: none;
+  }
 }
 
 .puzzle-ctrl-btn {
@@ -4284,7 +4948,7 @@ textarea {
    (48px) плюс отступ 24px, а освободившаяся ширина уходит доске -
    ровно как на главной странице. */
 .puzzles-layout--chat-collapsed {
-  grid-template-columns: minmax(210px, 250px) minmax(0, 1fr) 48px;
+  grid-template-columns: var(--puzzle-info-column) minmax(0, 1fr) 48px;
 }
 
 /* Узкий экран: раскладка в одну колонку, свёрнутый чат не должен
@@ -4602,6 +5266,14 @@ textarea {
   filter: grayscale(0.15);
 }
 
+/* Модуль выше Elo-корзины пользователя: карточка видна, но закрыта. */
+.training-module-node--locked {
+  opacity: 0.62;
+  cursor: not-allowed;
+  filter: grayscale(0.3);
+  border-style: dashed;
+}
+
 .training-module-node-icon {
   flex-shrink: 0;
   font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", sans-serif;
@@ -4630,7 +5302,7 @@ textarea {
   color: #666;
 }
 
-/* Метка уровня из программы курса: только подсказка, доступ не ограничивает. */
+/* Метка уровня из программы курса. Её нижняя граница задаёт порог доступа. */
 .training-module-level {
   align-self: flex-start;
   padding: 4px 10px;
@@ -4655,6 +5327,11 @@ textarea {
   color: #775f30;
   font-size: 12px;
   font-weight: 600;
+}
+
+.training-module-meta--locked {
+  background: rgba(120, 120, 120, 0.16);
+  color: #5f5f5f;
 }
 
 /* Конь над текущим модулем: планирует (transition) + прыгает (hop). */
@@ -4741,18 +5418,17 @@ textarea {
   justify-self: center;
 }
 
-/* Тулбар урока: кнопки по краям (кросс-ссылка переехала под доску). */
+/* Тулбар урока: навигация и тематические задачи стоят над колонками. */
 .training-toolbar--spread {
   display: flex;
   justify-content: space-between;
 }
 
-/* Тулбар в ширину контентного блока ниже, чтобы крайние кнопки
-   стояли ровно над ним: в уроке - над раскладкой 1460px (кнопка
-   «← Уроки модуля» слева над теорией), в списке уроков - над
+/* Тулбар в ширину контентного блока ниже, чтобы кнопки стояли ровно
+   над крайними колонками: в уроке над раскладкой 1760px, в списке - над
    тропинкой 900px. */
 .training-page--lesson .training-toolbar {
-  max-width: 1460px;
+  max-width: var(--desktop-workspace-max);
 }
 
 .training-page--lessons .training-toolbar {
@@ -4998,11 +5674,11 @@ textarea {
 
 .training-lesson-layout {
   width: 100%;
-  max-width: 1460px;
+  max-width: var(--desktop-workspace-max);
   margin: 0 auto;
   display: grid;
-  grid-template-columns: minmax(220px, 260px) minmax(340px, 1fr) minmax(280px, 360px);
-  gap: 18px;
+  grid-template-columns: minmax(280px, 320px) minmax(0, 1fr) minmax(320px, 400px);
+  gap: 20px;
   align-items: stretch;
 }
 
@@ -5042,6 +5718,12 @@ textarea {
   padding: 22px;
 }
 
+.training-theory-panel {
+  display: flex;
+  flex-direction: column;
+  text-align: center;
+}
+
 .training-theory-panel h2,
 .training-task-panel h2 {
   margin: 7px 0 12px;
@@ -5051,20 +5733,73 @@ textarea {
   color: #2f5c36;
 }
 
+.training-theory-panel > .training-kicker,
+.training-theory-panel > h2 {
+  text-align: center;
+}
+
 .training-theory-panel p,
 .training-task-instruction,
 .training-result p {
   line-height: 1.55;
   font-size: 14px;
   color: #555;
+  text-align: left;
+  text-wrap: pretty;
+  overflow-wrap: break-word;
+}
+
+.training-theory-panel p {
+  width: 100%;
   text-align: justify;
+  text-align-last: center;
+  hyphens: auto;
 }
 
 .training-lesson-progress {
   margin-top: 22px;
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
+}
+
+.training-theory-summary {
+  width: 100%;
+  margin-top: auto;
+  padding: 14px 16px;
+  border: 1px solid rgba(180, 135, 44, 0.34);
+  border-radius: 16px;
+  background: linear-gradient(
+    145deg,
+    rgba(201, 169, 110, 0.13),
+    rgba(131, 183, 135, 0.13)
+  );
+  display: grid;
+  gap: 9px;
+  text-align: left;
+}
+
+.training-theory-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: #647066;
+  font-size: 12px;
+}
+
+.training-theory-summary-head strong {
+  color: #2f5c36;
+  font-size: 14px;
+}
+
+.training-theory-summary p {
+  margin: 0;
+  color: #647066;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
 }
 
 .training-progress-dot {
@@ -5101,6 +5836,20 @@ textarea {
   margin-top: 14px;
   color: #64748b;
   font-size: 12px;
+}
+
+.training-variations > .training-kicker,
+.training-variations-lead,
+.training-variation-description {
+  text-align: center;
+}
+
+.training-variation-list {
+  justify-items: center;
+}
+
+.training-variation-card {
+  text-align: center;
 }
 
 .training-progress-dot--active {
@@ -5289,11 +6038,6 @@ textarea {
   flex-direction: column;
   align-items: center;
   gap: 12px;
-}
-
-/* Кнопка строго над доской: колонка центрирует содержимое. */
-.learning-crosslink--over-board {
-  align-self: center;
 }
 
 .training-board-wrapper {

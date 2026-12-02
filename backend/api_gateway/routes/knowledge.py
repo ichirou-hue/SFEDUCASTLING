@@ -1,17 +1,59 @@
 """Endpoint'ы базы знаний: дебюты, проверка теории."""
 
 import random
-import chess
-from fastapi import APIRouter
+import re
 
-from backend.api_gateway.models import FenRequest
+import chess
+from fastapi import APIRouter, HTTPException, Query
+
 from backend.api_gateway import state
+from backend.api_gateway.models import FenRequest
+from backend.services.opening_explorer import explore, resolve_opening, search_openings
 
 router = APIRouter(tags=["knowledge"])
+
+# Стартовая раскладка фигур: в базе она есть у каждого дебюта (fens[0]),
+# поэтому без отдельной проверки на старте возвращался бы самый длинный дебют.
+STARTING_PLACEMENT = "rnbqkbnr/pppppppp/8/8/8/8/pppppppp/rnbqkbnr"
+
+NOT_STARTED_MESSAGE = (
+    "Партия ещё не начата. Сделайте первый ход — и я определю дебют."
+)
 
 
 def _pieces(fen: str) -> str:
     return fen.strip().lower().split()[0]
+
+
+def _parse_moves(raw: str) -> list[str]:
+    """Разбирает список ходов из query-параметра в UCI-последовательность.
+
+    Принимает и UCI (e2e4), и SAN (e4, Nf3+). SAN разворачивается переигровкой
+    от начальной позиции; первый неразборчивый ход обрывает разбор, потому что
+    дальше позиция уже не та.
+    """
+    tokens = [token for token in re.split(r"[,\s]+", raw or "") if token]
+    if not tokens:
+        return []
+
+    board = chess.Board()
+    result: list[str] = []
+    for token in tokens:
+        move = None
+        try:
+            candidate = chess.Move.from_uci(token)
+            if candidate in board.legal_moves:
+                move = candidate
+        except ValueError:
+            move = None
+        if move is None:
+            try:
+                move = board.parse_san(token)
+            except ValueError:
+                break
+        result.append(move.uci())
+        board.push(move)
+    return result
 
 
 def _covering_openings(current: str) -> list[dict]:
@@ -49,16 +91,113 @@ def get_openings():
 
 
 @router.get("/api/knowledge/opening")
-def get_opening_by_fen(fen: str = ""):
-    """Ищет самый глубокий дебют, покрывающий заданную позицию."""
+def get_opening_by_fen(fen: str = "", moves: str = ""):
+    """Ищет дебют для позиции.
+
+    ``moves`` - необязательный список сыгранных ходов через запятую
+    (UCI или SAN). Он нужен, когда партия уже вышла из книги: по истории
+    видно, из какого дебюта пришла позиция, и ответ остаётся осмысленным
+    вместо «Дебют не найден в базе».
+
+    Порядок поиска:
+
+    1. Точное название линии базы (конец линии).
+    2. Самая глубокая книжная позиция из истории ходов.
+    3. Самое короткое открытие, внутри которого встречается позиция:
+       промежуточные позиции линии получают имя семейства, а не случайной
+       длинной вариации.
+    """
     if not state.knowledge_base:
         return {"error": "База знаний не загружена"}
 
-    covering = _covering_openings(_pieces(fen))
-    if not covering:
-        return {"opening": None, "message": "Дебют не найден в базе"}
+    current = _pieces(fen)
+    if current == STARTING_PLACEMENT:
+        return {"opening": None, "message": NOT_STARTED_MESSAGE}
 
-    return {"opening": covering[-1]}
+    history = _parse_moves(moves)
+    resolved = resolve_opening(fen, history)
+    if resolved is not None:
+        return {
+            "opening": resolved,
+            "off_book": bool(resolved.get("off_book")),
+            "approximate": bool(resolved.get("approximate")),
+            **(
+                {
+                    "message": (
+                        "Позиция уже вне книги дебютов, но партия шла по "
+                        f"дебюту «{resolved['name_ru'] or resolved['name']}»"
+                        + (
+                            f" (до {resolved['ply']}-го полухода)."
+                            if resolved.get("ply")
+                            else "."
+                        )
+                    )
+                }
+                if resolved.get("off_book")
+                else {}
+            ),
+        }
+
+    covering = _covering_openings(current)
+    if covering:
+        return {
+            "opening": covering[0],
+            "off_book": True,
+            "approximate": True,
+            "message": (
+                "Точной линии в базе нет, но позиция встречается в дебюте "
+                f"«{covering[0].get('name_ru') or covering[0].get('name')}»."
+            ),
+        }
+
+    return {
+        "opening": None,
+        "message": (
+            "Позиция вне книги дебютов. Определить дебют можно по истории "
+            "ходов - передайте её в параметре moves."
+        ),
+    }
+
+
+@router.get("/api/knowledge/openings/search")
+def search_opening_lines(
+    q: str = "",
+    limit: int = Query(20, ge=1, le=50),
+):
+    """Поиск по всем линиям базы: название, ECO или ходы PGN."""
+    return search_openings(q, limit=limit)
+
+
+@router.get("/api/knowledge/explorer")
+def get_opening_explorer(
+    fen: str = "",
+    limit: int = Query(12, ge=1, le=20),
+    online: bool = True,
+    moves: str = "",
+):
+    """Продолжения из позиции: линии базы + статистика Lichess.
+
+    ``online=false`` оставляет только локальную базу ECO (офлайн-режим).
+    ``moves`` - история ходов (UCI или SAN через запятую): по ней дебют
+    определяется и тогда, когда позиция уже вышла из книги.
+    """
+    if not fen.strip():
+        raise HTTPException(status_code=422, detail="FEN не указан")
+
+    try:
+        board = chess.Board(fen)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Некорректный FEN") from exc
+
+    if not board.is_valid():
+        raise HTTPException(status_code=422, detail="Некорректный FEN")
+
+    return explore(
+        board.fen(),
+        limit=limit,
+        online=online,
+        history=_parse_moves(moves),
+    )
 
 
 @router.get("/api/knowledge/random-opening")
@@ -67,7 +206,11 @@ def get_random_opening():
     if not state.knowledge_base:
         return {"error": "База знаний не загружена"}
 
-    opening = random.choice(state.knowledge_base.get("openings", []))
+    openings = state.knowledge_base.get("openings", [])
+    if not openings:
+        return {"error": "База знаний пуста"}
+
+    opening = random.choice(openings)
     return {"opening": opening}
 
 

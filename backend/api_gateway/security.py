@@ -27,7 +27,8 @@ def verify_password(password: str, password_hash: str) -> bool:
 
 
 def create_access_token(
-    user_id: int, login: str, role: str = ROLE_LEARNER, token_version: int = 0
+    user_id: int, login: str, role: str = ROLE_LEARNER, token_version: int = 0,
+    session_id: str | None = None,
 ) -> str:
     now = datetime.now(UTC)
     normalized_role = ROLE_ADMIN if role == ROLE_ADMIN else ROLE_LEARNER
@@ -40,6 +41,7 @@ def create_access_token(
         # Версия сессии пользователя: при logout инкрементируется, и все
         # прежние access-токены перестают приниматься (см. dependecies.py).
         "tv": token_version,
+        "sid": session_id,  # stable across refresh rotation
         "type": "access",
         "iat": now,
         "exp": now + timedelta(minutes=settings.auth.access_token_ttl_min),

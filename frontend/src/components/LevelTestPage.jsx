@@ -9,6 +9,8 @@ import {
   startLevelTest,
 } from "../api.js";
 import SiteFooter from "./SiteFooter.jsx";
+import useBoardAnnotations from "../useBoardAnnotations.js";
+import BoardAnnotationCircles from "./BoardAnnotationCircles.jsx";
 import { getCheckState, getKingCheckStyle } from "../chessStatus.js";
 import { playMoveSound } from "../moveSound.js";
 import "./LevelTestPage.css";
@@ -79,6 +81,9 @@ export default function LevelTestPage({ onCompleted = null, autoStart = false, o
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState([]);
   const [fen, setFen] = useState(START_FEN);
+  const { circles, toggleCircle, handleBoardMouseDown } = useBoardAnnotations({
+    fen,
+  });
   const [orientation, setOrientation] = useState("white");
   const [boardWidth, setBoardWidth] = useState(560);
   const [selectedSquare, setSelectedSquare] = useState(null);
@@ -105,7 +110,10 @@ export default function LevelTestPage({ onCompleted = null, autoStart = false, o
   useEffect(() => {
     const updateSize = () => {
       const availableWidth = window.innerWidth - 390;
-      const availableHeight = window.innerHeight - 235;
+      // 254 = шапка страницы, прогресс, отступы вкладки и футер. Раньше
+      // бюджет был на 19px больше, и в фазе прохождения низ карточки
+      // уходил за экран.
+      const availableHeight = window.innerHeight - 254;
       const size = Math.floor(Math.min(availableWidth, availableHeight, 610));
       setBoardWidth(Math.max(300, size));
     };
@@ -357,25 +365,41 @@ export default function LevelTestPage({ onCompleted = null, autoStart = false, o
   };
 
   const squareStyles = {};
-  if (selectedSquare) {
-    squareStyles[selectedSquare] = { backgroundColor: "rgba(201, 169, 110, 0.58)" };
-  }
-  legalTargets.forEach((square) => {
-    const targetPiece = gameRef.current.get(square);
-    squareStyles[square] = targetPiece
-      ? {
-          backgroundImage:
-            "radial-gradient(circle, transparent 48%, rgba(64,97,53,0.35) 50%, rgba(64,97,53,0.35) 80%, transparent 82%)",
-        }
-      : {
-          backgroundImage:
-            "radial-gradient(circle, rgba(64,97,53,0.34) 15%, transparent 16%)",
-        };
-  });
+
+  // Подсветка последнего хода - базовый слой. Точки возможных ходов
+  // накладываем поверх (merge), иначе ход на клетку, откуда пришла
+  // фигура соперника, терял индикатор: lastMove перезаписывал точку.
   if (lastMove) {
     squareStyles[lastMove.from] = { backgroundColor: "rgba(201, 169, 110, 0.42)" };
     squareStyles[lastMove.to] = { backgroundColor: "rgba(201, 169, 110, 0.64)" };
   }
+
+  if (selectedSquare) {
+    squareStyles[selectedSquare] = {
+      ...(squareStyles[selectedSquare] || {}),
+      backgroundColor: "rgba(201, 169, 110, 0.58)",
+    };
+  }
+
+  legalTargets.forEach((square) => {
+    const targetPiece = gameRef.current.get(square);
+    const dotStyle = targetPiece
+      ? {
+          backgroundImage:
+            "radial-gradient(circle, transparent 48%, rgba(20,50,33,0.4) 50%, rgba(20,50,33,0.4) 80%, transparent 82%)",
+          backgroundPosition: "center",
+          backgroundSize: "100% 100%",
+          backgroundRepeat: "no-repeat",
+        }
+      : {
+          backgroundImage:
+            "radial-gradient(circle, rgba(20,50,33,0.55) 15%, transparent 16%)",
+          backgroundPosition: "center",
+          backgroundSize: "100% 100%",
+          backgroundRepeat: "no-repeat",
+        };
+    squareStyles[square] = { ...(squareStyles[square] || {}), ...dotStyle };
+  });
 
   /*
    * Шах накладываем последним, чтобы красный король был виден
@@ -478,7 +502,7 @@ export default function LevelTestPage({ onCompleted = null, autoStart = false, o
 
           {result.feedback?.length > 0 && (
             <div className="level-test-result-feedback">
-              {result.feedback.map((item) => <div key={item}>• {item}</div>)}
+              {result.feedback.map((item) => <div key={item}>{item}</div>)}
             </div>
           )}
           <div className="level-test-result-actions">
@@ -526,51 +550,63 @@ export default function LevelTestPage({ onCompleted = null, autoStart = false, o
         <div className="level-test-content">
           <div className="level-test-board-column">
             <div className="level-test-board-wrap" data-logo-anchor>
-              <ReactChessboard
-                id={boardId}
-                position={fen}
-                boardOrientation={orientation}
-                showBoardNotation={true}
-                customNotationStyle={{
-                  fontSize: "12px",
-                  fontFamily: "var(--font-ui)",
-                  fontWeight: "500",
-                  color: "#4a3220",
-                }}
-                boardWidth={boardWidth}
-                onPieceDrop={(source, target) => {
-                  attemptMove(source, target);
-                  return false;
-                }}
-                onSquareClick={onSquareClick}
-                arePiecesDraggable={questionState === "ready"}
-                animationDuration={180}
-                customPieces={customPieces}
-                customSquareStyles={squareStyles}
-                customBoardStyle={{
-                  borderRadius: "15px",
-                  backgroundImage:
-                    "linear-gradient(0deg, rgba(74, 178, 45, 0.43) 0%, rgba(74, 178, 45, 0.43) 100%), url(/textures/green-marble.png)",
-                  backgroundPosition: "-0.111px 0px",
-                  backgroundSize: "100.027% 100%",
-                  backgroundRepeat: "no-repeat",
-                  backgroundColor: "lightgray",
-                }}
-                customDarkSquareStyle={{
-                  boxShadow:
-                    "inset 1px 0 0 rgba(226, 213, 124, 0.5), inset 0 1px 0 rgba(226, 213, 124, 0.5)",
-                  backgroundColor: "rgba(223, 239, 252, 0.20)",
-                }}
-                customLightSquareStyle={{
-                  boxShadow:
-                    "inset 1px 0 0 rgba(226, 213, 124, 0.5), inset 0 1px 0 rgba(226, 213, 124, 0.5)",
-                  backgroundImage: "url(/textures/white-marble.png)",
-                  backgroundPosition: "50%",
-                  backgroundSize: "cover",
-                  backgroundRepeat: "no-repeat",
-                  backgroundColor: "rgba(255, 255, 255, 0.75)",
-                }}
-              />
+              <div
+                className="board-annotation-surface"
+                style={{ width: boardWidth, height: boardWidth }}
+                onMouseDown={handleBoardMouseDown}
+              >
+                <ReactChessboard
+                  id={boardId}
+                  position={fen}
+                  boardOrientation={orientation}
+                  onSquareRightClick={toggleCircle}
+                  showBoardNotation={true}
+                  customNotationStyle={{
+                    fontSize: "12px",
+                    fontFamily: "var(--font-ui)",
+                    fontWeight: "500",
+                    color: "#4a3220",
+                  }}
+                  boardWidth={boardWidth}
+                  onPieceDrop={(source, target) => {
+                    attemptMove(source, target);
+                    return false;
+                  }}
+                  onSquareClick={onSquareClick}
+                  arePiecesDraggable={questionState === "ready"}
+                  animationDuration={180}
+                  customPieces={customPieces}
+                  customSquareStyles={squareStyles}
+                  customBoardStyle={{
+                    borderRadius: "15px",
+                    backgroundImage:
+                      "linear-gradient(0deg, rgba(74, 178, 45, 0.43) 0%, rgba(74, 178, 45, 0.43) 100%), url(/textures/green-marble.png)",
+                    backgroundPosition: "-0.111px 0px",
+                    backgroundSize: "100.027% 100%",
+                    backgroundRepeat: "no-repeat",
+                    backgroundColor: "lightgray",
+                  }}
+                  customDarkSquareStyle={{
+                    boxShadow:
+                      "inset 1px 0 0 rgba(226, 213, 124, 0.5), inset 0 1px 0 rgba(226, 213, 124, 0.5)",
+                    backgroundColor: "rgba(223, 239, 252, 0.20)",
+                  }}
+                  customLightSquareStyle={{
+                    boxShadow:
+                      "inset 1px 0 0 rgba(226, 213, 124, 0.5), inset 0 1px 0 rgba(226, 213, 124, 0.5)",
+                    backgroundImage: "url(/textures/white-marble.png)",
+                    backgroundPosition: "50%",
+                    backgroundSize: "cover",
+                    backgroundRepeat: "no-repeat",
+                    backgroundColor: "rgba(255, 255, 255, 0.75)",
+                  }}
+                />
+                <BoardAnnotationCircles
+                  squares={circles}
+                  boardWidth={boardWidth}
+                  flipped={orientation === "black"}
+                />
+              </div>
             </div>
           </div>
 

@@ -1,3 +1,11 @@
+# Local application data and private documents
+/data/
+
+# Temporary installers
+/admin_documents_installer/
+/admin_documents_ui_fix/
+/session_idle_installer/
+
 # IDE и редакторы
 .idea/
 .vscode/
@@ -12,6 +20,8 @@ venv/
 
 # Секреты и дампы БД
 .env
+.env.*
+!.env.example
 sfc.dump
 
 # Локальная база данных (создаётся скриптами, каждый разработчик свою)
@@ -59,7 +69,8 @@ ml/ilushkindataset/
 ml/synthesis_pipeline/generate.log
 
 # Документы
-progress_notes.docxwandb/
+progress_notes.docx
+wandb/
 **/wandb/
 ml/models/stockfish/*
 
@@ -67,3 +78,97 @@ frontend/test-results/
 frontend/playwright-report/
 release.json
 frontend/dist/version.json
+
+# Rules from docs/ml
+# Machine access settings remain local.
+/docs/ml/**/private/
+/docs/ml/**/*.ovpn
+
+# Rules from ml/dataset_gen
+# Local credentials, including editor backups.
+/ml/dataset_gen/**/.env*
+!/ml/dataset_gen/**/.env.example
+/ml/dataset_gen/**/.env*
+!/ml/dataset_gen/**/.env.example
+
+# Inputs, intermediate artifacts and training outputs.
+/ml/dataset_gen/**/data/
+/ml/dataset_gen/**/engines/
+/ml/dataset_gen/**/evidence/
+/ml/dataset_gen/**/work*/
+/ml/dataset_gen/**/out*/
+/ml/dataset_gen/**/handoff*/
+/ml/dataset_gen/**/runs/
+/ml/dataset_gen/**/base/
+/ml/dataset_gen/**/*.zip
+/ml/dataset_gen/**/*.zip
+
+# Rules from ml/gigabench
+/ml/gigabench/**/__pycache__/
+/ml/gigabench/**/*.pyc
+/ml/gigabench/**/.venv/
+/ml/gigabench/**/.env
+/ml/gigabench/data/private/
+/ml/gigabench/review20/draft/
+/ml/gigabench/review20/*.zip
+/ml/gigabench/**/runs/
+/ml/gigabench/**/dist/
+/ml/gigabench/**/*.nnue
+/ml/gigabench/**/*.safetensors
+/ml/gigabench/**/*.pt
+/ml/gigabench/**/*.pth
+/ml/gigabench/**/*.docx
+/ml/gigabench/**/*.log
+
+# Rules from ml/synthesis_pipeline/rag_module_chessclip/chessclip/src/training
+/ml/synthesis_pipeline/rag_module_chessclip/chessclip/src/training/**/logs/
+
+# Private files uploaded by site administrators; never commit them.
+/data/admin_documents/
+
+# Локальные папки загрузок
+/Загрузки/
+
+# Локальные архивы установщиков
+/session_sources.zip
+/session_idle_v1.zip
+/admin_fix_me.zip
+/admin_ui_fix_sources.zip
+/GigaChess_Admin_*.zip
+
+# Отчёты и результаты тестирования
+/htmlcov/
+/coverage.xml
+/.coverage.*
+/.pytest_cache/
+
+# Дополнительные кэши Python
+/.ruff_cache/
+/.mypy_cache/
+*.egg-info/
+
+# Временные файлы редакторов
+*.swp
+*.swo
+*~
+
+# Security headers installer and local audit output
+/security_headers_installer/
+/security_log_audit.txt
+/GigaChess_HTTP_Security_*.zip
+
+# Temporary analytics installers
+/admin_analytics_installer/
+/analytics_timezone_fix_v1/
+/GigaChess_Analytics_PostgreSQL_Timestamp_Fix_V1.zip
+
+# Temporary security installer
+/security_headers_installer/
+
+# Local security audit artifacts
+/security_log_audit.txt
+/security_runtime.log
+
+# Upload security patch (local installer)
+/upload_security_installer/
+/GigaChess_Upload_Security_*.zip

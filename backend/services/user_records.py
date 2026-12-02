@@ -86,12 +86,21 @@ def build_user_records(
         for offset in range(14)
     }
 
+    # Серию меняет только ПЕРВАЯ попытка пазла: первое верное решение её
+    # растягивает, первая ошибка или решение с подсказкой её обрывает.
+    # Повторное решение уже пробованного пазла нейтрально (не растягивает
+    # и не обрывает).
+    seen_puzzle_ids: set[str] = set()
     for attempt in ordered_attempts:
-        if attempt.correct:
-            current_puzzle_streak += 1
-            longest_puzzle_streak = max(longest_puzzle_streak, current_puzzle_streak)
-        else:
-            current_puzzle_streak = 0
+        is_first_attempt = attempt.puzzle_id not in seen_puzzle_ids
+        seen_puzzle_ids.add(attempt.puzzle_id)
+        if is_first_attempt:
+            if attempt.correct and not attempt.hint_used:
+                current_puzzle_streak += 1
+                longest_puzzle_streak = max(longest_puzzle_streak, current_puzzle_streak)
+            else:
+                # Первая ошибка или решение с подсказкой обрывает серию.
+                current_puzzle_streak = 0
 
         attempt_date = _local_date(attempt.created_at).isoformat()
         if attempt_date in daily_puzzles:

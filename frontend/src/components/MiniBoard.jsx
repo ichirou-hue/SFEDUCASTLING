@@ -1,5 +1,7 @@
 import { useId } from "react";
 import { Chessboard as ReactChessboard } from "react-chessboard";
+import useBoardAnnotations from "../useBoardAnnotations.js";
+import BoardAnnotationCircles from "./BoardAnnotationCircles.jsx";
 
 const PIECE_IMAGES = {
   wK: "/pieces/white_king.svg",
@@ -41,6 +43,9 @@ export default function MiniBoard({
    * фигуру, которую перетаскивают на главной доске (см. Chessboard.jsx).
    */
   const boardId = useId();
+  const { circles, toggleCircle, handleBoardMouseDown } = useBoardAnnotations({
+    fen,
+  });
 
   const customSquareStyles = {};
 
@@ -58,13 +63,14 @@ export default function MiniBoard({
     .map((a) => [a.from, a.to, a.color || (a.role === "maia" ? MAIA_ORANGE : STOCKFISH_GREEN)]);
 
   return (
-    <div className="chat-board">
+    <div className="chat-board" onMouseDown={handleBoardMouseDown}>
       <ReactChessboard
         id={boardId}
         position={fen}
         boardWidth={width}
         arePiecesDraggable={arePiecesDraggable}
         onPieceDrop={onPieceDrop}
+        onSquareRightClick={toggleCircle}
         animationDuration={0}
         boardOrientation={orientation}
         showBoardNotation={false}
@@ -101,6 +107,11 @@ export default function MiniBoard({
           backgroundRepeat: "no-repeat",
           backgroundColor: "rgba(255, 255, 255, 0.75)",
         }}
+      />
+      <BoardAnnotationCircles
+        squares={circles}
+        boardWidth={width}
+        flipped={orientation === "black"}
       />
     </div>
   );

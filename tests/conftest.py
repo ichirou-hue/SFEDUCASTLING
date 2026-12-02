@@ -6,6 +6,12 @@ import os
 import pytest
 from sqlalchemy import select
 
+# Стартовый прогрев Maia3 поднимает настоящий UCI-процесс (torch,
+# чекпоинт). Тестам он не нужен и только замедляет прогон.
+os.environ.setdefault("MAIA3_PRELOAD", "0")
+# Тесты не должны падать на startup-проверке небезопасного JWT-дефолта.
+os.environ.setdefault("ALLOW_INSECURE_JWT", "1")
+
 
 @pytest.fixture(scope="session", autouse=True)
 def ensure_ci_admin_account():

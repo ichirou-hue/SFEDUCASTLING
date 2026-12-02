@@ -12,9 +12,14 @@ import { Chessboard as ReactChessboard } from "react-chessboard";
 import { Chess } from "chess.js";
 import { Link } from "react-router-dom";
 import { saveLocalBotGame } from "../localBotGames.js";
+import { buildNewGameForfeit } from "../newGameOutcome.js";
 import { playMoveSound } from "../moveSound.js";
 
 import { getCheckState, getKingCheckStyle } from "../chessStatus.js";
+import { promotionColorForMove } from "../promotion.js";
+import useBoardAnnotations from "../useBoardAnnotations.js";
+import BoardAnnotationCircles from "./BoardAnnotationCircles.jsx";
+import PromotionDialog from "./PromotionDialog.jsx";
 import {
   fetchMaiaMove,
   fetchEval,
@@ -102,6 +107,7 @@ function toUciMoves(sanMoves) {
  * Порядок - от лучших к худшим, чтобы строка читалась слева направо.
  */
 const REVIEW_COUNT_LABELS = [
+  ["brilliant", "бриллиантовых"],
   ["best", "лучших"],
   ["excellent", "отличных"],
   ["good", "хороших"],
@@ -122,6 +128,8 @@ function formatAccuracy(accuracy) {
  * в точности по этапам.
  */
 const MIN_RELIABLE_MOVES = 8;
+
+const AI_MOVE_DELAY_MS = 450;
 
 /*
  * Описание итога партии для карточки. На мате ход принадлежит
@@ -256,8 +264,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
   {
     onStateChange,
     chatCollapsed = false,
-    evalMode = "material",
-    onToggleEvalMode,
+    active = true,
   },
   ref,
 ) {
@@ -276,6 +283,9 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
   const boardId = useId();
 
   const [fen, setFen] = useState(gameRef.current.fen());
+  const { circles, toggleCircle, handleBoardMouseDown } = useBoardAnnotations({
+    fen,
+  });
   const [moveHistory, setMoveHistory] = useState([]);
   const [turn, setTurn] = useState("w");
 
@@ -334,6 +344,10 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
    */
   const [playerColor, setPlayerColor] = useState("w");
   const [sidePickerOpen, setSidePickerOpen] = useState(true);
+  const [positionImported, setPositionImported] = useState(false);
+  const [newGameSubmitting, setNewGameSubmitting] = useState(false);
+  const [newGameError, setNewGameError] = useState("");
+  const newGameSubmittingRef = useRef(false);
 
   const [isAiThinking, setIsAiThinking] = useState(false);
   const [maiaError, setMaiaError] = useState("");
@@ -346,6 +360,14 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
 
   const [selectedSquare, setSelectedSquare] = useState(null);
   const [legalMovesForSelected, setLegalMovesForSelected] = useState([]);
+
+  /*
+   * Превращение пешки ждёт выбора фигуры: { from, to, color }.
+   * Свой диалог вместо встроенного в react-chessboard нужен потому,
+   * что встроенный открывается только при перетаскивании - при ходе
+   * кликами пешка молча становилась ферзём.
+   */
+  const [pendingPromotion, setPendingPromotion] = useState(null);
 
   /*
    * Клетка и фигура, с которой началось перетаскивание: { square, piece }.
@@ -392,6 +414,9 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
   const [review, setReview] = useState(null);
   const [reviewError, setReviewError] = useState("");
   const [reviewLoading, setReviewLoading] = useState(false);
+  // Разбор только что пришёл: доску нужно вернуть к начальной позиции,
+  // чтобы ходы листались сначала, а не с финальной позиции партии.
+  const resetForReviewRef = useRef(false);
 
   /*
    * Две независимые стрелки:
@@ -402,12 +427,6 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
   const [stockfishArrow, setStockfishArrow] = useState(null);
   const [maiaArrow, setMaiaArrow] = useState(null);
 
-  /*
-   * Данные последнего сравнения.
-   * Нужны, чтобы при необходимости вывести информацию
-   * рядом с доской.
-   */
-  const [compareData, setCompareData] = useState(null);
   const [isComparing, setIsComparing] = useState(false);
 
   /*
@@ -422,6 +441,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
    * иначе повторные рендеры дёргали бы движок заново.
    */
   const aiFirstMoveGenRef = useRef(-1);
+  const keepPositionOnSidePickRef = useRef(false);
 
   /*
    * Ключ доски. react-chessboard держит позицию в своём внутреннем
@@ -572,6 +592,17 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     [game, playerColor],
   );
 
+  const isPremoveKingDestinationSafe = useCallback((from, to) => {
+    const piece = game.get(from);
+    if (!piece || piece.type !== "k") return true;
+    const fenParts = game.fen().split(" ");
+    fenParts[1] = piece.color;
+    const probe = new Chess(fenParts.join(" "));
+    const move = probe.move({ from, to, promotion: "q" });
+    if (!move) return false;
+    return !probe.isAttacked(to, piece.color === "w" ? "b" : "w");
+  }, [game]);
+
   /*
    * Все клетки, куда геометрически может пойти выбранная фигура.
    * Используется для подсветки кликового предхода.
@@ -592,7 +623,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
            */
           if (targetPiece?.color === playerColor) continue;
 
-          if (isPremoveGeometryLegal(from, to)) {
+          if (isPremoveGeometryLegal(from, to) && isPremoveKingDestinationSafe(from, to)) {
             targets.push(to);
           }
         }
@@ -600,7 +631,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
 
       return targets;
     },
-    [game, playerColor, isPremoveGeometryLegal],
+    [game, playerColor, isPremoveGeometryLegal, isPremoveKingDestinationSafe],
   );
 
   useEffect(() => {
@@ -670,8 +701,9 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     const isMobile = window.matchMedia("(max-width: 760px)").matches;
     const isStacked = window.matchMedia("(max-width: 1450px)").matches;
     /*
-     * Должно совпадать с media-query в style.css: только при фиксированной
-     * высоте .main-area можно брать её clientHeight для расчёта доски.
+     * Должно совпадать с media-query в style.css: на широком экране
+     * высота игрового блока ограничена раскладкой, и его clientHeight
+     * остаётся доступной высотой для доски.
      * В остальных случаях страница прокручивается, и высоту берём
      * от скролл-контейнера.
      */
@@ -718,19 +750,18 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
 
     /*
      * Высота - замером живых элементов, а не гаданием по window.
-     * На десктопе .main-area растягивается на всё оставшееся место
-     * (см. style.css), поэтому его clientHeight без нижнего padding
-     * и есть высота, которую может занять .board-section. Так доска
-     * не зависит от высоты футера и от того, насколько высоко браузер
-     * посчитал intrinsic-высоту соседних колонок.
+     * На десктопе высота .main-area задаётся общей строкой панелей,
+     * где чат имеет верхний предел (см. style.css). Поэтому clientHeight
+     * без нижнего padding отражает доступное место доски и не меняется
+     * из-за увеличенного viewport по высоте.
      *
      * Когда страница прокручивается (stacked-раскладка или низкое
      * окно), оставляем прежний запас в 22px от скролл-контейнера.
      *
      * Из доступной высоты вычитаем всё, что лежит в карточке доски
-     * кроме самой доски: верхнюю панель, кнопки, карточку сравнения,
-     * ФЕН-панель, паддинги и рамку. Именно замером, потому что карточка
-     * сравнения появляется только после подсказки и добавляет ~100px.
+     * кроме самой доски: верхнюю панель, кнопки, ФЕН-панель, паддинги
+     * и рамку. Именно замером, потому что их высота зависит от темы и
+     * дополнительных элементов вокруг поля.
      *
      * Через scrollHeight, а не offsetHeight: когда содержимого больше,
      * чем места, карточка сжимается по высоте колонки и offsetHeight
@@ -753,8 +784,8 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
           boardBox.getBoundingClientRect().height
         : 0;
 
-    // Минимум - панель противника + строка кнопок + карточка сравнения
-    // + рамка с паддингами, когда доска ещё не разложена.
+    // Минимум - панель противника + строка кнопок + рамка с паддингами,
+    // когда доска ещё не разложена.
     const chromeH = measuredChrome > 0 ? measuredChrome : 150;
     const pageViewport = mainEl?.parentElement;
 
@@ -828,14 +859,6 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       }
     };
   }, [updateBoardSize, chatCollapsed]);
-
-  /*
-   * Карточка сравнения появляется/меняет высоту после подсказки -
-   * пересчитываем размер доски, чтобы карточка и ФЕН-панель влезали.
-   */
-  useEffect(() => {
-    updateBoardSize();
-  }, [compareData, updateBoardSize]);
 
   const updateStatus = useCallback(() => {
     const g = gameRef.current;
@@ -973,9 +996,9 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     setDragFrom(null);
     setSelectedSquare(null);
     setLegalMovesForSelected([]);
+    setPendingPromotion(null);
     setStockfishArrow(null);
     setMaiaArrow(null);
-    setCompareData(null);
     setIsComparing(false);
 
     setReview(null);
@@ -1061,6 +1084,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     reviewGame(uciMoves, playerColor)
       .then((data) => {
         if (gen === gameGenRef.current) {
+          resetForReviewRef.current = true;
           setReview(data);
         }
       })
@@ -1194,12 +1218,22 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
    * доска, подсветка последнего хода, оценка из разбора и режим
    * просмотра меняются вместе.
    */
+  const startFenRef = useRef(START_POSITION);
+  const viewIndexRef = useRef(-1);
+  const isViewModeRef = useRef(false);
+  const setView = useCallback((index) => {
+    const live = index < 0;
+    viewIndexRef.current = live ? -1 : index;
+    isViewModeRef.current = !live;
+    setViewIndex(live ? -1 : index);
+    setIsViewMode(!live);
+  }, []);
+
   const showPosition = useCallback(
     (index) => {
-      const g = gameRef.current;
       const history = moveHistory;
 
-      const replay = new Chess();
+      const replay = new Chess(startFenRef.current);
       let from = null;
       let to = null;
 
@@ -1220,23 +1254,24 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
 
       const nextFen = replay.fen();
 
-      g.load(nextFen);
       setFen(nextFen);
       setLastMove(from && to ? { from, to } : null);
       setSelectedSquare(null);
       setLegalMovesForSelected([]);
+      /*
+       * Позиция на доске сменилась - отложенный выбор превращения
+       * относился к другой позиции и применился бы к просматриваемой.
+       */
+      setPendingPromotion(null);
       applyReviewEval(index);
 
       setStockfishArrow(null);
       setMaiaArrow(null);
-      setCompareData(null);
 
       if (index >= history.length - 1) {
-        setIsViewMode(false);
-        setViewIndex(-1);
+        setView(-1);
       } else {
-        setIsViewMode(true);
-        setViewIndex(index);
+        setView(index);
 
         /*
          * Игрок отматывает партию назад, чтобы её пересмотреть: плашки
@@ -1248,8 +1283,31 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         setSidePickerOpen(false);
       }
     },
-    [moveHistory, applyReviewEval],
+    [moveHistory, applyReviewEval, setView],
   );
+
+  /*
+   * Разбор пришёл: показываем доску в начальной позиции, чтобы листать
+   * партию с первого хода. Раньше доска оставалась на финальной позиции,
+   * и разбор начинался с конца.
+   */
+  useEffect(() => {
+    if (!review || !resetForReviewRef.current) return;
+
+    resetForReviewRef.current = false;
+    showPosition(-1);
+  }, [review, showPosition]);
+
+  /*
+   * «Разбор по ходам»: закрываем карточку итога и всегда возвращаемся
+   * к началу партии - даже если разбор был открыт повторно с середины.
+   */
+  const openReviewMoves = useCallback(() => {
+    setResultCardDismissed(true);
+    if (review) {
+      showPosition(-1);
+    }
+  }, [review, showPosition]);
 
   const onNavigate = useCallback(
     (direction) => {
@@ -1278,9 +1336,9 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         return;
       }
 
-      let currentIndex = isViewMode
-        ? viewIndex
-        : history.length - 1;
+        let currentIndex = isViewModeRef.current
+          ? viewIndexRef.current
+          : history.length - 1;
 
       if (direction === "first") {
         currentIndex = -1;
@@ -1314,7 +1372,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
    * стартовое меню), и не трогает поля ввода - прежде всего поле чата.
    */
   useEffect(() => {
-    if (!gameResult && !(sidePickerOpen && moveHistory.length > 0)) {
+    if (!active || (!gameResult && !(sidePickerOpen && moveHistory.length > 0))) {
       return undefined;
     }
 
@@ -1349,7 +1407,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     window.addEventListener("keydown", onKeyDown);
 
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [gameResult, sidePickerOpen, moveHistory.length, onNavigate]);
+  }, [active, gameResult, sidePickerOpen, moveHistory.length, onNavigate]);
 
   /*
    * Новая игра.
@@ -1359,6 +1417,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     game.reset();
 
     const startFen = game.fen();
+    startFenRef.current = startFen;
 
     /*
      * Партия начата заново: отложенный ответ движка больше не применять,
@@ -1371,6 +1430,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     setFen(startFen);
     setMoveHistory([]);
     setPlayerMovesPlayed(0);
+    setPositionImported(false);
     setGameResult(null);
     setCoinChange(null);
     setReviewArchiveId(null);
@@ -1383,6 +1443,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     setLastMove(null);
     setSelectedSquare(null);
     setLegalMovesForSelected([]);
+    setPendingPromotion(null);
 
     setIsAiThinking(false);
     setMaiaError("");
@@ -1396,7 +1457,6 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
 
     setStockfishArrow(null);
     setMaiaArrow(null);
-    setCompareData(null);
 
     fetchEval(startFen)
       .then((data) => {
@@ -1421,514 +1481,13 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
   }, [game, onStateChange, clearPremove]);
 
   /*
-   * Выбор стороны в меню при входе на страницу: доска разворачивается
-   * так, чтобы игрок был внизу, и партия начинается заново. Если выбраны
-   * чёрные, первый ход сделает Maia3 (эффект ниже - по начальной позиции
-   * с пустой историей).
-   */
-  const handleChooseSide = useCallback(
-    (color) => {
-      setPlayerColor(color);
-      setBoardFlipped(color === "b");
-      setSidePickerOpen(false);
-      handleNewGame();
-    },
-    [handleNewGame],
-  );
-
-  /*
-   * «Новая игра» сначала спрашивает сторону: меню открывается и при
-   * входе на страницу, и по кнопке. Карточку итога прячем, чтобы два
-   * оверлея не накладывались друг на друга. Если игрок успел отмотать
-   * партию назад, возвращаем доску к последнему ходу: под меню должна
-   * быть актуальная позиция, а не случайный просмотренный кадр.
-   */
-  const openSidePicker = useCallback(() => {
-    onNavigate("last");
-    setGameResult(null);
-    setCoinChange(null);
-    setResultCardDismissed(false);
-    setSidePickerOpen(true);
-  }, [onNavigate]);
-
-  /*
-   * Загрузка FEN.
-   */
-  const handleLoadFen = useCallback(
-    (newFen) => {
-      clearPremove();
-
-      try {
-        game.load(newFen);
-
-        const validFen = game.fen();
-
-        /*
-         * Позиция загружена извне: отложенный ответ движка отменяем,
-         * доску пересоздаём (см. boardKey).
-         */
-        gameGenRef.current += 1;
-        setBoardKey((key) => key + 1);
-
-        setFen(validFen);
-        setMoveHistory([]);
-        setPlayerMovesPlayed(0);
-        setGameResult(null);
-        setCoinChange(null);
-        setPositionSnapshots([validFen]);
-
-        setViewIndex(-1);
-        setIsViewMode(false);
-
-        setLastMove(null);
-        setSelectedSquare(null);
-        setLegalMovesForSelected([]);
-
-        setIsAiThinking(false);
-        setMaiaError("");
-        setIsComparing(false);
-
-        setEvalScore(null);
-
-        setReview(null);
-        setReviewError("");
-        setReviewLoading(false);
-
-        setStockfishArrow(null);
-        setMaiaArrow(null);
-        setCompareData(null);
-
-        fetchEval(validFen)
-          .then((data) => {
-            if (data.evaluation) {
-              setEvalScore(data.evaluation);
-            }
-          })
-          .catch(() => {});
-
-        if (typeof onStateChange === "function") {
-          onStateChange((prev) => ({
-            ...prev,
-            fen: validFen,
-            moveHistory: [],
-            positionSnapshots: [validFen],
-            viewIndex: -1,
-            turn: game.turn(),
-          }));
-        }
-        return true;
-      } catch (error) {
-        // Сообщение покажет меню «Позиция», откуда загружают FEN.
-        console.error("Неверный FEN:", error);
-        return false;
-      }
-    },
-    [game, onStateChange, clearPremove],
-  );
-
-  /*
-   * ============================================================
-   * СРАВНЕНИЕ STOCKFISH И MAIA3
-   * ============================================================
-   *
-   * Именно эта функция используется кнопкой "Лучший ход".
-   *
-   * Backend:
-   *
-   * POST /api/compare-moves
-   *
-   * Возвращает:
-   *
-   * stockfish:
-   *   move
-   *   from
-   *   to
-   *   san
-   *   evaluation
-   *
-   * maia3:
-   *   move
-   *   from
-   *   to
-   *   san
-   *   elo
-   *
-   * После получения ответа рисуем ДВЕ стрелки.
-   */
-const fetchBestMove = useCallback(
-  async (positionFen = game.fen()) => {
-    if (isComparing) return;
-
-    if (game.isGameOver()) {
-      return;
-    }
-
-    setIsComparing(true);
-    onStateChange((prev) => ({ ...prev, isComparing: true }));
-
-    try {
-      /*
-       * ============================================================
-       * ИСТОРИЯ ПАРТИИ В UCI
-       * ============================================================
-       *
-       * moveHistory хранит SAN, например:
-       *
-       * e4
-       * e5
-       * Nf3
-       *
-       * Backend compare-moves ожидает историю в UCI:
-       *
-       * e2e4
-       * e7e5
-       * g1f3
-       *
-       * Историю берём из живого объекта партии: moveHistory в состоянии
-       * React может отставать на ход, и тогда позиция на сервере не
-       * сойдётся с присланным FEN.
-       */
-      const uciMoves = toUciMoves(game.history());
-
-      /*
-       * ============================================================
-       * STOCKFISH + MAIA3
-       * ============================================================
-       *
-       * Получаем:
-       *
-       * Stockfish -> объективно лучший ход.
-       * Maia3     -> человекоподобный ход для выбранного Elo.
-       */
-      const data = await fetchCompareMoves(
-        positionFen,
-        elo,
-        uciMoves,
-      );
-
-      if (!data || data.error) {
-        console.warn(
-          "[Compare] Ошибка:",
-          data?.error,
-        );
-
-        setStockfishArrow(null);
-        setMaiaArrow(null);
-        setCompareData(null);
-
-        return;
-      }
-
-      /*
-       * ============================================================
-       * СТРЕЛКА STOCKFISH
-       * ============================================================
-       *
-       * Зелёная стрелка показывает объективно лучший ход.
-       */
-      if (
-        data.stockfish &&
-        data.stockfish.from &&
-        data.stockfish.to
-      ) {
-        setStockfishArrow([
-          data.stockfish.from,
-          data.stockfish.to,
-          "rgba(0, 150, 50, 0.85)",
-        ]);
-      } else {
-        setStockfishArrow(null);
-      }
-
-      /*
-       * ============================================================
-       * СТРЕЛКА MAIA3
-       * ============================================================
-       *
-       * Оранжевая стрелка показывает ход, который скорее
-       * выбрал бы человек заданного Elo.
-       */
-      if (
-        data.maia3 &&
-        data.maia3.from &&
-        data.maia3.to
-      ) {
-        setMaiaArrow([
-          data.maia3.from,
-          data.maia3.to,
-          "rgba(220, 120, 20, 0.9)",
-        ]);
-      } else {
-        setMaiaArrow(null);
-      }
-
-      /*
-       * Сохраняем результат сравнения.
-       *
-       * Он используется в блоке под доской:
-       *
-       * Stockfish: ...
-       * Maia3: ...
-       */
-      setCompareData(data);
-
-      /*
-       * ============================================================
-       * ОБЪЯСНЕНИЕ ЛУЧШЕГО ХОДА STOCKFISH
-       * ============================================================
-       *
-       * ВАЖНО:
-       *
-       * этот код находится ВНУТРИ fetchBestMove().
-       *
-       * Поэтому /api/explain-move вызывается ТОЛЬКО тогда,
-       * когда пользователь нажимает кнопку "Лучший ход".
-       *
-       * При обычных ходах игрока GigaChess не вызывается.
-       * При ходе Maia3 GigaChess тоже не вызывается.
-       */
-
-      if (
-        data.stockfish &&
-        data.stockfish.from &&
-        data.stockfish.to
-      ) {
-        /*
-         * Определяем UCI лучшего хода.
-         *
-         * Например:
-         *
-         * e2e4
-         * g1f3
-         * e7e8q
-         */
-        let stockfishUci = null;
-
-        /*
-         * Если compare-moves уже вернул готовый UCI,
-         * используем его.
-         */
-        if (
-          typeof data.stockfish.uci === "string" &&
-          data.stockfish.uci.length >= 4
-        ) {
-          stockfishUci = data.stockfish.uci;
-        }
-
-        /*
-         * В некоторых версиях backend UCI может находиться
-         * в поле move.
-         */
-        if (
-          !stockfishUci &&
-          typeof data.stockfish.move === "string" &&
-          data.stockfish.move.length >= 4
-        ) {
-          stockfishUci = data.stockfish.move;
-        }
-
-        /*
-         * Если готового UCI нет - собираем его из from/to.
-         */
-        if (!stockfishUci) {
-          stockfishUci =
-            data.stockfish.from +
-            data.stockfish.to +
-            (data.stockfish.promotion || "");
-        }
-
-        /*
-         * Ошибка объяснения НЕ должна ломать основную подсказку.
-         *
-         * Поэтому здесь отдельный try/catch.
-         *
-         * Даже если GigaChess недоступен:
-         *
-         * - стрелка Stockfish останется;
-         * - стрелка Maia3 останется;
-         * - compareData останется.
-         */
-        try {
-          console.log(
-            "[ExplainMove] Запрашиваем объяснение:",
-            {
-              fen: positionFen,
-              move: stockfishUci,
-              elo,
-            },
-          );
-
-          const explanationData =
-            await fetchExplainMove(
-              positionFen,
-              stockfishUci,
-              elo,
-            );
-
-          console.log(
-            "[ExplainMove] Ответ:",
-            explanationData,
-          );
-
-          if (
-            explanationData?.ok &&
-            explanationData?.explanation
-          ) {
-            /*
-             * SAN лучше брать из нового explain-move,
-             * поскольку именно этот ход фактически объяснялся.
-             */
-            const explainedSan =
-              explanationData.explained_move?.san ||
-              data.stockfish.san ||
-              stockfishUci;
-
-            /*
-             * Формируем сообщение для ChatPanel.
-             *
-             * Твой ChatPanel уже умеет отображать Markdown:
-             *
-             * ### заголовки
-             * **жирный текст**
-             */
-            const message = [
-              "### Подсказка Stockfish",
-              "",
-              `**Лучший ход:** ${explainedSan}`,
-              "",
-              explanationData.explanation,
-            ].join("\n");
-
-            /*
-             * Передаём сообщение родительскому компоненту.
-             *
-             * Уникальный id нужен для того, чтобы пользователь
-             * мог нажать "Лучший ход" повторно даже в той же
-             * позиции - ChatPanel воспримет это как новое
-             * сообщение.
-             */
-            if (
-              typeof onStateChange === "function"
-            ) {
-              onStateChange((prev) => ({
-                ...prev,
-
-                hintMessage: {
-                  id:
-                    Date.now().toString() +
-                    "_" +
-                    Math.random()
-                      .toString(36)
-                      .slice(2),
-
-                  text: message,
-
-                  /*
-                   * Позицию, в которой был запрошен лучший ход,
-                   * ChatPanel рисует мини-доской прямо в сообщении.
-                   */
-                  fen: positionFen,
-
-                  /*
-                   * Можно сохранить исходные данные.
-                   *
-                   * Сейчас ChatPanel они не использует,
-                   * но в будущем пригодятся для красивой
-                   * карточки анализа.
-                   */
-                  explanation:
-                    explanationData.explanation,
-
-                  san: explainedSan,
-
-                  uci:
-                    explanationData.explained_move
-                      ?.uci || stockfishUci,
-
-                  from:
-                    explanationData.explained_move
-                      ?.from ||
-                    data.stockfish.from,
-
-                  to:
-                    explanationData.explained_move
-                      ?.to ||
-                    data.stockfish.to,
-
-                  /*
-                   * Обе стрелки (Stockfish + Maia3), чтобы мини-доска
-                   * в чате показывала их так же, как главная доска,
-                   * когда ходы движков различаются.
-                   */
-                  stockfishArrow:
-                    data.stockfish &&
-                    data.stockfish.from &&
-                    data.stockfish.to
-                      ? {
-                          from: data.stockfish.from,
-                          to: data.stockfish.to,
-                        }
-                      : null,
-
-                  maiaArrow:
-                    data.maia3 &&
-                    data.maia3.from &&
-                    data.maia3.to
-                      ? {
-                          from: data.maia3.from,
-                          to: data.maia3.to,
-                        }
-                      : null,
-
-                  source:
-                    explanationData.explanation_source ||
-                    null,
-                },
-              }));
-            }
-          } else {
-            console.warn(
-              "[ExplainMove] Backend не вернул объяснение:",
-              explanationData?.error ||
-                explanationData,
-            );
-          }
-        } catch (explanationError) {
-          console.error(
-            "[ExplainMove] Не удалось получить объяснение:",
-            explanationError,
-          );
-        }
-      }
-    } catch (error) {
-      /*
-       * Ошибка самого сравнения Stockfish / Maia3.
-       */
-      console.error(
-        "[Compare] Ошибка сравнения Stockfish/Maia3:",
-        error,
-      );
-
-      setStockfishArrow(null);
-      setMaiaArrow(null);
-      setCompareData(null);
-    } finally {
-      setIsComparing(false);
-      onStateChange((prev) => ({ ...prev, isComparing: false }));
-    }
-  },
-  [
-    game,
-    elo,
-    isComparing,
-    onStateChange,
-  ],
-);
-
-  /*
    * Ход Maia3.
    *
    * Здесь Maia3 выступает именно как соперник.
+   *
+   * Объявлено выше handleChooseSide: тот передаёт makeAiMove в свои
+   * зависимости, а обращение к const до объявления - ошибка TDZ, из-за
+   * которой страница /play падала серым экраном.
    */
   const makeAiMove = useCallback(async () => {
     if (game.isGameOver() || game.isDraw()) return;
@@ -1947,19 +1506,18 @@ const fetchBestMove = useCallback(
      */
     setStockfishArrow(null);
     setMaiaArrow(null);
-    setCompareData(null);
 
     try {
       /*
        * Историю берём из живого объекта партии, а не из состояния React.
        *
-       * moveHistory обновляется через setState, и в момент вызова (через
-       * 500 мс после хода игрока) замыкание держит значение с прошлого
-       * рендера - без только что сыгранного хода. Сервер получал историю,
-       * которая не сходилась с присланным FEN, писал "History FEN
-       * mismatch" и работал только с текущей позицией. Maia3 запущена
-       * с --use-uci-history и без истории играет вслепую: не видит, что
-       * было в партии, и её уровень резко падает.
+       * moveHistory обновляется через setState, и в момент вызова
+       * замыкание держит значение с прошлого рендера - без только что
+       * сыгранного хода. Сервер получал историю, которая не сходилась
+       * с присланным FEN, писал "History FEN mismatch" и работал только
+       * с текущей позицией. Maia3 запущена с --use-uci-history и без
+       * истории играет вслепую: не видит, что было в партии, и её
+       * уровень резко падает.
        */
       const uciMoves = toUciMoves(game.history());
 
@@ -2076,25 +1634,623 @@ const fetchBestMove = useCallback(
   ]);
 
   /*
-   * Первичная оценка позиции.
+   * Выбор стороны в меню при входе на страницу: доска разворачивается
+   * так, чтобы игрок был внизу, и партия начинается заново. Если выбраны
+   * чёрные, первый ход сделает Maia3 (эффект ниже - по начальной позиции
+   * с пустой историей).
    */
-  useEffect(() => {
-    fetchEval(game.fen())
-      .then((data) => {
-        if (data.evaluation) {
-          setEvalScore(data.evaluation);
+  const handleChooseSide = useCallback(
+    async (color) => {
+      /*
+       * Позиция пришла из FEN: партию заново не начинаем, иначе
+       * загруженная расстановка потеряется. Достаточно развернуть доску
+       * и дать Maia ответить, если сейчас её очередь.
+       */
+      if (keepPositionOnSidePickRef.current) {
+        keepPositionOnSidePickRef.current = false;
+        setPlayerColor(color);
+        setBoardFlipped(color === "b");
+        setSidePickerOpen(false);
+        if (game.turn() !== color) {
+          const generation = gameGenRef.current;
+          setTimeout(() => {
+            if (generation === gameGenRef.current) makeAiMove();
+          }, AI_MOVE_DELAY_MS);
         }
-      })
-      .catch(() => {});
-  }, []);
+        return;
+      }
+
+      if (newGameSubmittingRef.current || isAiThinking) return;
+      newGameSubmittingRef.current = true;
+      setNewGameSubmitting(true);
+      setNewGameError("");
+
+      try {
+        // Важно: сохраняем результат ДО сброса доски. Сервер уже умеет
+        // проверять сдачу и списывать GigaCoin при status="resigned".
+        const uciMoves = toUciMoves(moveHistory);
+        const forfeit = buildNewGameForfeit({
+          playerMovesPlayed,
+          positionImported,
+          gameFinished: Boolean(gameResult) || game.isGameOver(),
+          finishAlreadySent: finishSentRef.current,
+          sanMoveCount: moveHistory.length,
+          uciMoves,
+          playerColor, // сторона завершённой партии, НЕ только что выбранная
+          elo: gameLevelRef.current ?? elo,
+        });
+
+        if (forfeit) {
+          const response = await finishGame(forfeit);
+          if (response?.ok !== true) {
+            throw new Error("Сервер не подтвердил завершение партии.");
+          }
+          finishSentRef.current = true;
+          saveLocalBotGame({
+            id: `${Date.now()}-${gameGenRef.current}-abandoned`,
+            userId: getCurrentUserId(),
+            pgn: game.pgn(),
+            playedAt: new Date().toISOString(),
+            playerColor,
+            elo: forfeit.elo,
+            result: forfeit.result,
+          });
+        }
+
+        setPlayerColor(color);
+        setBoardFlipped(color === "b");
+        setSidePickerOpen(false);
+        handleNewGame();
+      } catch (error) {
+        // При сетевой ошибке не начинаем новую игру: иначе поражение
+        // может не попасть в историю и GigaCoin не будут списаны.
+        setNewGameError(
+          error?.response?.data?.detail || error?.message ||
+            "Не удалось засчитать поражение. Повторите попытку.",
+        );
+      } finally {
+        newGameSubmittingRef.current = false;
+        setNewGameSubmitting(false);
+      }
+    },
+    [handleNewGame, game, makeAiMove, isAiThinking, moveHistory, playerMovesPlayed,
+      gameResult, playerColor, elo, positionImported],
+  );
 
   /*
-   * Если шкалу переключили на движок, а оценки ещё нет (первый запрос
-   * не удался или прошёл до переключения), запрашиваем её для текущей
-   * позиции. Без этого капсула осталась бы материальной.
+   * «Новая игра» сначала спрашивает сторону: меню открывается и при
+   * входе на страницу, и по кнопке. Карточку итога прячем, чтобы два
+   * оверлея не накладывались друг на друга. Если игрок успел отмотать
+   * партию назад, возвращаем доску к последнему ходу: под меню должна
+   * быть актуальная позиция, а не случайный просмотренный кадр.
+   */
+  const openSidePicker = useCallback(() => {
+    if (newGameSubmittingRef.current) return;
+    onNavigate("last");
+    setNewGameError("");
+    // Сохраняем итог завершённой партии до реального старта следующей:
+    // если пользователь отменит выбор стороны, результат не потеряется.
+    setResultCardDismissed(true);
+    setPendingPromotion(null);
+    setSidePickerOpen(true);
+  }, [onNavigate]);
+
+  /*
+   * Загрузка FEN.
+   */
+  const handleLoadFen = useCallback(
+    (newFen) => {
+      clearPremove();
+
+      try {
+        game.load(newFen);
+
+        const validFen = game.fen();
+        startFenRef.current = validFen;
+
+        /*
+         * Позиция загружена извне: отложенный ответ движка отменяем,
+         * доску пересоздаём (см. boardKey).
+         */
+        gameGenRef.current += 1;
+        setBoardKey((key) => key + 1);
+
+        setFen(validFen);
+        setMoveHistory([]);
+        setPlayerMovesPlayed(0);
+        setPositionImported(true);
+        setGameResult(null);
+        setCoinChange(null);
+        setPositionSnapshots([validFen]);
+
+        setView(-1);
+        keepPositionOnSidePickRef.current = true;
+
+        setLastMove(null);
+        setSelectedSquare(null);
+        setLegalMovesForSelected([]);
+        setPendingPromotion(null);
+
+        setIsAiThinking(false);
+        setMaiaError("");
+        setIsComparing(false);
+
+        setEvalScore(null);
+
+        setReview(null);
+        setReviewError("");
+        setReviewLoading(false);
+        setSidePickerOpen(true);
+        setResultCardDismissed(true);
+
+        setStockfishArrow(null);
+        setMaiaArrow(null);
+
+        fetchEval(validFen)
+          .then((data) => {
+            if (data.evaluation) {
+              setEvalScore(data.evaluation);
+            }
+          })
+          .catch(() => {});
+
+        if (typeof onStateChange === "function") {
+          onStateChange((prev) => ({
+            ...prev,
+            fen: validFen,
+            moveHistory: [],
+            positionSnapshots: [validFen],
+            viewIndex: -1,
+            turn: game.turn(),
+          }));
+        }
+        setSidePickerOpen(true);
+        setResultCardDismissed(true);
+        return true;
+      } catch (error) {
+        // Сообщение покажет меню «Позиция», откуда загружают FEN.
+        console.error("Неверный FEN:", error);
+        return false;
+      }
+    },
+    [game, onStateChange, clearPremove, setView],
+  );
+
+  /*
+   * ============================================================
+   * СРАВНЕНИЕ STOCKFISH И MAIA3
+   * ============================================================
+   *
+   * Именно эта функция используется кнопкой "Лучший ход".
+   *
+   * Backend:
+   *
+   * POST /api/compare-moves
+   *
+   * Возвращает:
+   *
+   * stockfish:
+   *   move
+   *   from
+   *   to
+   *   san
+   *   evaluation
+   *
+   * maia3:
+   *   move
+   *   from
+   *   to
+   *   san
+   *   elo
+   *
+   * После получения ответа рисуем ДВЕ стрелки.
+   */
+const fetchBestMove = useCallback(
+  async (positionFen = game.fen()) => {
+    if (isComparing) return;
+
+    if (game.isGameOver()) {
+      return;
+    }
+
+    setIsComparing(true);
+    onStateChange((prev) => ({ ...prev, isComparing: true }));
+
+    try {
+      /*
+       * ============================================================
+       * ИСТОРИЯ ПАРТИИ В UCI
+       * ============================================================
+       *
+       * moveHistory хранит SAN, например:
+       *
+       * e4
+       * e5
+       * Nf3
+       *
+       * Backend compare-moves ожидает историю в UCI:
+       *
+       * e2e4
+       * e7e5
+       * g1f3
+       *
+       * Историю берём из живого объекта партии: moveHistory в состоянии
+       * React может отставать на ход, и тогда позиция на сервере не
+       * сойдётся с присланным FEN.
+       */
+      const uciMoves = toUciMoves(game.history());
+
+      /*
+       * ============================================================
+       * STOCKFISH + MAIA3
+       * ============================================================
+       *
+       * Получаем:
+       *
+       * Stockfish -> объективно лучший ход.
+       * Maia3     -> человекоподобный ход для выбранного Elo.
+       */
+      const data = await fetchCompareMoves(
+        positionFen,
+        elo,
+        uciMoves,
+      );
+
+      if (!data || data.error) {
+        console.warn(
+          "[Compare] Ошибка:",
+          data?.error,
+        );
+
+        setStockfishArrow(null);
+        setMaiaArrow(null);
+
+        return;
+      }
+
+      /*
+       * ============================================================
+       * СТРЕЛКА STOCKFISH
+       * ============================================================
+       *
+       * Зелёная стрелка показывает объективно лучший ход.
+       */
+      if (
+        data.stockfish &&
+        data.stockfish.from &&
+        data.stockfish.to
+      ) {
+        setStockfishArrow([
+          data.stockfish.from,
+          data.stockfish.to,
+          "rgba(0, 150, 50, 0.85)",
+        ]);
+      } else {
+        setStockfishArrow(null);
+      }
+
+      /*
+       * ============================================================
+       * СТРЕЛКА MAIA3
+       * ============================================================
+       *
+       * Оранжевая стрелка показывает ход, который скорее
+       * выбрал бы человек заданного Elo.
+       */
+      if (
+        data.maia3 &&
+        data.maia3.from &&
+        data.maia3.to
+      ) {
+        setMaiaArrow([
+          data.maia3.from,
+          data.maia3.to,
+          "rgba(220, 120, 20, 0.9)",
+        ]);
+      } else {
+        setMaiaArrow(null);
+      }
+
+      /*
+       * Итог сравнения показываем в чате, а не отдельной карточкой под
+       * доской. Карточка появлялась только после подсказки, увеличивала
+       * высоту .board-wrapper, и доска пересчитывалась и уменьшалась.
+       * Сообщение чата живёт в соседней колонке и размер доски не меняет.
+       */
+      const compareLines = [];
+      if (data.stockfish?.san) {
+        compareLines.push(`**Stockfish:** ${data.stockfish.san}`);
+      }
+      if (data.maia3?.san) {
+        compareLines.push(`**Maia3:** ${data.maia3.san} (${elo} ELO)`);
+      }
+      if (
+        data.stockfish?.san &&
+        data.maia3?.san &&
+        typeof data.same_move === "boolean"
+      ) {
+        compareLines.push(
+          data.same_move
+            ? "Maia3 выбрала оптимальный ход Stockfish."
+            : "Maia3 выбрала другой ход - это и есть различие между оптимальной и человекоподобной игрой.",
+        );
+      }
+      const compareSummary = compareLines.join("\n\n");
+
+      /*
+       * ============================================================
+       * ОБЪЯСНЕНИЕ ЛУЧШЕГО ХОДА STOCKFISH
+       * ============================================================
+       *
+       * ВАЖНО:
+       *
+       * этот код находится ВНУТРИ fetchBestMove().
+       *
+       * Поэтому /api/explain-move вызывается ТОЛЬКО тогда,
+       * когда пользователь нажимает кнопку "Лучший ход".
+       *
+       * При обычных ходах игрока GigaChess не вызывается.
+       * При ходе Maia3 GigaChess тоже не вызывается.
+       */
+
+      let stockfishUci = null;
+      let explainedSan = data.stockfish?.san || "";
+      let explainedMove = null;
+      let explanationText = null;
+      let explanationSource = null;
+
+      /*
+       * Даже если объяснение не придёт, сравнение движков должно попасть
+       * в чат: иначе после подсказки пользователь увидит только стрелки
+       * без расшифровки, что они значат.
+       */
+      let hintText = ["### Подсказка Stockfish", "", compareSummary].join("\n");
+
+      if (
+        data.stockfish &&
+        data.stockfish.from &&
+        data.stockfish.to
+      ) {
+        /*
+         * Определяем UCI лучшего хода.
+         *
+         * Например:
+         *
+         * e2e4
+         * g1f3
+         * e7e8q
+         */
+        /*
+         * Если compare-moves уже вернул готовый UCI,
+         * используем его.
+         */
+        if (
+          typeof data.stockfish.uci === "string" &&
+          data.stockfish.uci.length >= 4
+        ) {
+          stockfishUci = data.stockfish.uci;
+        }
+
+        /*
+         * В некоторых версиях backend UCI может находиться
+         * в поле move.
+         */
+        if (
+          !stockfishUci &&
+          typeof data.stockfish.move === "string" &&
+          data.stockfish.move.length >= 4
+        ) {
+          stockfishUci = data.stockfish.move;
+        }
+
+        /*
+         * Если готового UCI нет - собираем его из from/to.
+         */
+        if (!stockfishUci) {
+          stockfishUci =
+            data.stockfish.from +
+            data.stockfish.to +
+            (data.stockfish.promotion || "");
+        }
+
+        explainedSan = data.stockfish.san || stockfishUci;
+        hintText = [
+          "### Подсказка Stockfish",
+          "",
+          `**Лучший ход:** ${explainedSan}`,
+          "",
+          compareSummary,
+        ].join("\n");
+
+        /*
+         * Ошибка объяснения НЕ должна ломать основную подсказку.
+         *
+         * Поэтому здесь отдельный try/catch.
+         *
+         * Даже если GigaChess недоступен:
+         *
+         * - стрелка Stockfish останется;
+         * - стрелка Maia3 останется;
+         * - сравнение движков останется в сообщении чата.
+         */
+        try {
+          console.log(
+            "[ExplainMove] Запрашиваем объяснение:",
+            {
+              fen: positionFen,
+              move: stockfishUci,
+              elo,
+            },
+          );
+
+          const explanationData =
+            await fetchExplainMove(
+              positionFen,
+              stockfishUci,
+              elo,
+            );
+
+          console.log(
+            "[ExplainMove] Ответ:",
+            explanationData,
+          );
+
+          if (
+            explanationData?.ok &&
+            explanationData?.explanation
+          ) {
+            /*
+             * SAN лучше брать из нового explain-move,
+             * поскольку именно этот ход фактически объяснялся.
+             */
+            explainedSan =
+              explanationData.explained_move?.san ||
+              data.stockfish.san ||
+              stockfishUci;
+            explainedMove = explanationData.explained_move || null;
+            explanationText = explanationData.explanation;
+            explanationSource =
+              explanationData.explanation_source || null;
+
+            /*
+             * Формируем сообщение для ChatPanel.
+             *
+             * Твой ChatPanel уже умеет отображать Markdown:
+             *
+             * ### заголовки
+             * **жирный текст**
+             */
+            hintText = [
+              "### Подсказка Stockfish",
+              "",
+              `**Лучший ход:** ${explainedSan}`,
+              "",
+              explanationText,
+              "",
+              compareSummary,
+            ].join("\n");
+          } else {
+            console.warn(
+              "[ExplainMove] Backend не вернул объяснение:",
+              explanationData?.error ||
+                explanationData,
+            );
+          }
+        } catch (explanationError) {
+          console.error(
+            "[ExplainMove] Не удалось получить объяснение:",
+            explanationError,
+          );
+        }
+      }
+
+      /*
+       * Передаём сообщение родительскому компоненту.
+       *
+       * Уникальный id нужен для того, чтобы пользователь
+       * мог нажать "Лучший ход" повторно даже в той же
+       * позиции - ChatPanel воспримет это как новое
+       * сообщение.
+       */
+      if (typeof onStateChange === "function") {
+        onStateChange((prev) => ({
+          ...prev,
+
+          hintMessage: {
+            id:
+              Date.now().toString() +
+              "_" +
+              Math.random()
+                .toString(36)
+                .slice(2),
+
+            text: hintText,
+
+            /*
+             * Позицию, в которой был запрошен лучший ход,
+             * ChatPanel рисует мини-доской прямо в сообщении.
+             */
+            fen: positionFen,
+
+            /*
+             * Можно сохранить исходные данные.
+             *
+             * Сейчас ChatPanel они не использует,
+             * но в будущем пригодятся для красивой
+             * карточки анализа.
+             */
+            explanation: explanationText,
+
+            san: explainedSan,
+
+            uci: explainedMove?.uci || stockfishUci,
+
+            from: explainedMove?.from || data.stockfish?.from,
+
+            to: explainedMove?.to || data.stockfish?.to,
+
+            /*
+             * Обе стрелки (Stockfish + Maia3), чтобы мини-доска
+             * в чате показывала их так же, как главная доска,
+             * когда ходы движков различаются.
+             */
+            stockfishArrow:
+              data.stockfish &&
+              data.stockfish.from &&
+              data.stockfish.to
+                ? {
+                    from: data.stockfish.from,
+                    to: data.stockfish.to,
+                  }
+                : null,
+
+            maiaArrow:
+              data.maia3 &&
+              data.maia3.from &&
+              data.maia3.to
+                ? {
+                    from: data.maia3.from,
+                    to: data.maia3.to,
+                  }
+                : null,
+
+            source: explanationSource,
+          },
+        }));
+      }
+    } catch (error) {
+      /*
+       * Ошибка самого сравнения Stockfish / Maia3.
+       */
+      console.error(
+        "[Compare] Ошибка сравнения Stockfish/Maia3:",
+        error,
+      );
+
+      setStockfishArrow(null);
+      setMaiaArrow(null);
+      } finally {
+      setIsComparing(false);
+      onStateChange((prev) => ({ ...prev, isComparing: false }));
+    }
+  },
+  [
+    game,
+    elo,
+    isComparing,
+    onStateChange,
+  ],
+);
+
+  /*
+   * Оценка текущей позиции. Шкала у доски по умолчанию показывает
+   * Stockfish, поэтому оценку запрашиваем сразу после монтирования
+   * и подхватываем её, если первого ответа ещё нет (запрос упал или
+   * пришёл без оценки). Как только оценка появилась, повторно движок
+   * не дёргаем.
    */
   useEffect(() => {
-    if (evalMode !== "engine" || evalScore) return undefined;
+    if (evalScore) return undefined;
 
     let cancelled = false;
 
@@ -2109,7 +2265,7 @@ const fetchBestMove = useCallback(
     return () => {
       cancelled = true;
     };
-  }, [evalMode, evalScore, game]);
+  }, [evalScore, game]);
 
   /*
    * Передаём evaluation наверх.
@@ -2154,8 +2310,9 @@ const fetchBestMove = useCallback(
    * ХОД ИГРОКА
    * ============================================================
    */
+
   const processPlayerMove = useCallback(
-    (sourceSquare, targetSquare) => {
+    (sourceSquare, targetSquare, promotionPiece = null) => {
       if (gameResult) return false;
 
       let move;
@@ -2163,7 +2320,7 @@ const fetchBestMove = useCallback(
         move = game.move({
           from: sourceSquare,
           to: targetSquare,
-          promotion: "q",
+          promotion: promotionPiece || "q",
         });
       } catch {
         // Illegal drops are normal input; chess.js throws instead of returning null.
@@ -2195,7 +2352,6 @@ const fetchBestMove = useCallback(
        */
       setStockfishArrow(null);
       setMaiaArrow(null);
-      setCompareData(null);
 
       setFen(currentFen);
 
@@ -2259,12 +2415,21 @@ const fetchBestMove = useCallback(
         });
       }
 
-      saveMoveToDataset(
-        currentFen,
-        sourceSquare + targetSquare,
-        getCurrentUserId(),
-        gameId,
-      ).catch(() => {});
+      /*
+       * В датасет уходит позиция ДО хода: сервер проверяет ход на этой
+       * позиции и на позиции после него отвечает 422. Раньше здесь
+       * передавался currentFen (уже после хода), поэтому каждый ход
+       * игрока отклонялся и датасет не пополнялся. Тело запроса собирает
+       * datasetPayload: фигура превращения тоже берётся из хода, иначе
+       * ход "e7e8" сервер достроил бы ферзём.
+       */
+      if (getCurrentUserId() && move.before) {
+        saveMoveToDataset(move, getCurrentUserId(), gameId).catch(() => {
+          // Сохранение хода в датасет не должно ломать партию, но молчать
+          // совсем нельзя: ошибка была незаметной до появления лога.
+          console.warn("Не удалось сохранить ход в датасет");
+        });
+      }
 
       /*
        * После хода игрока Maia3 отвечает. Если за это время партию
@@ -2277,7 +2442,7 @@ const fetchBestMove = useCallback(
         const gen = gameGenRef.current;
         setTimeout(() => {
           if (gen === gameGenRef.current) makeAiMove();
-        }, 500);
+        }, AI_MOVE_DELAY_MS);
       }
 
       return true;
@@ -2331,6 +2496,21 @@ const fetchBestMove = useCallback(
       }
 
       clearPremove();
+
+      /*
+       * Предход тоже может быть превращением: спрашиваем фигуру,
+       * иначе пешка молча превратилась бы в ферзя.
+       */
+      const promotionColor = promotionColorForMove(game, pending.from, pending.to);
+      if (promotionColor) {
+        setPendingPromotion({
+          from: pending.from,
+          to: pending.to,
+          color: promotionColor,
+        });
+        return;
+      }
+
       processPlayerMove(pending.from, pending.to);
     }, PREMOVE_EXECUTION_DELAY);
 
@@ -2356,8 +2536,8 @@ const fetchBestMove = useCallback(
    * неудачный запрос не превратился в бесконечный цикл повторов.
    */
   useEffect(() => {
-    if (sidePickerOpen || playerColor !== "b") return;
-    if (fen !== START_POSITION || moveHistory.length > 0) return;
+    if (sidePickerOpen || playerColor === "" || game.turn() === playerColor) return;
+    if (moveHistory.length > 0 && game.history().length === 0) return;
     if (isAiThinking || gameResult) return;
     if (aiFirstMoveGenRef.current === gameGenRef.current) return;
 
@@ -2366,12 +2546,13 @@ const fetchBestMove = useCallback(
     const gen = gameGenRef.current;
     const timer = setTimeout(() => {
       if (gen === gameGenRef.current) makeAiMove();
-    }, 600);
+    }, AI_MOVE_DELAY_MS);
 
     return () => clearTimeout(timer);
   }, [
     sidePickerOpen,
     playerColor,
+    turn,
     fen,
     moveHistory.length,
     isAiThinking,
@@ -2413,7 +2594,7 @@ const fetchBestMove = useCallback(
           return;
         }
 
-        if (isPremoveGeometryLegal(selectedSquare, square)) {
+        if (isPremoveGeometryLegal(selectedSquare, square) && isPremoveKingDestinationSafe(selectedSquare, square)) {
           const movingPiece = game.get(selectedSquare);
 
           setPremoveMove({
@@ -2453,6 +2634,7 @@ const fetchBestMove = useCallback(
       selectedSquare,
       playerColor,
       isPremoveGeometryLegal,
+      isPremoveKingDestinationSafe,
       getPremoveTargets,
       setPremoveMove,
       clearPremove,
@@ -2474,6 +2656,23 @@ const fetchBestMove = useCallback(
        */
       if (game.turn() === playerColor) {
         clearPremove();
+
+        /*
+         * Превращение спрашиваем до хода: без выбора chess.js поставил
+         * бы ферзя, что бы игрок ни хотел.
+         */
+        const promotionColor = promotionColorForMove(game, sourceSquare, targetSquare);
+        if (promotionColor) {
+          setPendingPromotion({
+            from: sourceSquare,
+            to: targetSquare,
+            color: promotionColor,
+          });
+          setSelectedSquare(null);
+          setLegalMovesForSelected([]);
+          return false;
+        }
+
         return processPlayerMove(sourceSquare, targetSquare);
       }
 
@@ -2482,7 +2681,7 @@ const fetchBestMove = useCallback(
        * react-chessboard не двигал фигуру - позицию изменит
        * processPlayerMove после ответа соперника.
        */
-      if (!isPremoveGeometryLegal(sourceSquare, targetSquare)) {
+      if (!isPremoveGeometryLegal(sourceSquare, targetSquare) || !isPremoveKingDestinationSafe(sourceSquare, targetSquare)) {
         return false;
       }
 
@@ -2505,6 +2704,7 @@ const fetchBestMove = useCallback(
       sidePickerOpen,
       playerColor,
       isPremoveGeometryLegal,
+      isPremoveKingDestinationSafe,
       processPlayerMove,
       setPremoveMove,
       clearPremove,
@@ -2568,6 +2768,19 @@ const fetchBestMove = useCallback(
         /*
          * Попытка сделать ход.
          */
+        const promotionColor = promotionColorForMove(game, selectedSquare, square);
+
+        if (promotionColor) {
+          setPendingPromotion({
+            from: selectedSquare,
+            to: square,
+            color: promotionColor,
+          });
+          setSelectedSquare(null);
+          setLegalMovesForSelected([]);
+          return;
+        }
+
         const success = processPlayerMove(
           selectedSquare,
           square,
@@ -2616,6 +2829,35 @@ const fetchBestMove = useCallback(
   );
 
   /*
+   * Игрок выбрал фигуру превращения: применяем отложенный ход.
+   *
+   * Здесь нет тех проверок, что в onDrop/onSquareClick (isViewMode,
+   * gameResult, sidePickerOpen), поэтому их дублируем: выбор мог
+   * пережить переход по истории или итог партии.
+   */
+  const handlePromotionChoice = useCallback(
+    (pieceCode) => {
+      if (!pendingPromotion) return;
+
+      if (gameResult || isViewMode || sidePickerOpen || game.isGameOver()) {
+        setPendingPromotion(null);
+        return;
+      }
+
+      const { from, to } = pendingPromotion;
+      setPendingPromotion(null);
+      processPlayerMove(from, to, pieceCode);
+    },
+    [pendingPromotion, processPlayerMove, gameResult, isViewMode, sidePickerOpen, game],
+  );
+
+  const cancelPromotion = useCallback(() => {
+    setPendingPromotion(null);
+    setSelectedSquare(null);
+    setLegalMovesForSelected([]);
+  }, []);
+
+  /*
    * Если игрок начинает тянуть фигуру на своём ходу, ожидающий
    * предход уже не должен выполниться сам.
    */
@@ -2637,9 +2879,13 @@ const fetchBestMove = useCallback(
     setDragFrom(null);
   }, []);
 
-  const handleSquareRightClick = useCallback(() => {
-    clearPremove();
-  }, [clearPremove]);
+  const handleSquareRightClick = useCallback(
+    (square) => {
+      clearPremove();
+      toggleCircle(square);
+    },
+    [clearPremove, toggleCircle],
+  );
 
   const isDraggablePiece = useCallback(
     ({ piece }) =>
@@ -2651,34 +2897,10 @@ const fetchBestMove = useCallback(
   );
 
   /*
-   * Стандартная проверка превращения из react-chessboard, но во время
-   * хода Maia3 диалог не нужен: это предход, а он всё равно
-   * превращается в ферзя в processPlayerMove.
+   * Свой диалог превращения работает и для перетаскивания, и для
+   * кликов, поэтому встроенный в react-chessboard отключён
+   * (см. onPromotionCheck/showPromotionDialog у доски).
    */
-  const handlePromotionCheck = useCallback(
-    (sourceSquare, targetSquare, piece) => {
-      if (game.turn() !== playerColor) return false;
-
-      return (
-        ((piece === "wP" &&
-          sourceSquare[1] === "7" &&
-          targetSquare[1] === "8") ||
-          (piece === "bP" &&
-            sourceSquare[1] === "2" &&
-            targetSquare[1] === "1")) &&
-        Math.abs(
-          sourceSquare.charCodeAt(0) -
-            targetSquare.charCodeAt(0),
-        ) <= 1
-      );
-    },
-    [game, playerColor],
-  );
-
-  const handlePromotionPieceSelect =
-    useCallback(() => {
-      return true;
-    }, []);
 
   const setMaiaLevel = useCallback(
     (level) => {
@@ -2696,8 +2918,7 @@ const fetchBestMove = useCallback(
       setElo(nextElo);
       setStockfishArrow(null);
       setMaiaArrow(null);
-      setCompareData(null);
-      if (typeof onStateChange === "function") {
+        if (typeof onStateChange === "function") {
         onStateChange((prev) => ({ ...prev, maiaRating: nextElo }));
       }
     },
@@ -2709,7 +2930,7 @@ const fetchBestMove = useCallback(
    */
   useImperativeHandle(ref, () => ({
     onNavigate,
-    handleNewGame,
+    handleNewGame: openSidePicker,
     setMaiaLevel,
     getFen: () => gameRef.current.fen(),
     // Меню «Позиция»: загрузка FEN и экспорт партии в PGN.
@@ -2982,8 +3203,8 @@ const fetchBestMove = useCallback(
     customSquareStyles[sq] = {
       ...(customSquareStyles[sq] || {}),
       backgroundImage: targetPiece
-        ? "radial-gradient(circle, transparent 48%, rgba(100,80,40,0.25) 50%, rgba(100,80,40,0.25) 80%, transparent 82%)"
-        : "radial-gradient(circle, rgba(100,80,40,0.2) 15%, transparent 16%)",
+        ? "radial-gradient(circle, transparent 48%, rgba(20,50,33,0.4) 50%, rgba(20,50,33,0.4) 80%, transparent 82%)"
+        : "radial-gradient(circle, rgba(20,50,33,0.55) 15%, transparent 16%)",
       backgroundPosition: "center",
       backgroundSize: "100% 100%",
       backgroundRepeat: "no-repeat",
@@ -3130,13 +3351,15 @@ const fetchBestMove = useCallback(
   return (
     <div className="board-section">
       {/*
-       * Перевес верхней стороны - над карточкой доски, а не внутри
-       * неё. Строка имеет фиксированную высоту, поэтому появление
-       * перевеса не сдвигает поле и не пересчитывает его размер.
+       * Перевес верхней стороны находится над карточкой доски.
+       * Фиксированная высота строки не сдвигает поле при взятии.
        */}
       <div className="board-material-row">
         <MaterialDisplay
           {...materialByColor[boardFlipped ? "w" : "b"]}
+        />
+        <MaterialDisplay
+          {...materialByColor[boardFlipped ? "b" : "w"]}
         />
       </div>
 
@@ -3165,6 +3388,7 @@ const fetchBestMove = useCallback(
             position: "relative",
             display: "inline-block",
           }}
+          onMouseDown={handleBoardMouseDown}
         >
           <ReactChessboard
             key={boardKey}
@@ -3175,7 +3399,8 @@ const fetchBestMove = useCallback(
             onPieceDragBegin={handlePieceDragBegin}
             onPieceDragEnd={handlePieceDragEnd}
             onSquareRightClick={handleSquareRightClick}
-            onPromotionCheck={handlePromotionCheck}
+            onPromotionCheck={() => false}
+            showPromotionDialog={false}
             isDraggablePiece={isDraggablePiece}
             boardWidth={boardWidth}
             animationDuration={200}
@@ -3205,10 +3430,6 @@ const fetchBestMove = useCallback(
             customArrows={boardArrows}
 
             customArrowColor="rgba(0, 150, 50, 0.75)"
-
-            onPromotionPieceSelect={
-              handlePromotionPieceSelect
-            }
 
             customPieces={{
               wK: () => (
@@ -3383,9 +3604,23 @@ const fetchBestMove = useCallback(
             }
           />
 
+          <BoardAnnotationCircles
+            squares={circles}
+            boardWidth={boardWidth}
+            flipped={boardFlipped}
+          />
+
           {dragGhost}
 
           {premoveGhost}
+
+          {pendingPromotion && (
+            <PromotionDialog
+              color={pendingPromotion.color}
+              onSelect={handlePromotionChoice}
+              onCancel={cancelPromotion}
+            />
+          )}
 
           {/*
            * Выбор стороны - та же карточка, что и итог партии.
@@ -3395,7 +3630,9 @@ const fetchBestMove = useCallback(
           {sidePickerOpen && (
             <div
               className="gameover-overlay"
-              onClick={() => setSidePickerOpen(false)}
+              onClick={() => {
+                if (!newGameSubmittingRef.current) setSidePickerOpen(false);
+              }}
             >
               <div
                 className="gameover-card gameover-card--side"
@@ -3405,16 +3642,33 @@ const fetchBestMove = useCallback(
                   За кого играем?
                 </div>
                 <div className="gameover-reason">
-                  Партия начнётся с начальной позиции
+                  {playerMovesPlayed > 0 && !positionImported && !gameResult && !game.isGameOver() && !finishSentRef.current
+                    ? "Текущая партия будет засчитана как поражение. Выберите сторону новой партии."
+                    : "Партия начнётся с начальной позиции"}
                 </div>
+                {isAiThinking && (
+                  <div className="gameover-reason">
+                    Дождитесь ответного хода Maia, прежде чем начать новую игру.
+                  </div>
+                )}
+                {newGameError && (
+                  <div className="gameover-review-note gameover-review-note--error" role="alert">
+                    {newGameError}
+                  </div>
+                )}
+                {newGameSubmitting && (
+                  <div className="gameover-reason" role="status">Сохраняем результат партии…</div>
+                )}
                 <div className="side-picker">
                   <button
                     type="button"
                     className="side-pick"
                     onClick={() => handleChooseSide("w")}
+                    disabled={newGameSubmitting || isAiThinking}
                   >
                     <img
                       className="side-pick-piece"
+                      draggable={false}
                       src="/pieces/white_king.svg"
                       alt=""
                       draggable={false}
@@ -3427,9 +3681,11 @@ const fetchBestMove = useCallback(
                     type="button"
                     className="side-pick"
                     onClick={() => handleChooseSide("b")}
+                    disabled={newGameSubmitting || isAiThinking}
                   >
                     <img
                       className="side-pick-piece"
+                      draggable={false}
                       src="/pieces/black_king.svg"
                       alt=""
                       draggable={false}
@@ -3522,7 +3778,7 @@ const fetchBestMove = useCallback(
                     <button
                       type="button"
                       className="gameover-btn gameover-btn--review"
-                      onClick={() => setResultCardDismissed(true)}
+                      onClick={openReviewMoves}
                     >
                       Разбор по ходам
                     </button>
@@ -3539,39 +3795,6 @@ const fetchBestMove = useCallback(
             </div>
           )}
         </div>
-
-        {/* =====================================================
-            Легенда сравнения
-        ====================================================== */}
-        {compareData && (
-          <div className="compare-card" role="status">
-            <div className="compare-card__row">
-              <span
-                className="compare-card__dot compare-card__dot--stockfish"
-                aria-hidden="true"
-              />
-              <strong className="compare-card__label">Stockfish:</strong>{" "}
-              {compareData.stockfish?.san || "0"}
-            </div>
-
-            <div className="compare-card__row">
-              <span
-                className="compare-card__dot compare-card__dot--maia"
-                aria-hidden="true"
-              />
-              <strong className="compare-card__label">Maia3:</strong>{" "}
-              {compareData.maia3?.san || "0"} ({elo} ELO)
-            </div>
-
-            {typeof compareData.same_move === "boolean" && (
-              <div className="compare-card__note">
-                {compareData.same_move
-                  ? "Maia3 выбрала оптимальный ход Stockfish."
-                  : "Maia3 выбрала другой ход - это и есть различие между оптимальной и человекоподобной игрой."}
-              </div>
-            )}
-          </div>
-        )}
       </div>
 
       {/* =====================================================
@@ -3605,7 +3828,12 @@ const fetchBestMove = useCallback(
           <button
             type="button"
             className="ctrl-btn ctrl-btn--resign"
-            onClick={() => setResignConfirmOpen(true)}
+            onClick={() => {
+              // Подтверждение сдачи рисуется под диалогом превращения:
+              // сначала закрываем его, иначе карточка будет не видна.
+              setPendingPromotion(null);
+              setResignConfirmOpen(true);
+            }}
             disabled={!canResign}
             title={canResign ? "Сдаться и завершить партию поражением" : "Сдаться можно во время активной партии"}
           >
@@ -3626,28 +3854,8 @@ const fetchBestMove = useCallback(
               Разобрать партию
             </Link>
           )}
-
-          {/*
-           * Переключатель режима шкалы: материальный перевес или оценка
-           * движка. Выбор запоминается в браузере.
-           */}
-          <button
-            type="button"
-            className="ctrl-btn ctrl-btn--eval-mode"
-            onClick={onToggleEvalMode}
-            disabled={!onToggleEvalMode}
-          >
-            {evalMode === "engine" ? "Оценка: движок" : "Оценка: материал"}
-          </button>
         </div>
 
-        {/*
-         * Перевес нижней стороны - в её строке под доской,
-         * а не плашкой поверх поля.
-         */}
-        <MaterialDisplay
-          {...materialByColor[boardFlipped ? "b" : "w"]}
-        />
       </div>
     </div>
   );

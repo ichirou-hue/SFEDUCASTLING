@@ -190,6 +190,88 @@ class _HangingMaiaEngine:
         raise chess.engine.EngineTerminatedError("too late")
 
 
+class _RecordingOptionsMaiaEngine:
+    """Заглушка Maia3, которая запоминает параметры UCI перед ходом."""
+
+    def __init__(self, move: chess.Move):
+        self.move = move
+        self.options: dict | None = None
+
+    def configure(self, options: dict) -> None:
+        self.options = dict(options)
+
+    def play(self, board: chess.Board, limit=None):
+        class _Result:
+            def __init__(self, move: chess.Move):
+                self.move = move
+
+        return _Result(self.move)
+
+
+class TestMaiaLevelCalibration:
+    """Уровень интерфейса должен доходить до Maia3 как есть.
+
+    Maia3 обучена предсказывать ходы людей и получает Elo отдельным
+    условием (интерполяция 0..5000), поэтому сила задаётся именно Elo.
+
+    Температура при этом падает с ростом уровня - по замерам: на слабом
+    уровне шум и делает игру слабой (при 1.0 потери 253 сп против 14 сп при
+    0.45), а на сильном он же превращается в «не заметил мат в 1» (17-20 %
+    промахов при 1.0, ноль при 0.45-0.6). Подробности - в docstring
+    ``elo_to_temperature``.
+    """
+
+    def test_temperature_drops_with_level(self):
+        from backend.api_gateway.state import elo_to_temperature
+
+        levels = list(range(800, 2601, 100))
+        temperatures = [elo_to_temperature(elo) for elo in levels]
+
+        assert temperatures == sorted(temperatures, reverse=True)
+
+    def test_weak_level_keeps_human_noise(self):
+        """Без разброса модель 5M играет слишком точно для 800."""
+        from backend.api_gateway.state import elo_to_temperature
+
+        assert elo_to_temperature(800) == 1.0
+
+    def test_strong_level_keeps_tactics_visible(self):
+        """Слишком высокая температура заставляет движок зевать тактику."""
+        from backend.api_gateway.state import elo_to_temperature
+
+        assert elo_to_temperature(2600) <= 0.6
+        assert elo_to_temperature(2600) == elo_to_temperature(2000)
+
+    def test_level_is_passed_to_the_engine_unchanged(self, monkeypatch):
+        from backend.api_gateway.routes import game as game_routes
+        from backend.api_gateway.state import elo_to_temperature
+
+        engine = _RecordingOptionsMaiaEngine(chess.Move.from_uci("e2e4"))
+        monkeypatch.setattr(game_routes, "get_maia3", lambda: engine)
+
+        for elo in (800, 1500, 2600):
+            engine.options = None
+            move = game_routes._play_maia(engine, chess.Board(), elo)
+            assert move == chess.Move.from_uci("e2e4")
+            assert engine.options == {
+                "Elo": elo,
+                "SelfElo": elo,
+                "OppoElo": elo,
+                "Temperature": elo_to_temperature(elo),
+            }
+
+    def test_progress_levels_match_reward_table(self):
+        from backend.api_gateway.routes.game import MAIA_PROGRESS_LEVELS
+        from backend.services.gigacoin_service import (
+            MAIA_LOSS_COINS,
+            MAIA_WIN_COINS,
+        )
+
+        assert MAIA_PROGRESS_LEVELS == tuple(range(800, 2601, 100))
+        assert tuple(MAIA_WIN_COINS) == MAIA_PROGRESS_LEVELS
+        assert tuple(MAIA_LOSS_COINS) == MAIA_PROGRESS_LEVELS
+
+
 class TestMaiaHistory:
     """Maia3 запущена с --use-uci-history и без истории играет вслепую.
 
@@ -535,9 +617,10 @@ class TestGameReview:
 
         seen: dict = {}
 
-        def fake_review(moves, player_color="w"):
+        def fake_review(moves, player_color="w", start_fen=None):
             seen["moves"] = moves
             seen["player_color"] = player_color
+            seen["start_fen"] = start_fen
             return {
                 "player_color": player_color,
                 "moves_analyzed": 1,
@@ -561,7 +644,44 @@ class TestGameReview:
         data = resp.json()
         assert data["accuracy"] == 87.5
         assert data["stars"] == 3
-        assert seen == {"moves": ["e2e4", "e7e5"], "player_color": "b"}
+        assert seen == {
+            "moves": ["e2e4", "e7e5"],
+            "player_color": "b",
+            "start_fen": None,
+        }
+
+    def test_start_fen_is_forwarded(self, monkeypatch):
+        import backend.api_gateway.routes.game as game_routes
+
+        seen: dict = {}
+
+        def fake_review(moves, player_color="w", start_fen=None):
+            seen["start_fen"] = start_fen
+            return {"stars": 0, "moves": []}
+
+        monkeypatch.setattr(game_routes, "review_game", fake_review)
+
+        start_fen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
+        resp = client.post(
+            "/api/game/review",
+            json={"moves": ["g1f3"], "start_fen": start_fen},
+        )
+
+        assert resp.status_code == 200
+        assert seen["start_fen"] == start_fen
+
+    def test_invalid_start_fen_returns_422(self, monkeypatch):
+        import backend.api_gateway.routes.game as game_routes
+
+        monkeypatch.setattr(
+            game_routes, "review_game", lambda *a, **k: {"stars": 0}
+        )
+
+        resp = client.post(
+            "/api/game/review",
+            json={"moves": ["e2e4"], "start_fen": "не позиция"},
+        )
+        assert resp.status_code == 422
 
     def test_invalid_player_color_returns_422(self, monkeypatch):
         import backend.api_gateway.routes.game as game_routes
@@ -575,4 +695,36 @@ class TestGameReview:
             json={"moves": ["e2e4"], "player_color": "green"},
         )
         assert resp.status_code == 422
+
+    def test_both_sides_returns_two_reports(self, monkeypatch):
+        import backend.api_gateway.routes.game as game_routes
+
+        seen: dict = {}
+
+        def fake_both(moves, start_fen=None):
+            seen["moves"] = moves
+            seen["start_fen"] = start_fen
+            return {
+                "white": {"player_color": "w", "accuracy": 90.0, "stars": 3},
+                "black": {"player_color": "b", "accuracy": 60.0, "stars": 1},
+            }
+
+        monkeypatch.setattr(game_routes, "review_both_sides", fake_both)
+        monkeypatch.setattr(
+            game_routes,
+            "review_game",
+            lambda *a, **k: pytest.fail("review_game не должен вызываться"),
+        )
+
+        resp = client.post(
+            "/api/game/review",
+            json={"moves": ["e2e4", "e7e5"], "both_sides": True},
+        )
+
+        assert resp.status_code == 200
+        data = resp.json()
+        assert set(data) == {"white", "black"}
+        assert data["white"]["stars"] == 3
+        assert data["black"]["player_color"] == "b"
+        assert seen == {"moves": ["e2e4", "e7e5"], "start_fen": None}
 
