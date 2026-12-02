@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   fetchChessVerificationHistory,
   fetchLinkedChessAccounts,
@@ -57,6 +58,24 @@ export default function ChessAccountVerificationPanel({
   const [history, setHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [localError, setLocalError] = useState("");
+  // Отвязка подтверждается собственной модалкой вместо системного
+  // window.confirm: браузерное окно нельзя оформить под тему сайта.
+  const [unlinkOpen, setUnlinkOpen] = useState(false);
+  const [unlinkError, setUnlinkError] = useState("");
+  const cancelRef = useRef(null);
+
+  useEffect(() => {
+    if (!unlinkOpen) return;
+    cancelRef.current?.focus();
+    const handleKeyDown = (event) => {
+      if (event.key !== "Escape" || busy === "unlink") return;
+      event.preventDefault();
+      setUnlinkOpen(false);
+      setUnlinkError("");
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [unlinkOpen, busy]);
 
   if (!account) return null;
 
@@ -107,19 +126,31 @@ export default function ChessAccountVerificationPanel({
     }
   };
 
+  const openUnlink = () => {
+    if (busy) return;
+    setUnlinkError("");
+    setUnlinkOpen(true);
+  };
+
+  const closeUnlink = () => {
+    if (busy === "unlink") return;
+    setUnlinkOpen(false);
+    setUnlinkError("");
+  };
+
   const handleUnlink = async () => {
     if (busy) return;
-    const ok = window.confirm(
-      `Отключить ${providerName} ${account.username} от GigaChess?`,
-    );
-    if (!ok) return;
     setBusy("unlink");
+    setUnlinkError("");
     setLocalError("");
     try {
       await unlinkChessAccount(platform);
+      setUnlinkOpen(false);
       onChanged?.(null);
     } catch (error) {
-      fail(error, "Не удалось отключить аккаунт");
+      const message = errorMessage(error, "Не удалось отключить аккаунт");
+      setUnlinkError(message);
+      onError?.(message);
     } finally {
       setBusy("");
     }
@@ -261,7 +292,7 @@ export default function ChessAccountVerificationPanel({
         <button
           type="button"
           className="chess-account-action chess-account-action--danger"
-          onClick={handleUnlink}
+          onClick={openUnlink}
           disabled={Boolean(busy)}
         >
           {busy === "unlink" ? "Отключаем…" : "Отключить"}
@@ -297,6 +328,68 @@ export default function ChessAccountVerificationPanel({
           })}
         </div>
       )}
+
+      {unlinkOpen &&
+        createPortal(
+          <div
+            className="chess-unlink-backdrop"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) closeUnlink();
+            }}
+          >
+            <div
+              className="chess-unlink-dialog"
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="chess-unlink-title"
+              aria-describedby="chess-unlink-description"
+            >
+              <h2 id="chess-unlink-title">Отключить аккаунт?</h2>
+              <p className="chess-unlink-text" id="chess-unlink-description">
+                Аккаунт будет отвязан от GigaChess. Рейтинг и история проверок
+                перестанут учитываться.
+              </p>
+
+              <div className="chess-unlink-account">
+                <span
+                  className={`chess-unlink-account-icon chess-unlink-account-icon--${platform}`}
+                  aria-hidden="true"
+                >
+                  {providerIcon}
+                </span>
+                <span className="chess-unlink-account-platform">{providerName}</span>
+                <strong>{account.username}</strong>
+              </div>
+
+              {unlinkError && (
+                <p className="chess-unlink-dialog__error" role="alert">
+                  {unlinkError}
+                </p>
+              )}
+
+              <div className="chess-unlink-actions">
+                <button
+                  type="button"
+                  className="chess-unlink-cancel"
+                  ref={cancelRef}
+                  onClick={closeUnlink}
+                  disabled={busy === "unlink"}
+                >
+                  Отмена
+                </button>
+                <button
+                  type="button"
+                  className="chess-unlink-confirm"
+                  onClick={handleUnlink}
+                  disabled={busy === "unlink"}
+                >
+                  {busy === "unlink" ? "Отключаем…" : "Отключить"}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
