@@ -12,11 +12,13 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
+from backend.api_gateway.dependecies import get_current_user
 from backend.api_gateway.upload_security import PGN_MAX_BYTES, stream_upload_to_temp, check_pgn_prefix, looks_like_svg
 from backend.api_gateway.models import DatasetMoveRequest, PGNTextRequest
 from backend.api_gateway.state import ensure_stockfish, stockfish_lock
 from backend.config.settings import settings
 from backend.db.session import get_db
+from backend.models.user import User
 from backend.models.dataset_move import DatasetMove
 
 router = APIRouter(tags=["data"])
@@ -194,7 +196,10 @@ def parse_pgn_text(req: PGNTextRequest):
 
 
 @router.post("/api/parse-pgn")
-async def parse_pgn(file: UploadFile = File(...)):
+async def parse_pgn(
+    file: UploadFile = File(...),
+    _actor: User = Depends(get_current_user),
+):
     """Разбирает только настоящий PGN; загрузка ограничена 5 МиБ."""
     filename = (file.filename or "").replace("\\", "/").split("/")[-1]
     if not filename.lower().endswith(".pgn"):

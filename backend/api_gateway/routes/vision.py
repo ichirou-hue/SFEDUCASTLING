@@ -2,16 +2,21 @@
 
 import os
 import tempfile
-from fastapi import APIRouter, UploadFile, File
+from fastapi import APIRouter, UploadFile, File, Depends
 
+from backend.api_gateway.dependecies import get_current_admin
 from backend.api_gateway import state
+from backend.models.user import User
 from backend.api_gateway.upload_security import IMAGE_MAX_BYTES, stream_upload_to_temp, validate_image_file
 
 router = APIRouter(tags=["vision"])
 
 
 @router.post("/api/analyze-image")
-async def analyze_image(file: UploadFile = File(...)):
+async def analyze_image(
+    file: UploadFile = File(...),
+    _actor: User = Depends(get_current_admin),
+):
     """Распознаёт доску из проверенного PNG/JPEG/BMP/WebP (до 10 МиБ)."""
     path, _size, prefix = await stream_upload_to_temp(
         file, max_bytes=IMAGE_MAX_BYTES, suffix=".upload",

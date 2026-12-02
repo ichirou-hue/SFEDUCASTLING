@@ -12,6 +12,7 @@ import { Chessboard as ReactChessboard } from "react-chessboard";
 import { Chess } from "chess.js";
 import { Link } from "react-router-dom";
 import { saveLocalBotGame } from "../localBotGames.js";
+import { buildNewGameForfeit } from "../newGameOutcome.js";
 import { playMoveSound } from "../moveSound.js";
 
 import { getCheckState, getKingCheckStyle } from "../chessStatus.js";
@@ -342,6 +343,10 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
    */
   const [playerColor, setPlayerColor] = useState("w");
   const [sidePickerOpen, setSidePickerOpen] = useState(true);
+  const [positionImported, setPositionImported] = useState(false);
+  const [newGameSubmitting, setNewGameSubmitting] = useState(false);
+  const [newGameError, setNewGameError] = useState("");
+  const newGameSubmittingRef = useRef(false);
 
   const [isAiThinking, setIsAiThinking] = useState(false);
   const [maiaError, setMaiaError] = useState("");
@@ -1404,6 +1409,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     setFen(startFen);
     setMoveHistory([]);
     setPlayerMovesPlayed(0);
+    setPositionImported(false);
     setGameResult(null);
     setCoinChange(null);
     setReviewArchiveId(null);
@@ -1460,13 +1466,62 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
    * с пустой историей).
    */
   const handleChooseSide = useCallback(
-    (color) => {
-      setPlayerColor(color);
-      setBoardFlipped(color === "b");
-      setSidePickerOpen(false);
-      handleNewGame();
+    async (color) => {
+      if (newGameSubmittingRef.current || isAiThinking) return;
+      newGameSubmittingRef.current = true;
+      setNewGameSubmitting(true);
+      setNewGameError("");
+
+      try {
+        // Важно: сохраняем результат ДО сброса доски. Сервер уже умеет
+        // проверять сдачу и списывать GigaCoin при status="resigned".
+        const uciMoves = toUciMoves(moveHistory);
+        const forfeit = buildNewGameForfeit({
+          playerMovesPlayed,
+          positionImported,
+          gameFinished: Boolean(gameResult) || game.isGameOver(),
+          finishAlreadySent: finishSentRef.current,
+          sanMoveCount: moveHistory.length,
+          uciMoves,
+          playerColor, // сторона завершённой партии, НЕ только что выбранная
+          elo: gameLevelRef.current ?? elo,
+        });
+
+        if (forfeit) {
+          const response = await finishGame(forfeit);
+          if (response?.ok !== true) {
+            throw new Error("Сервер не подтвердил завершение партии.");
+          }
+          finishSentRef.current = true;
+          saveLocalBotGame({
+            id: `${Date.now()}-${gameGenRef.current}-abandoned`,
+            userId: getCurrentUserId(),
+            pgn: game.pgn(),
+            playedAt: new Date().toISOString(),
+            playerColor,
+            elo: forfeit.elo,
+            result: forfeit.result,
+          });
+        }
+
+        setPlayerColor(color);
+        setBoardFlipped(color === "b");
+        setSidePickerOpen(false);
+        handleNewGame();
+      } catch (error) {
+        // При сетевой ошибке не начинаем новую игру: иначе поражение
+        // может не попасть в историю и GigaCoin не будут списаны.
+        setNewGameError(
+          error?.response?.data?.detail || error?.message ||
+            "Не удалось засчитать поражение. Повторите попытку.",
+        );
+      } finally {
+        newGameSubmittingRef.current = false;
+        setNewGameSubmitting(false);
+      }
     },
-    [handleNewGame],
+    [handleNewGame, isAiThinking, moveHistory, playerMovesPlayed,
+      gameResult, game, playerColor, elo, positionImported],
   );
 
   /*
@@ -1477,12 +1532,12 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
    * быть актуальная позиция, а не случайный просмотренный кадр.
    */
   const openSidePicker = useCallback(() => {
+    if (newGameSubmittingRef.current) return;
     onNavigate("last");
-    setGameResult(null);
-    setCoinChange(null);
-    setResultCardDismissed(false);
-    // Меню выбора стороны рисуется под диалогом превращения: без сброса
-    // клик по «Новой игре» выглядел бы как «ничего не произошло».
+    setNewGameError("");
+    // Сохраняем итог завершённой партии до реального старта следующей:
+    // если пользователь отменит выбор стороны, результат не потеряется.
+    setResultCardDismissed(true);
     setPendingPromotion(null);
     setSidePickerOpen(true);
   }, [onNavigate]);
@@ -1509,6 +1564,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         setFen(validFen);
         setMoveHistory([]);
         setPlayerMovesPlayed(0);
+        setPositionImported(true);
         setGameResult(null);
         setCoinChange(null);
         setPositionSnapshots([validFen]);
@@ -2813,7 +2869,7 @@ const fetchBestMove = useCallback(
    */
   useImperativeHandle(ref, () => ({
     onNavigate,
-    handleNewGame,
+    handleNewGame: openSidePicker,
     setMaiaLevel,
     getFen: () => gameRef.current.fen(),
     // Меню «Позиция»: загрузка FEN и экспорт партии в PGN.
@@ -3513,7 +3569,9 @@ const fetchBestMove = useCallback(
           {sidePickerOpen && (
             <div
               className="gameover-overlay"
-              onClick={() => setSidePickerOpen(false)}
+              onClick={() => {
+                if (!newGameSubmittingRef.current) setSidePickerOpen(false);
+              }}
             >
               <div
                 className="gameover-card gameover-card--side"
@@ -3523,13 +3581,29 @@ const fetchBestMove = useCallback(
                   За кого играем?
                 </div>
                 <div className="gameover-reason">
-                  Партия начнётся с начальной позиции
+                  {playerMovesPlayed > 0 && !positionImported && !gameResult && !game.isGameOver() && !finishSentRef.current
+                    ? "Текущая партия будет засчитана как поражение. Выберите сторону новой партии."
+                    : "Партия начнётся с начальной позиции"}
                 </div>
+                {isAiThinking && (
+                  <div className="gameover-reason">
+                    Дождитесь ответного хода Maia, прежде чем начать новую игру.
+                  </div>
+                )}
+                {newGameError && (
+                  <div className="gameover-review-note gameover-review-note--error" role="alert">
+                    {newGameError}
+                  </div>
+                )}
+                {newGameSubmitting && (
+                  <div className="gameover-reason" role="status">Сохраняем результат партии…</div>
+                )}
                 <div className="side-picker">
                   <button
                     type="button"
                     className="side-pick"
                     onClick={() => handleChooseSide("w")}
+                    disabled={newGameSubmitting || isAiThinking}
                   >
                     <img
                       className="side-pick-piece"
@@ -3546,6 +3620,7 @@ const fetchBestMove = useCallback(
                     type="button"
                     className="side-pick"
                     onClick={() => handleChooseSide("b")}
+                    disabled={newGameSubmitting || isAiThinking}
                   >
                     <img
                       className="side-pick-piece"
