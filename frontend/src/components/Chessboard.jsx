@@ -264,6 +264,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
   {
     onStateChange,
     chatCollapsed = false,
+    active = true,
   },
   ref,
 ) {
@@ -1352,7 +1353,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
    * стартовое меню), и не трогает поля ввода - прежде всего поле чата.
    */
   useEffect(() => {
-    if (!gameResult && !(sidePickerOpen && moveHistory.length > 0)) {
+    if (!active || (!gameResult && !(sidePickerOpen && moveHistory.length > 0))) {
       return undefined;
     }
 
@@ -1387,7 +1388,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     window.addEventListener("keydown", onKeyDown);
 
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [gameResult, sidePickerOpen, moveHistory.length, onNavigate]);
+  }, [active, gameResult, sidePickerOpen, moveHistory.length, onNavigate]);
 
   /*
    * Новая игра.
