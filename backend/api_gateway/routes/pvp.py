@@ -64,7 +64,7 @@ async def get_room(game_id: str, _user: User = Depends(get_current_user)):
 async def delete_room(game_id: str, user: User = Depends(get_current_user)):
     room = pvp_manager.rooms.get(game_id.upper())
     if room is None:
-        return None
+        return
     if room.host_id != user.id or room.open_seat is None or room.game_over:
         raise HTTPException(
             status_code=403,
@@ -75,7 +75,7 @@ async def delete_room(game_id: str, user: User = Depends(get_current_user)):
         )
     pvp_manager.rooms.pop(room.game_id, None)
     await pvp_manager.send_room(room, {"type": "room_closed", "reason": "cancelled"})
-    return None
+    return
 
 
 async def _authenticate_socket(token: str | None) -> tuple[User | None, str]:
@@ -135,7 +135,7 @@ async def pvp_socket(websocket: WebSocket, game_id: str):
         while True:
             try:
                 raw = await asyncio.wait_for(websocket.receive_json(), timeout=1.0)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 async with pvp_manager.lock:
                     timeout = room.update_clock(asyncio.get_running_loop().time())
                     if timeout:

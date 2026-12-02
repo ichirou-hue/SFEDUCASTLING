@@ -1,8 +1,8 @@
 """HTTP contract checks for the PvP router, independent of the full app stack."""
 
-import pytest
 from fastapi import FastAPI, WebSocketDisconnect
 from fastapi.testclient import TestClient
+import pytest
 
 from backend.api_gateway.dependecies import get_current_user
 from backend.api_gateway.routes import pvp as pvp_routes
@@ -109,11 +109,10 @@ def test_socket_reports_auth_failure_after_websocket_handshake(monkeypatch):
 
     monkeypatch.setattr(pvp_routes, "_authenticate_socket", reject)
 
-    with TestClient(app) as client:
-        with client.websocket_connect(
-            "/ws/pvp/ABCDE", subprotocols=["gigachess", "access.invalid"],
-        ) as socket, pytest.raises(WebSocketDisconnect) as closed:
-            socket.receive_json()
+    with TestClient(app) as client, client.websocket_connect(
+        "/ws/pvp/ABCDE", subprotocols=["gigachess", "access.invalid"],
+    ) as socket, pytest.raises(WebSocketDisconnect) as closed:
+        socket.receive_json()
 
     assert closed.value.code == 4401
     assert closed.value.reason == "Сессия истекла из-за неактивности"
@@ -130,11 +129,10 @@ def test_socket_reports_missing_room_after_websocket_handshake(monkeypatch):
     monkeypatch.setattr(pvp_routes, "_authenticate_socket", authenticate)
     pvp_manager.rooms.pop("NOPE2", None)
 
-    with TestClient(app) as client:
-        with client.websocket_connect(
-            "/ws/pvp/NOPE2", subprotocols=["gigachess", "access.valid"],
-        ) as socket, pytest.raises(WebSocketDisconnect) as closed:
-            socket.receive_json()
+    with TestClient(app) as client, client.websocket_connect(
+        "/ws/pvp/NOPE2", subprotocols=["gigachess", "access.valid"],
+    ) as socket, pytest.raises(WebSocketDisconnect) as closed:
+        socket.receive_json()
 
     assert closed.value.code == 4404
     assert closed.value.reason == "Комната не найдена"

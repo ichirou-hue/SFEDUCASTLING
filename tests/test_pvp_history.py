@@ -3,9 +3,9 @@
 import asyncio
 
 import chess
-import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -98,7 +98,7 @@ def test_finished_pvp_is_saved_once_for_both_players_and_reviewable(pvp_database
         assert black_history[0]["player_color"] == "b"
         assert black_history[0]["opponent"] == "WhitePlayer"
 
-        monkeypatch.setattr(game_routes, "review_both_sides", lambda moves, start_fen=None: {
+        monkeypatch.setattr(game_routes, "review_both_sides", lambda moves, **_kwargs: {
             "moves": moves, "white": {"accuracy": 100}, "black": {"accuracy": 100},
         })
         reviewed = client.post("/api/game/review", json={
