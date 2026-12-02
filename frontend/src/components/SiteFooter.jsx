@@ -5,7 +5,7 @@ import { FOOTER_LEGAL_DOCS } from "../legalDocs.js";
 export default function SiteFooter() {
   return (
     <footer className="site-footer">
-      <span className="site-footer-brand">GIGACHESS · обучение шахматам</span>
+      <span className="site-footer-brand">GIGACHESS обучение шахматам</span>
       <nav className="site-footer-docs" aria-label="Правовые документы">
         {FOOTER_LEGAL_DOCS.map((doc) => (
           <a
