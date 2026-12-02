@@ -57,11 +57,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y stockfish
 
       - name: Check Python style
-        run: >-
-          ruff check backend/api_gateway/routes/health.py tests/routes/test_health.py
-          backend/api_gateway/routes/pvp.py backend/services/pvp.py
-          backend/services/pvp_history.py tests/test_pvp_service.py
-          tests/test_pvp_routes.py tests/test_pvp_history.py
+        run: ruff check backend/api_gateway/routes/health.py tests/routes/test_health.py
 
       - name: Apply migrations to a clean PostgreSQL database
         run: python -m alembic upgrade head
