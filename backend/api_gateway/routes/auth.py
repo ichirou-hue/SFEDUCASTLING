@@ -48,8 +48,10 @@ from backend.models.user_chess_account import (
 from backend.services.assessment import (
     RATING_FLOOR,
     onboarding_rating,
+    rating_band_progress,
     rating_group_for,
 )
+from backend.services.dynamic_difficulty import effective_player_rating
 from backend.services.login_throttle import LoginThrottle
 from backend.services.nickname import nickname_change_price, validate_nickname
 from backend.services.user_activity import record_user_visit
@@ -496,7 +498,11 @@ async def me(
     # Открытие приложения (фронт вызывает /me на старте) отмечает визит,
     # даже если access-токен ещё жив и refresh не понадобился.
     await record_user_visit(db, user.id)
-    return {"user": user.public()}
+    payload = user.public()
+    # Звание для профиля: та же рейтинговая группа, что и в разделе
+    # «Прогресс» (elo после теста либо оценка из анкеты).
+    payload["rating_band"] = rating_band_progress(effective_player_rating(user))
+    return {"user": payload}
 
 
 @router.patch("/nickname")

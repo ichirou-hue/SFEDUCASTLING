@@ -379,6 +379,17 @@ export default function UserProfilePage({ user, onUserChange }) {
     );
   }
 
+  // Звание считает backend (RATING_GROUPS): для 500 - «Начальный».
+  // «Не определён» - если нет ни теста уровня, ни оценки из анкеты.
+  const ratingBand = profile?.rating_band;
+  const levelTitle = ratingBand
+    ? ratingBand.rating_available
+      ? ratingBand.current_band?.title || "Не определён"
+      : "Не определён"
+    : loading
+      ? "…"
+      : "Не определён";
+
   return (
     <main className="user-profile-page">
       <section className={`user-profile-card user-profile-card--accent-${profile?.equipped_profile_accent || "default"}`}>
@@ -400,7 +411,15 @@ export default function UserProfilePage({ user, onUserChange }) {
           <div className="user-profile-stats">
             <div className="user-profile-stat">
               <span>Шахматный уровень</span>
-              <strong>{profile?.elo ?? "Не определён"}</strong>
+              <strong
+                title={
+                  ratingBand?.rating_available
+                    ? `Рейтинг: ${ratingBand.rating.toLocaleString("ru-RU")}`
+                    : undefined
+                }
+              >
+                {levelTitle}
+              </strong>
             </div>
             <div className="user-profile-stat">
               <span>Email</span>
