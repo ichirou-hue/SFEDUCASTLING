@@ -52,7 +52,8 @@ def test_analytics_grouping_unique_activity_and_zero_months():
         admin = User(login="admin1", password_hash="fake", role="admin", created_at=datetime(2026, 1, 3))
         learner = User(login="learner1", password_hash="fake", role="learner", created_at=datetime(2026, 3, 10))
         learner2 = User(login="learner2", password_hash="fake", role="learner", created_at=datetime(2026, 3, 20))
-        session.add_all([admin, learner, learner2]); session.flush()
+        session.add_all([admin, learner, learner2])
+        session.flush()
         session.add_all([
             UserActivityDay(user_id=admin.id, activity_date=date(2026, 3, 1)),
             UserActivityDay(user_id=admin.id, activity_date=date(2026, 3, 2)),
@@ -60,6 +61,11 @@ def test_analytics_grouping_unique_activity_and_zero_months():
             UserActivityDay(user_id=learner.id, activity_date=date(2026, 4, 9)),
             Game(user_id=learner.id, engine="maia3", result="1-0", status="checkmate", created_at=datetime(2026, 3, 18)),
             Game(user_id=learner.id, engine="stockfish", result="0-1", status="resigned", created_at=datetime(2026, 3, 20)),
+            Game(
+                user_id=learner.id, engine="pvp", result="1-0", status="resignation",
+                meta={"pvp_game_id": "ABCDE", "white_user_id": learner.id, "black_user_id": learner2.id},
+                created_at=datetime(2026, 3, 24),
+            ),
             Game(user_id=learner.id, engine="maia3", result="0-1", status="resigned", created_at=datetime(2026, 4, 5)),
         ])
         session.commit()
@@ -69,13 +75,14 @@ def test_analytics_grouping_unique_activity_and_zero_months():
         feb, mar, apr = result["months"]
         assert [r["month"] for r in result["months"]] == ["2026-02", "2026-03", "2026-04"]
         assert [r["active_users"] for r in result["months"]] == [0, 2, 1]
-        assert [r["players_with_games"] for r in result["months"]] == [0, 1, 1]
+        assert [r["players_with_games"] for r in result["months"]] == [0, 2, 1]
         assert [r["new_users"] for r in result["months"]] == [0, 2, 0]
         assert [r["total_users"] for r in result["months"]] == [1, 3, 3]
-        assert [r["saved_games"] for r in result["months"]] == [0, 2, 1]
-        assert result["totals"] == {"users": 3, "new_users": 2, "active_users_this_month": 1, "players_this_month": 1, "saved_games": 3}
+        assert [r["saved_games"] for r in result["months"]] == [0, 3, 1]
+        assert result["totals"] == {"users": 3, "new_users": 2, "active_users_this_month": 1, "players_this_month": 1, "saved_games": 4}
         assert result["game_modes"] == [
             {"name": "Против Maia3", "count": 2},
+            {"name": "PvP — игрок против игрока", "count": 1},
             {"name": "Против Stockfish", "count": 1},
         ]
     finally:
