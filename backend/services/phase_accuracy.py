@@ -222,7 +222,7 @@ async def load_user_phase_accuracy(db: AsyncSession, *, user_id: int) -> dict:
     games = await db.scalars(
         select(Game)
         .options(selectinload(Game.moves))
-        .where(Game.user_id == user_id, Game.result.in_(VALID_RESULTS))
+        .where(Game.user_id == user_id, Game.engine != "pvp", Game.result.in_(VALID_RESULTS))
         .order_by(Game.created_at, Game.id)
     )
     return build_phase_accuracy(games.all())

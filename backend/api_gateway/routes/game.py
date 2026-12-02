@@ -639,21 +639,42 @@ async def local_game_history(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Все сохранённые партии текущего пользователя против бота."""
+    """Сохранённые партии пользователя против бота и завершённые PvP-партии."""
+    is_pvp_participant = or_(
+        Game.meta["white_user_id"].as_integer() == user.id,
+        Game.meta["black_user_id"].as_integer() == user.id,
+    )
     games = (await db.scalars(
         select(Game)
         .options(selectinload(Game.moves))
-        .where(Game.user_id == user.id, Game.engine == "maia3")
+        .where(
+            or_(
+                and_(Game.user_id == user.id, Game.engine == "maia3"),
+                and_(Game.engine == "pvp", is_pvp_participant),
+            )
+        )
         .order_by(Game.id.desc())
     )).all()
-    return [{
-        "id": game.id,
-        "played_at": game.created_at,
-        "elo": game.elo,
-        "result": game.result,
-        "player_color": "w" if game.white == "player" else "b",
-        "moves": [move.uci for move in game.moves],
-    } for game in games]
+    history = []
+    for game in games:
+        meta = game.meta or {}
+        is_pvp = game.engine == "pvp"
+        player_color = (
+            "w" if meta.get("white_user_id") == user.id else "b"
+        ) if is_pvp else ("w" if game.white == "player" else "b")
+        history.append({
+            "id": game.id,
+            "played_at": game.created_at,
+            "elo": game.elo,
+            "result": game.result,
+            "player_color": player_color,
+            "engine": game.engine,
+            "opponent": (meta.get("black_name") if player_color == "w" else meta.get("white_name")) if is_pvp else None,
+            "white": meta.get("white_name", game.white),
+            "black": meta.get("black_name", game.black),
+            "moves": [move.uci for move in game.moves],
+        })
+    return history
 
 
 @router.post("/api/game/finish")

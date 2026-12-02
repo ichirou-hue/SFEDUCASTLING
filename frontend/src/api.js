@@ -24,6 +24,16 @@ export function getStoredUser() {
   }
 }
 
+/** Use the shared Axios client so PvP requests inherit token refresh and error handling. */
+export async function requestPvpApi(method, path, body) {
+  try {
+    const response = await api.request({ method, url: path, data: body });
+    return response.data;
+  } catch (error) {
+    throw new Error(error?.response?.data?.detail || error?.message || "Ошибка PvP API");
+  }
+}
+
 function announceGigacoinReward(data) {
   if (typeof window === "undefined" || !data) return;
   const balance = Number(data.gigacoins_balance);

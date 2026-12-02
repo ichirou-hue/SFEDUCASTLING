@@ -36,9 +36,14 @@ function fromServerGame(saved) {
   const chess = new Chess();
   try { saved.moves.forEach((move) => chess.move(move)); } catch { return null; }
   if (chess.history().length < 2) return null;
+  if (saved.white) chess.header("White", saved.white);
+  if (saved.black) chess.header("Black", saved.black);
+  chess.header("Result", saved.result || "*");
   return {
     id: `server-${saved.id}`, pgn: chess.pgn(), playedAt: saved.played_at,
     elo: saved.elo, result: saved.result, playerColor: saved.player_color,
+    engine: saved.engine || "maia3", opponent: saved.opponent || null,
+    white: saved.white || null, black: saved.black || null,
   };
 }
 
@@ -421,18 +426,18 @@ export default function GameReviewPage() {
 
   if (!detail) return <main className="review-page review-page--archive">
     <header className="review-heading">
-      <h1>Партии против бота</h1><p>Откройте партию, чтобы просмотреть ходы и оценки.</p></header>
+      <h1>История партий</h1><p>Откройте партию, чтобы просмотреть ходы и оценки.</p></header>
     <section className="review-archive">
       {games.length ? games.map((game) => <Link key={game.id} className="review-game-row"
         to={`/review/game/${encodeURIComponent(game.id)}`} target="_blank" rel="noopener noreferrer">
         <div className="review-game-info"><strong>{resultLabel(game)}</strong>
-          <span>Maia {game.elo ?? "—"} · {game.playerColor === "b" ? "игра чёрными" : "игра белыми"}</span>
+          <span>{game.engine === "pvp" ? `PvP · ${game.opponent || "соперник"}` : `Maia ${game.elo ?? "—"}`} · {game.playerColor === "b" ? "игра чёрными" : "игра белыми"}</span>
           <span>{formatGameDate(game.playedAt)}</span>
           <span className="review-game-open">Открыть разбор ↗</span></div>
         <div className="review-game-board" aria-label="Финальная позиция партии">
           <MiniBoard fen={finalPosition(game)} width={Math.min(180, Math.max(130, window.innerWidth - 225))} />
         </div>
-      </Link>) : <p className="review-empty">Завершённых партий пока нет. Сыграйте партию против Maia на странице «Игра».</p>}
+      </Link>) : <p className="review-empty">Завершённых партий пока нет. Сыграйте партию на странице «Игра» или «PvP».</p>}
     </section>
   </main>;
 
@@ -440,7 +445,9 @@ export default function GameReviewPage() {
     <header className="review-heading"><Link className="review-back" to="/review">Все партии</Link>
       <span className="review-kicker">РАЗБОР ПАРТИИ</span><h1>{selectedGame ? resultLabel(selectedGame) : "Загружаем партию"}</h1>
       {selectedGame && <p className="review-meta">
-        <span className="review-meta-elo">Maia {selectedGame.elo ?? "—"}</span>
+        <span className="review-meta-elo">{selectedGame.engine === "pvp"
+          ? `${selectedGame.white || "Белые"} — ${selectedGame.black || "Чёрные"}`
+          : `Maia ${selectedGame.elo ?? "—"}`}</span>
         <span className="review-meta-divider" aria-hidden="true" />
         <time className="review-meta-date" dateTime={gameTimestamp(selectedGame.playedAt)?.toISOString()}
           title={gameTimestamp(selectedGame.playedAt)?.toLocaleString("ru-RU")}>{formatGameDate(selectedGame.playedAt)}</time>
