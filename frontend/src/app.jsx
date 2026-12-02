@@ -9,6 +9,7 @@ import { isPlayRoute, shouldKeepPlayMounted, playOwnerKey } from "./routeKeepAli
 import MoveHistory from "./components/MoveHistory.jsx";
 import MaiaLevelProgress from "./components/MaiaLevelProgress.jsx";
 import ChatPanel from "./components/ChatPanel.jsx";
+import OpeningExplorer from "./components/OpeningExplorer.jsx";
 import EvalBar from "./components/EvalBar.jsx";
 import RegisterModal from "./components/RegisterModal.jsx";
 import OnboardingModal from "./components/OnboardingModal.jsx";
@@ -188,11 +189,24 @@ function MainPage({ user, active = true }) {
           currentFen={boardState.fen}
           currentMoves={boardState.moveHistory}
           isComparing={boardState.isComparing}
+          // Мини-доска подсказки разворачивается вместе с главной доской:
+          // иначе стрелка в чате показывает ход «наоборот».
+          boardOrientation={boardState.boardFlipped ? "black" : "white"}
           onAnalyze={() => boardRef.current?.requestBestMove?.()}
+          onOpenExplorer={() => setBoardState((prev) => ({ ...prev, openingExplorerOpen: true }))}
           collapsed={chatCollapsed}
           onToggleCollapsed={() => {
             setChatCollapsed((collapsed) => !collapsed);
             setMobileGamePanel(null);
+          }}
+        />
+        <OpeningExplorer
+          open={Boolean(boardState.openingExplorerOpen)}
+          fen={boardState.fen}
+          onClose={() => setBoardState((prev) => ({ ...prev, openingExplorerOpen: false }))}
+          onPlayLine={(lineFen) => {
+            boardRef.current?.loadFen?.(lineFen);
+            setBoardState((prev) => ({ ...prev, openingExplorerOpen: false }));
           }}
         />
         <div className="mobile-game-dock" role="group" aria-label="Панели игры">
@@ -523,7 +537,13 @@ export default function App() {
         />
         <Route
           path="/profile"
-          element={<UserProfilePage user={user} onUserChange={setUser} />}
+          element={
+            <UserProfilePage
+              user={user}
+              onUserChange={setUser}
+              onOpenOnboarding={() => setShowOnboarding(true)}
+            />
+          }
         />
         <Route
           path="/gigacoins"

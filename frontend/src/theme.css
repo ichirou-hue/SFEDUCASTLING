@@ -746,6 +746,18 @@
   box-shadow: none;
 }
 
+:root[data-theme="dark"] .chat-msg .msg-action-btn {
+  border-color: var(--sf-line);
+  background: var(--sf-soft);
+  color: var(--sf-gold);
+}
+
+:root[data-theme="dark"] .chat-msg .msg-action-btn:hover {
+  border-color: var(--sf-line-strong);
+  background: var(--sf-soft-2);
+  box-shadow: none;
+}
+
 /* Каталог дебютов: та же тёмная поверхность, что у панели чата, золотые
    коды ECO и мятный акцент при наведении. Переопределяем только токены -
    структура и геометрия живут в style.css. */
@@ -788,6 +800,35 @@
 :root[data-theme="dark"] .puzzle-nav-index,
 :root[data-theme="dark"] .puzzle-rating {
   color: var(--sf-muted-2);
+}
+
+:root[data-theme="dark"] .puzzle-daily-badge {
+  border-color: rgba(214, 178, 104, .5);
+  background: rgba(214, 178, 104, .14);
+  color: var(--sf-gold-bright);
+}
+
+:root[data-theme="dark"] .puzzle-daily-note {
+  border-color: rgba(214, 178, 104, .35);
+  background: rgba(214, 178, 104, .08);
+}
+
+:root[data-theme="dark"] .puzzle-daily-note-text {
+  color: var(--sf-muted-2);
+}
+
+:root[data-theme="dark"] .puzzle-daily-note-text b,
+:root[data-theme="dark"] .puzzle-daily-note-btn {
+  color: var(--sf-gold-bright);
+}
+
+:root[data-theme="dark"] .puzzle-daily-note-btn {
+  border-color: rgba(214, 178, 104, .5);
+}
+
+:root[data-theme="dark"] .puzzle-daily-note-btn:hover,
+:root[data-theme="dark"] .puzzle-daily-note-btn:focus-visible {
+  background: rgba(214, 178, 104, .16);
 }
 
 :root[data-theme="dark"] .puzzle-theme-name,
@@ -914,6 +955,19 @@
 
 :root[data-theme="dark"] .puzzle-solved-hint {
   color: var(--sf-ink);
+}
+
+/* Плашка «неверный ход»: на тёмном фоне красный текст должен светлеть. */
+:root[data-theme="dark"] .puzzle-move-error {
+  border-color: rgba(211, 112, 91, 0.6);
+  background: rgba(24, 10, 8, 0.96);
+  color: #f0b6a8;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme="dark"] .puzzle-move-error-icon {
+  background: rgba(211, 112, 91, 0.9);
+  color: #1a0f0c;
 }
 
 :root[data-theme="dark"] .puzzles-loading,
@@ -2521,6 +2575,35 @@ body::-webkit-scrollbar {
 
 :root[data-theme="dark"] .chess-accounts-section__error button:hover {
   background: var(--sf-error-soft);
+}
+
+/* --- Opening explorer (OpeningExplorer.jsx) --- */
+
+:root[data-theme="dark"] .opening-explorer-overlay {
+  background: rgba(0, 0, 0, 0.68);
+}
+
+:root[data-theme="dark"] .opening-explorer {
+  --oe-panel: #0b1a1d;
+  --oe-raised: #102326;
+  --oe-ink: #f6f4ef;
+  --oe-muted: rgba(246, 244, 239, 0.64);
+  --oe-line: rgba(213, 180, 118, 0.24);
+  --oe-line-strong: rgba(213, 180, 118, 0.46);
+  --oe-soft: rgba(246, 244, 239, 0.06);
+  --oe-hover: rgba(213, 180, 118, 0.12);
+  --oe-input: rgba(4, 11, 12, 0.55);
+  --oe-gold: #d5b476;
+  --oe-green: #9bd0a6;
+  --oe-error: #e8a094;
+  --oe-white-bar: #d8d2c4;
+  --oe-draw-bar: #7d7a70;
+  --oe-black-bar: #050b0c;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+}
+
+:root[data-theme="dark"] .opening-explorer-search input::placeholder {
+  color: rgba(246, 244, 239, 0.42);
 }
 
 /* --- Подтверждение отвязки аккаунта ---------------------------------- */

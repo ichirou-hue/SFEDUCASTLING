@@ -314,6 +314,23 @@ def test_locked_modules_join_goal_when_elo_is_enough():
     }
 
 
+def test_course_goal_is_empty_until_onboarding_is_submitted():
+    """До анкеты цель курса пуста: закрыты все модули, включая базовые."""
+    db = _FakeDB(modules=_course_modules())
+    result = _run(
+        get_training_progress(
+            db,
+            user_id=1,
+            user_elo=3000,
+            onboarding_completed=False,
+        )
+    )
+
+    assert result["modules"]["total"] == 0
+    assert result["modules"]["items"] == []
+    assert result["modules"]["percent"] == 0.0
+
+
 def test_progress_counts_attempts_from_locked_modules():
     # История попыток - статистика, а не доступ: она не обрезается по Elo.
     db = _FakeDB(

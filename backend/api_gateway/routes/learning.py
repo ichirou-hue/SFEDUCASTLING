@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import random
 import secrets
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 from typing import Any
 
 import chess
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import distinct, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.api_gateway import state
@@ -52,21 +52,23 @@ from backend.services.course_topics import (
 from backend.services.course_topics import (
     puzzle_matches_course_topic as _puzzle_matches_course_topic,
 )
+from backend.services.daily_puzzles import daily_puzzles
+from backend.services.difficulty_logic import difficulty_for_rating
 from backend.services.dynamic_difficulty import (
     effective_player_rating,
     get_user_theme_difficulties,
     public_difficulty_profile,
     update_theme_difficulty_after_attempt,
 )
-from backend.services.difficulty_logic import difficulty_for_rating
-from backend.services.phase_accuracy import load_user_phase_accuracy
-from backend.services.user_records import build_user_records
 from backend.services.gigacoin_service import (
     LEVEL_TEST_REWARD,
     PUZZLE_STREAK_REWARDS,
     award_gigacoins,
     puzzle_reward,
 )
+from backend.services.local_time import LOCAL_TZ, local_today
+from backend.services.phase_accuracy import load_user_phase_accuracy
+from backend.services.user_records import build_user_records
 
 router = APIRouter(tags=["learning"])
 
@@ -154,38 +156,44 @@ def _solution_for(board: chess.Board, moves_str: str) -> str | None:
 
 
 def _stockfish_matches(board: chess.Board, user_move: str, solution: str) -> tuple[bool, bool]:
+    # Движок Stockfish один на процесс: все обращения должны идти под
+    # stockfish_lock, иначе параллельные проверки пазлов перезаписывают
+    # друг другу FEN/поиск и возвращают неверные результаты (см. data.py).
     engine = state.ensure_stockfish()
     if engine is None:
         return False, False
-    engine.set_fen_position(board.fen())
-    try:
-        best = engine.get_best_move()
-    except Exception:
-        return False, False
 
-    is_best = user_move == best
-
-    def _eval_uci(uci: str) -> float | None:
+    with state.stockfish_lock:
+        engine.set_fen_position(board.fen())
         try:
-            move = chess.Move.from_uci(uci)
-            if move not in board.legal_moves:
-                return None
-            board.push(move)
-            engine.set_fen_position(board.fen())
-            try:
-                info = engine.get_evaluation()
-            finally:
-                board.pop()
-            if info.get("type") == "cp":
-                return float(info["value"])
-            if info.get("type") == "mate":
-                return 10000.0 if info["value"] > 0 else -10000.0
+            best = engine.get_best_move()
         except Exception:
-            return None
-        return None
+            return False, False
 
-    user_eval = _eval_uci(user_move)
-    best_eval = _eval_uci(best) if best else None
+        is_best = user_move == best
+
+        def _eval_uci(uci: str) -> float | None:
+            try:
+                move = chess.Move.from_uci(uci)
+                if move not in board.legal_moves:
+                    return None
+                board.push(move)
+                engine.set_fen_position(board.fen())
+                try:
+                    info = engine.get_evaluation()
+                finally:
+                    board.pop()
+                if info.get("type") == "cp":
+                    return float(info["value"])
+                if info.get("type") == "mate":
+                    return 10000.0 if info["value"] > 0 else -10000.0
+            except Exception:
+                return None
+            return None
+
+        user_eval = _eval_uci(user_move)
+        best_eval = _eval_uci(best) if best else None
+
     if user_eval is None or best_eval is None:
         return False, is_best
     return abs(user_eval - best_eval) <= 50, is_best
@@ -268,7 +276,13 @@ async def level_test_start(
     if user.effective_role == ROLE_ADMIN:
         raise HTTPException(status_code=403, detail="Администратору стартовая оценка не требуется")
     if not isinstance(user.onboarding, dict) or not user.onboarding.get("submitted_at"):
-        raise HTTPException(status_code=409, detail="Сначала заполните анкету Q1-Q8")
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Сначала пройдите анкету Q1-Q8: она открывается кнопкой "
+                "«Анкета» в верхней панели. Без неё входной тест недоступен."
+            ),
+        )
 
     lookup = _puzzle_lookup()
     if not lookup:
@@ -638,18 +652,27 @@ async def record_puzzle_attempt(
     )
     db.add(attempt)
     await db.flush()
-    coins_due = puzzle_reward(puzzle.get("rating")) if req.correct and not already_solved else 0
+    # Подсказка раскрывает решение, поэтому GigaCoin за такую задачу не
+    # начисляется: награда только за самостоятельный ответ. Задача при этом
+    # остаётся решённой, а серия обнуляется (см. ниже).
+    coins_due = (
+        puzzle_reward(puzzle.get("rating"))
+        if req.correct and not already_solved and not req.used_hint
+        else 0
+    )
     coins_earned = 0
     base_coins_earned = 0
     streak_incremented = False
-    if not req.correct:
-        user.puzzle_streak = 0
-    elif req.used_hint:
-        # Решение с подсказкой не растягивает серию, а обрывает её.
-        user.puzzle_streak = 0
-    elif not already_solved and not already_failed:
-        user.puzzle_streak = int(user.puzzle_streak or 0) + 1
-        streak_incremented = True
+    # Серию меняет только ПЕРВАЯ попытка пазла (его ещё ни разу не пробовали).
+    # Повторная попытка - после верного или неверного решения - нейтральна:
+    # не растягивает серию и не обрывает её.
+    if not already_solved and not already_failed:
+        if not req.correct or req.used_hint:
+            # Первая ошибка или решение с подсказкой обрывает серию.
+            user.puzzle_streak = 0
+        else:
+            user.puzzle_streak = int(user.puzzle_streak or 0) + 1
+            streak_incremented = True
 
     if coins_due:
         coins_earned = await award_gigacoins(
@@ -994,11 +1017,13 @@ async def _preview_today_attempted(
     today = await db.scalar(select(func.current_date()))
     rows = (
         await db.scalars(
-            select(distinct(PuzzleAttempt.puzzle_id)).where(
+            select(PuzzleAttempt.puzzle_id)
+            .where(
                 PuzzleAttempt.user_id == user_id,
                 PuzzleAttempt.correct.is_(True),
                 func.date(PuzzleAttempt.created_at) == func.current_date(),
             )
+            .distinct()
         )
     ).all()
     attempted = {str(pid) for pid in rows if pid is not None}
@@ -1093,8 +1118,16 @@ async def get_puzzles(
 
     valid_puzzles = [p for p in all_puzzles if _is_puzzle_valid(p)]
     if normalized_topic:
+        # Задачу относим к ТОЛЬКО одной основной теме (первая совпавшая по
+        # приоритету), чтобы «Проверить на пазлах этой темы» не подмешивал
+        # задачи соседних модулей, у которых просто есть общая тема-тег.
+        # Проверку «тема + профильная фигура + мат» сохраняем через
+        # puzzle_matches_course_topic.
         valid_puzzles = [
-            p for p in valid_puzzles if _puzzle_matches_course_topic(p, normalized_topic)
+            p
+            for p in valid_puzzles
+            if primary_course_topic_for_puzzle(p) == normalized_topic
+            and _puzzle_matches_course_topic(p, normalized_topic)
         ]
     # Пробный доступ до анкеты: не больше 3 лёгких задач в день.
     if _is_preview_user(user):
@@ -1155,6 +1188,89 @@ async def get_puzzles(
         "topic": normalized_topic,
         "topic_title": COURSE_TOPIC_META.get(normalized_topic or "", {}).get("title"),
         "personalization": personalization,
+    }
+
+
+async def _solved_today_puzzle_ids(
+    db: AsyncSession, user_id: int, today: Any
+) -> set[str]:
+    """Правильно решённые сегодня задачи по МЕСТНОМУ календарному дню.
+
+    ``created_at`` хранится наивным UTC, поэтому начало местных суток
+    переводится в UTC - иначе после полуночи по Москве «сегодня» уезжало
+    бы во вчера.
+    """
+    start = (
+        datetime.combine(today, time.min, tzinfo=LOCAL_TZ)
+        .astimezone(UTC)
+        .replace(tzinfo=None)
+    )
+    rows = (
+        await db.scalars(
+            select(PuzzleAttempt.puzzle_id)
+            .where(
+                PuzzleAttempt.user_id == user_id,
+                PuzzleAttempt.correct.is_(True),
+                PuzzleAttempt.created_at >= start,
+            )
+            .distinct()
+        )
+    ).all()
+    return {str(pid) for pid in rows if pid is not None}
+
+
+@router.get("/api/learning/puzzles/daily")
+async def get_daily_puzzles(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Ежедневный набор задач: один и тот же у всех, новый каждый день.
+
+    Набор задаёт календарный день (см. ``daily_puzzles``), поэтому при
+    повторном открытии вкладки задачи не меняются. ``solved_today`` и
+    ``solved`` показывают, что из набора уже решено сегодня.
+
+    Пробному пользователю (без анкеты) ежедневный набор не выдаётся: у него
+    есть только три лёгкие задачи в день, и обходного канала быть не должно.
+    """
+    today = local_today()
+    if not state.puzzle_base:
+        return {
+            "error": "База паззлов не загружена",
+            "puzzles": [],
+            "total": 0,
+            "date": today.isoformat(),
+        }
+    if _is_preview_user(user):
+        return {
+            "puzzles": [],
+            "total": 0,
+            "date": today.isoformat(),
+            "preview": True,
+            "preview_locked": True,
+        }
+
+    valid_puzzles = [
+        puzzle for puzzle in state.puzzle_base.get("puzzles", [])
+        if _is_puzzle_valid(puzzle)
+    ]
+    solved = await _solved_today_puzzle_ids(db, user.id, today)
+
+    items = []
+    for puzzle in daily_puzzles(valid_puzzles, today):
+        puzzle_id = str(puzzle.get("id") or "")
+        items.append(
+            {
+                **_public_puzzle(puzzle),
+                "solved_today": puzzle_id in solved,
+            }
+        )
+
+    return {
+        "puzzles": items,
+        "total": len(items),
+        "date": today.isoformat(),
+        "solved": sum(1 for item in items if item["solved_today"]),
     }
 
 

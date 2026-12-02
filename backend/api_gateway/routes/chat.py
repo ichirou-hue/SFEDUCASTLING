@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
-from backend.api_gateway.dependecies import get_optional_current_user
+from backend.api_gateway.dependecies import get_current_user, get_optional_current_user
 from backend.api_gateway.models import ChatAskRequest
 from backend.api_gateway.sanitize import sanitize_text
 from backend.api_gateway.state import (
@@ -25,11 +25,16 @@ from backend.api_gateway.state import (
 from backend.config.settings import settings
 from backend.db.session import get_db
 from backend.models.chat_message import ChatMessage
+from backend.models.user import User
+from backend.services.opening_explorer import explore, resolve_opening
 
 router = APIRouter(tags=["chat"])
 
 
 BOARD_MARKER = re.compile(r"\[ДОСКА:\s*([^\]]+)\]", re.IGNORECASE)
+
+# Вопрос про дебют: тогда в контекст добавляется топовое продолжение книги.
+_OPENING_QUESTION = re.compile(r"дебют|открыт|теори|начал", re.IGNORECASE)
 
 
 _POSITION_KEYWORDS = {
@@ -144,22 +149,34 @@ class IngestMessage(BaseModel):
 
 
 @router.post("/api/chat/ingest")
-async def ingest_comment(req: IngestMessage, db: AsyncSession = Depends(get_db)):
-    """Принимает сообщение и сохраняет его для отправки в чат."""
-    message = ChatMessage(role=req.role, text=sanitize_text(req.message))
+async def ingest_comment(
+    req: IngestMessage,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Принимает сообщение и сохраняет его в чате владельца."""
+    # Сообщение всегда привязывается к текущему аккаунту; роль внешнего
+    # источника не доверяем - пользователь пишет как user (pentest 3.4).
+    message = ChatMessage(role="user", text=sanitize_text(req.message), user_id=user.id)
     db.add(message)
     await db.commit()
-    total = await db.scalar(select(func.count(ChatMessage.id)))
+    total = await db.scalar(
+        select(func.count(ChatMessage.id)).where(ChatMessage.user_id == user.id)
+    )
     return {"ok": True, "count": total}
 
 
 @router.get("/api/chat/messages")
-async def get_chat_messages(after: int = 0, db: AsyncSession = Depends(get_db)):
-    """Отдаёт сообщения с id > `after` (для опроса фронтендом)."""
+async def get_chat_messages(
+    after: int = 0,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Отдаёт сообщения текущего пользователя с id > `after` (для опроса)."""
     rows = (
         await db.execute(
             select(ChatMessage)
-            .where(ChatMessage.id > after)
+            .where(ChatMessage.user_id == user.id, ChatMessage.id > after)
             .order_by(ChatMessage.id.asc())
         )
     ).scalars().all()
@@ -172,9 +189,14 @@ async def get_chat_messages(after: int = 0, db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/api/chat/messages/count")
-async def get_messages_count(db: AsyncSession = Depends(get_db)):
-    """Возвращает текущее количество сообщений (для опроса)."""
-    total = await db.scalar(select(func.count(ChatMessage.id)))
+async def get_messages_count(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Возвращает текущее количество сообщений пользователя (для опроса)."""
+    total = await db.scalar(
+        select(func.count(ChatMessage.id)).where(ChatMessage.user_id == user.id)
+    )
     return {"count": total}
 
 
@@ -184,7 +206,13 @@ SYSTEM_PROMPT = (
     "Не используй длинные и типографские тире. При необходимости ставь обычный дефис (-).\n"
     "Если пользователь здоровается или спрашивает не о шахматах, ответь "
     "дружелюбно и мягко направь к шахматам.\n"
-    "Если вопрос о шахматах, отвечай с опорой на позицию (FEN).\n\n"
+    "Если вопрос о шахматах, отвечай с опорой на позицию (FEN).\n"
+    "Если в контексте указан дебют позиции, используй именно его название. "
+    "Не отвечай, что дебют не найден, если название дано в контексте.\n"
+    "Если в контексте указан лучший ход Stockfish, рекомендуй именно его и не "
+    "предлагай другой ход: стрелка на доске всегда показывает этот ход.\n"
+    "Если в контексте указано «Топовое продолжение дебюта», рекомендуй именно "
+    "этот ход как продолжение и не придумывай другой.\n\n"
     "Когда полезно показать шахматную позицию, добавь в самый конец ответа "
     "отдельной строкой маркер доски:\n"
     "[ДОСКА: <FEN>]\n"
@@ -196,6 +224,51 @@ SYSTEM_PROMPT = (
     "производи её из уже сыгранных ходов.\n"
     "- если позиция не нужна, не добавляй маркер вовсе."
 )
+
+
+def _opening_fact(fen: str, moves: list[str] | None) -> str | None:
+    """Название дебюта одной строкой для промпта чата."""
+    try:
+        opening = resolve_opening(fen, moves)
+    except Exception:
+        return None
+    if not opening:
+        return None
+    title = opening.get("name_ru") or opening.get("name") or ""
+    if not title:
+        return None
+    eco = opening.get("eco") or ""
+    fact = f"{title} ({eco})" if eco else title
+    if opening.get("off_book"):
+        fact += "; позиция уже вне книги дебютов, название взято по ходу партии"
+    return fact
+
+
+def _opening_tip(fen: str, moves: list[str] | None) -> str | None:
+    """Топовое продолжение дебюта одной строкой для промпта чата.
+
+    Берём первое продолжение локальной базы (без сети, чтобы ответ чата не
+    зависел от Lichess) и книжную линию от текущей позиции.
+    """
+    try:
+        data = explore(fen, limit=1, online=False, history=moves)
+        top_move = data.get("top_move") or None
+        if not top_move:
+            return None
+        san = top_move.get("san") or ""
+        if not san:
+            return None
+
+        title = top_move.get("name_ru") or top_move.get("name") or ""
+        line = f"Топовое продолжение дебюта: {san}"
+        if title:
+            line += f" ({title})"
+        top_line = data.get("top_line") or []
+        if len(top_line) > 1:
+            line += "; линия: " + " ".join(str(move) for move in top_line)
+        return line
+    except Exception:
+        return None
 
 
 def _chat_engines() -> list[tuple[str, object]]:
@@ -243,6 +316,19 @@ async def chat_ask(
 
     db.add(ChatMessage(role="user", text=sanitize_text(req.message), user_id=uid))
 
+    # Лучший ход считает сервер, а не модель: стрелка под доской и текст
+    # подсказки должны называть один и тот же ход. Раньше модель предлагала
+    # свой ход, а стрелка показывала ход Stockfish - «подсказка в чате» и
+    # «подсказка под доской» расходились.
+    position_arrow = None
+    if not req.is_greeting and req.fen.strip() and _mentions_position(req.message):
+        try:
+            chess.Board(req.fen)
+        except ValueError:
+            position_arrow = None
+        else:
+            position_arrow = await run_in_threadpool(_best_move_arrow, req.fen)
+
     engines = _chat_engines()
     if not engines:
         reply_text = (
@@ -256,6 +342,28 @@ async def chat_ask(
             user_content = f"Текущая позиция (FEN): {req.fen}\n"
             if req.moves:
                 user_content += f"История ходов: {' '.join(req.moves[-10:])}\n"
+            # Дебют считает сервер по базе ECO, а не модель: так ответ про
+            # дебют не превращается в «Дебют не найден в базе», даже когда
+            # последний ход вывел партию из книги.
+            opening = _opening_fact(req.fen, req.moves)
+            if opening:
+                user_content += f"Дебют: {opening}\n"
+            # Топовое продолжение книги нужно только для вопросов про дебют:
+            # на вопрос «что делать в позиции» отвечает Stockfish.
+            if req.fen.strip() and _OPENING_QUESTION.search(req.message):
+                try:
+                    chess.Board(req.fen)
+                except ValueError:
+                    pass
+                else:
+                    tip = _opening_tip(req.fen, req.moves)
+                    if tip:
+                        user_content += f"{tip}\n"
+            if position_arrow:
+                user_content += (
+                    f"Лучший ход Stockfish: {position_arrow['san']} "
+                    f"({position_arrow['uci']})\n"
+                )
             user_content += f"Вопрос: {req.message}"
 
         messages = [
@@ -310,6 +418,16 @@ async def chat_ask(
 
     arrow = None
     if board_fen is not None:
-        arrow = await run_in_threadpool(_best_move_arrow, board_fen)
+        # Позиция из маркера модели может отличаться от доски игрока:
+        # стрелку считаем заново только для неё, иначе переиспользуем
+        # ход, который уже назвали модели в контексте.
+        if (
+            position_arrow is not None
+            and req.fen.strip()
+            and board_fen == chess.Board(req.fen).fen()
+        ):
+            arrow = position_arrow
+        else:
+            arrow = await run_in_threadpool(_best_move_arrow, board_fen)
 
     return {"reply": reply_text, "fen": board_fen, "arrow": arrow}

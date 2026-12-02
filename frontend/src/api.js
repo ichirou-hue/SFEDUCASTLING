@@ -1,4 +1,5 @@
 import axios from "axios";
+import { datasetPayload } from "./datasetPayload.js";
 
 const api = axios.create({ baseURL: "" });
 
@@ -476,10 +477,16 @@ export async function fetchGigaChatAnalysis(fen) {
   return data;
 }
 
-export async function saveMoveToDataset(fen, move, userId, gameId) {
+/*
+ * Ход в датасет: позиция ДО хода обязательна, иначе сервер отвечает 422.
+ * Собираем тело через datasetPayload, чтобы контракт не разъезжался
+ * между вызовом и API.
+ */
+export async function saveMoveToDataset(move, userId, gameId) {
+  const payload = datasetPayload(move);
+  if (!payload) return null;
   const { data } = await api.post("/api/save-move-to-dataset", {
-    fen,
-    move,
+    ...payload,
     user_id: userId,
     game_id: gameId,
   });
@@ -520,10 +527,12 @@ export async function fetchLocalGameHistory() {
  * Запрос синхронный: на партию из 40 ходов сервер отвечает не дольше
  * 40 секунд, поэтому кнопку разбора показываем с индикатором.
  */
-export async function reviewGame(moves, playerColor = "w") {
+export async function reviewGame(moves, playerColor = "w", startFen = null, bothSides = false) {
   const { data } = await api.post("/api/game/review", {
     moves,
     player_color: playerColor,
+    ...(startFen ? { start_fen: startFen } : {}),
+    ...(bothSides ? { both_sides: true } : {}),
   });
   return data;
 }
@@ -648,6 +657,11 @@ export async function fetchAdaptivePuzzles(count = 20) {
   return data;
 }
 
+export async function fetchDailyPuzzles(count = 20) {
+  const { data } = await api.get("/api/learning/puzzles/daily", { params: { count } });
+  return data;
+}
+
 
 // === Учебная подсистема ===
 
@@ -719,6 +733,26 @@ export async function fetchOpeningByFen(fen) {
   const { data } = await api.get("/api/knowledge/opening", {
     params: { fen },
   });
+  return data;
+}
+
+export async function fetchOpeningExplorer(fen, limit = 12, moves = []) {
+  // ``moves`` - сыгранные ходы (SAN или UCI). Без них дебют определяется
+  // только пока партия идёт по книге: позиция вне базы ECO остаётся без
+  // названия, хотя по истории видно, из какого дебюта партия пришла.
+  const history = Array.isArray(moves) ? moves.filter(Boolean) : [];
+  const { data } = await api.get("/api/knowledge/explorer", {
+    params: {
+      fen,
+      limit,
+      moves: history.length ? history.join(",") : undefined,
+    },
+  });
+  return data;
+}
+
+export async function searchOpeningLines(query, limit = 20) {
+  const { data } = await api.get("/api/knowledge/openings/search", { params: { q: query, limit } });
   return data;
 }
 

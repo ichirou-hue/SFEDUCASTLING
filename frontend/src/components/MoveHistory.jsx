@@ -28,8 +28,10 @@ export default function MoveHistory({
   const currentHalfMove =
     viewIndex === -1 && !isViewMode ? safeHistory.length : viewIndex + 1;
 
-  const isPrevDisabled = safeHistory.length === 0 || viewIndex === 0;
-  const isNextDisabled = safeHistory.length === 0 || viewIndex === -1;
+  const isPrevDisabled =
+    safeHistory.length === 0 || (viewIndex === -1 && isViewMode);
+  const isNextDisabled =
+    safeHistory.length === 0 || (viewIndex === -1 && !isViewMode);
   const isEmpty = safeHistory.length === 0;
 
   // НОВОЕ: Группируем плоский массив строк в красивые пары (белые/черные)

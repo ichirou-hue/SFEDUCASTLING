@@ -145,14 +145,21 @@ def _check_make_move(
         raise TrainingCheckError("Некорректный UCI-ход") from exc
 
     source = _source_square(task)
+    mode = _mode(task)
+    if mode in {"all_legal_moves", "any_legal_move"}:
+        # «Сделай любой ход» делает задание бессмысленным (ответ только что
+        # показан предыдущим «отметьте все ходы»). Для make_move допустимы
+        # только целевые режимы: accepted_moves или legal_capture.
+        raise TrainingCheckError(
+            "Задание make_move не должно принимать произвольный легальный ход: "
+            "задайте accepted_moves или режим legal_capture."
+        )
     acceptable = _moves_for_mode(board, task, source)
     acceptable_uci = sorted(m.uci() for m in acceptable)
 
     from_expected_square = move.from_square == source
     legal = move in board.legal_moves
     correct = from_expected_square and move in acceptable
-
-    mode = _mode(task)
     if correct:
         feedback = "Верно. Ход соответствует условию задания."
     elif not from_expected_square:

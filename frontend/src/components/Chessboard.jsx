@@ -441,6 +441,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
    * иначе повторные рендеры дёргали бы движок заново.
    */
   const aiFirstMoveGenRef = useRef(-1);
+  const keepPositionOnSidePickRef = useRef(false);
 
   /*
    * Ключ доски. react-chessboard держит позицию в своём внутреннем
@@ -591,6 +592,17 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     [game, playerColor],
   );
 
+  const isPremoveKingDestinationSafe = useCallback((from, to) => {
+    const piece = game.get(from);
+    if (!piece || piece.type !== "k") return true;
+    const fenParts = game.fen().split(" ");
+    fenParts[1] = piece.color;
+    const probe = new Chess(fenParts.join(" "));
+    const move = probe.move({ from, to, promotion: "q" });
+    if (!move) return false;
+    return !probe.isAttacked(to, piece.color === "w" ? "b" : "w");
+  }, [game]);
+
   /*
    * Все клетки, куда геометрически может пойти выбранная фигура.
    * Используется для подсветки кликового предхода.
@@ -611,7 +623,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
            */
           if (targetPiece?.color === playerColor) continue;
 
-          if (isPremoveGeometryLegal(from, to)) {
+          if (isPremoveGeometryLegal(from, to) && isPremoveKingDestinationSafe(from, to)) {
             targets.push(to);
           }
         }
@@ -619,7 +631,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
 
       return targets;
     },
-    [game, playerColor, isPremoveGeometryLegal],
+    [game, playerColor, isPremoveGeometryLegal, isPremoveKingDestinationSafe],
   );
 
   useEffect(() => {
@@ -1206,12 +1218,22 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
    * доска, подсветка последнего хода, оценка из разбора и режим
    * просмотра меняются вместе.
    */
+  const startFenRef = useRef(START_POSITION);
+  const viewIndexRef = useRef(-1);
+  const isViewModeRef = useRef(false);
+  const setView = useCallback((index) => {
+    const live = index < 0;
+    viewIndexRef.current = live ? -1 : index;
+    isViewModeRef.current = !live;
+    setViewIndex(live ? -1 : index);
+    setIsViewMode(!live);
+  }, []);
+
   const showPosition = useCallback(
     (index) => {
-      const g = gameRef.current;
       const history = moveHistory;
 
-      const replay = new Chess();
+      const replay = new Chess(startFenRef.current);
       let from = null;
       let to = null;
 
@@ -1232,7 +1254,6 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
 
       const nextFen = replay.fen();
 
-      g.load(nextFen);
       setFen(nextFen);
       setLastMove(from && to ? { from, to } : null);
       setSelectedSquare(null);
@@ -1248,11 +1269,9 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       setMaiaArrow(null);
 
       if (index >= history.length - 1) {
-        setIsViewMode(false);
-        setViewIndex(-1);
+        setView(-1);
       } else {
-        setIsViewMode(true);
-        setViewIndex(index);
+        setView(index);
 
         /*
          * Игрок отматывает партию назад, чтобы её пересмотреть: плашки
@@ -1264,7 +1283,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         setSidePickerOpen(false);
       }
     },
-    [moveHistory, applyReviewEval],
+    [moveHistory, applyReviewEval, setView],
   );
 
   /*
@@ -1317,9 +1336,9 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         return;
       }
 
-      let currentIndex = isViewMode
-        ? viewIndex
-        : history.length - 1;
+        let currentIndex = isViewModeRef.current
+          ? viewIndexRef.current
+          : history.length - 1;
 
       if (direction === "first") {
         currentIndex = -1;
@@ -1398,6 +1417,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     game.reset();
 
     const startFen = game.fen();
+    startFenRef.current = startFen;
 
     /*
      * Партия начата заново: отложенный ответ движка больше не применять,
@@ -1461,6 +1481,159 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
   }, [game, onStateChange, clearPremove]);
 
   /*
+   * Ход Maia3.
+   *
+   * Здесь Maia3 выступает именно как соперник.
+   *
+   * Объявлено выше handleChooseSide: тот передаёт makeAiMove в свои
+   * зависимости, а обращение к const до объявления - ошибка TDZ, из-за
+   * которой страница /play падала серым экраном.
+   */
+  const makeAiMove = useCallback(async () => {
+    if (game.isGameOver() || game.isDraw()) return;
+
+    /*
+     * Номер партии на момент вызова: после ответа движка сверяем -
+     * если партия успела смениться, ход применять нельзя.
+     */
+    const gen = gameGenRef.current;
+
+    setIsAiThinking(true);
+    setMaiaError("");
+
+    /*
+     * Пока Maia делает ход, старые стрелки сравнения убираем.
+     */
+    setStockfishArrow(null);
+    setMaiaArrow(null);
+
+    try {
+      /*
+       * Историю берём из живого объекта партии, а не из состояния React.
+       *
+       * moveHistory обновляется через setState, и в момент вызова
+       * замыкание держит значение с прошлого рендера - без только что
+       * сыгранного хода. Сервер получал историю, которая не сходилась
+       * с присланным FEN, писал "History FEN mismatch" и работал только
+       * с текущей позицией. Maia3 запущена с --use-uci-history и без
+       * истории играет вслепую: не видит, что было в партии, и её
+       * уровень резко падает.
+       */
+      const uciMoves = toUciMoves(game.history());
+
+      const data = await fetchMaiaMove(
+        game.fen(),
+        elo,
+        uciMoves,
+      );
+
+      /*
+       * Пока движок думал, могли начать новую партию или загрузить
+       * другой FEN - тогда этот ход уже не для текущей позиции.
+       */
+      if (gen !== gameGenRef.current) return;
+
+      if (data.error) {
+        // Хода соперника не будет - ждать предходу нечего.
+        clearPremove();
+        setMaiaError(data.error);
+        return;
+      }
+
+      const move = game.move({
+        from: data.from,
+        to: data.to,
+        promotion: "q",
+      });
+
+      if (!move) {
+        clearPremove();
+        setMaiaError("Maia3 вернула нелегальный ход. Позиция не изменена.");
+        return;
+      }
+
+      if (move) {
+        const currentFen = game.fen();
+
+        setFen(currentFen);
+
+        setLastMove({
+          from: data.from,
+          to: data.to,
+        });
+
+        buildMoveHistory(move.san);
+        takeSnapshot();
+        updateStatus();
+        showGameOverCard();
+
+        /*
+         * Позиция сменилась - подсветка выбора и псевдолегальные
+         * клетки от старой позиции больше не актуальны.
+         */
+        setSelectedSquare(null);
+        setLegalMovesForSelected([]);
+
+        playMoveSound();
+
+        /*
+         * Ход AI меняет позицию, поэтому оценку движка запрашиваем
+         * заново: иначе шкала отставала бы на полхода (показывала
+         * позицию сразу после хода игрока).
+         */
+        fetchEvalForPosition(currentFen);
+
+        if (typeof onStateChange === "function") {
+          onStateChange((prev) => ({
+            ...prev,
+            fen: currentFen,
+            moveHistory: [
+              ...(prev.moveHistory || []),
+              move.san,
+            ],
+            positionSnapshots: [
+              ...(prev.positionSnapshots || []),
+              currentFen,
+            ],
+            viewIndex: -1,
+            turn: game.turn(),
+          }));
+        }
+      }
+    } catch (err) {
+      console.error("Maia3 ошибка:", err);
+      const detail = err?.response?.data?.detail;
+      if (gen === gameGenRef.current) {
+        clearPremove();
+        if (typeof detail === "string") {
+          setMaiaError(detail);
+        } else if (err?.code === "ECONNABORTED") {
+          setMaiaError(
+            "Maia3 не ответила вовремя. Движок перезапущен - " +
+              "нажмите «Повторить», ход будет сделан.",
+          );
+        } else {
+          setMaiaError("Maia3 сейчас недоступна. Ход не был выполнен.");
+        }
+      }
+    } finally {
+      if (gen === gameGenRef.current) {
+        setIsAiThinking(false);
+      }
+    }
+  }, [
+    game,
+    elo,
+    buildMoveHistory,
+    takeSnapshot,
+    updateStatus,
+    onStateChange,
+    clearPremove,
+    fetchEvalForPosition,
+    showGameOverCard,
+  ]);
+
+  /*
    * Выбор стороны в меню при входе на страницу: доска разворачивается
    * так, чтобы игрок был внизу, и партия начинается заново. Если выбраны
    * чёрные, первый ход сделает Maia3 (эффект ниже - по начальной позиции
@@ -1468,6 +1641,25 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
    */
   const handleChooseSide = useCallback(
     async (color) => {
+      /*
+       * Позиция пришла из FEN: партию заново не начинаем, иначе
+       * загруженная расстановка потеряется. Достаточно развернуть доску
+       * и дать Maia ответить, если сейчас её очередь.
+       */
+      if (keepPositionOnSidePickRef.current) {
+        keepPositionOnSidePickRef.current = false;
+        setPlayerColor(color);
+        setBoardFlipped(color === "b");
+        setSidePickerOpen(false);
+        if (game.turn() !== color) {
+          const generation = gameGenRef.current;
+          setTimeout(() => {
+            if (generation === gameGenRef.current) makeAiMove();
+          }, AI_MOVE_DELAY_MS);
+        }
+        return;
+      }
+
       if (newGameSubmittingRef.current || isAiThinking) return;
       newGameSubmittingRef.current = true;
       setNewGameSubmitting(true);
@@ -1521,8 +1713,8 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         setNewGameSubmitting(false);
       }
     },
-    [handleNewGame, isAiThinking, moveHistory, playerMovesPlayed,
-      gameResult, game, playerColor, elo, positionImported],
+    [handleNewGame, game, makeAiMove, isAiThinking, moveHistory, playerMovesPlayed,
+      gameResult, playerColor, elo, positionImported],
   );
 
   /*
@@ -1554,6 +1746,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         game.load(newFen);
 
         const validFen = game.fen();
+        startFenRef.current = validFen;
 
         /*
          * Позиция загружена извне: отложенный ответ движка отменяем,
@@ -1570,8 +1763,8 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         setCoinChange(null);
         setPositionSnapshots([validFen]);
 
-        setViewIndex(-1);
-        setIsViewMode(false);
+        setView(-1);
+        keepPositionOnSidePickRef.current = true;
 
         setLastMove(null);
         setSelectedSquare(null);
@@ -1587,6 +1780,8 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         setReview(null);
         setReviewError("");
         setReviewLoading(false);
+        setSidePickerOpen(true);
+        setResultCardDismissed(true);
 
         setStockfishArrow(null);
         setMaiaArrow(null);
@@ -1609,6 +1804,8 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
             turn: game.turn(),
           }));
         }
+        setSidePickerOpen(true);
+        setResultCardDismissed(true);
         return true;
       } catch (error) {
         // Сообщение покажет меню «Позиция», откуда загружают FEN.
@@ -1616,7 +1813,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         return false;
       }
     },
-    [game, onStateChange, clearPremove],
+    [game, onStateChange, clearPremove, setView],
   );
 
   /*
@@ -2046,155 +2243,6 @@ const fetchBestMove = useCallback(
 );
 
   /*
-   * Ход Maia3.
-   *
-   * Здесь Maia3 выступает именно как соперник.
-   */
-  const makeAiMove = useCallback(async () => {
-    if (game.isGameOver() || game.isDraw()) return;
-
-    /*
-     * Номер партии на момент вызова: после ответа движка сверяем -
-     * если партия успела смениться, ход применять нельзя.
-     */
-    const gen = gameGenRef.current;
-
-    setIsAiThinking(true);
-    setMaiaError("");
-
-    /*
-     * Пока Maia делает ход, старые стрелки сравнения убираем.
-     */
-    setStockfishArrow(null);
-    setMaiaArrow(null);
-
-    try {
-      /*
-       * Историю берём из живого объекта партии, а не из состояния React.
-       *
-       * moveHistory обновляется через setState, и в момент вызова
-       * замыкание держит значение с прошлого рендера - без только что
-       * сыгранного хода. Сервер получал историю, которая не сходилась
-       * с присланным FEN, писал "History FEN mismatch" и работал только
-       * с текущей позицией. Maia3 запущена с --use-uci-history и без
-       * истории играет вслепую: не видит, что было в партии, и её
-       * уровень резко падает.
-       */
-      const uciMoves = toUciMoves(game.history());
-
-      const data = await fetchMaiaMove(
-        game.fen(),
-        elo,
-        uciMoves,
-      );
-
-      /*
-       * Пока движок думал, могли начать новую партию или загрузить
-       * другой FEN - тогда этот ход уже не для текущей позиции.
-       */
-      if (gen !== gameGenRef.current) return;
-
-      if (data.error) {
-        // Хода соперника не будет - ждать предходу нечего.
-        clearPremove();
-        setMaiaError(data.error);
-        return;
-      }
-
-      const move = game.move({
-        from: data.from,
-        to: data.to,
-        promotion: "q",
-      });
-
-      if (!move) {
-        clearPremove();
-        setMaiaError("Maia3 вернула нелегальный ход. Позиция не изменена.");
-        return;
-      }
-
-      if (move) {
-        const currentFen = game.fen();
-
-        setFen(currentFen);
-
-        setLastMove({
-          from: data.from,
-          to: data.to,
-        });
-
-        buildMoveHistory(move.san);
-        takeSnapshot();
-        updateStatus();
-        showGameOverCard();
-
-        /*
-         * Позиция сменилась - подсветка выбора и псевдолегальные
-         * клетки от старой позиции больше не актуальны.
-         */
-        setSelectedSquare(null);
-        setLegalMovesForSelected([]);
-
-        playMoveSound();
-
-        /*
-         * Ход AI меняет позицию, поэтому оценку движка запрашиваем
-         * заново: иначе шкала отставала бы на полхода (показывала
-         * позицию сразу после хода игрока).
-         */
-        fetchEvalForPosition(currentFen);
-
-        if (typeof onStateChange === "function") {
-          onStateChange((prev) => ({
-            ...prev,
-            fen: currentFen,
-            moveHistory: [
-              ...(prev.moveHistory || []),
-              move.san,
-            ],
-            positionSnapshots: [
-              ...(prev.positionSnapshots || []),
-              currentFen,
-            ],
-            viewIndex: -1,
-            turn: game.turn(),
-          }));
-        }
-      }
-    } catch (err) {
-      console.error("Maia3 ошибка:", err);
-      const detail = err?.response?.data?.detail;
-      if (gen === gameGenRef.current) {
-        clearPremove();
-        if (typeof detail === "string") {
-          setMaiaError(detail);
-        } else if (err?.code === "ECONNABORTED") {
-          setMaiaError(
-            "Maia3 не ответила вовремя. Движок перезапущен - " +
-              "нажмите «Повторить», ход будет сделан.",
-          );
-        } else {
-          setMaiaError("Maia3 сейчас недоступна. Ход не был выполнен.");
-        }
-      }
-    } finally {
-      if (gen === gameGenRef.current) {
-        setIsAiThinking(false);
-      }
-    }
-  }, [
-    game,
-    elo,
-    buildMoveHistory,
-    takeSnapshot,
-    updateStatus,
-    onStateChange,
-    clearPremove,
-    fetchEvalForPosition,
-    showGameOverCard,
-  ]);
-
-  /*
    * Оценка текущей позиции. Шкала у доски по умолчанию показывает
    * Stockfish, поэтому оценку запрашиваем сразу после монтирования
    * и подхватываем её, если первого ответа ещё нет (запрос упал или
@@ -2367,12 +2415,21 @@ const fetchBestMove = useCallback(
         });
       }
 
-      saveMoveToDataset(
-        currentFen,
-        sourceSquare + targetSquare,
-        getCurrentUserId(),
-        gameId,
-      ).catch(() => {});
+      /*
+       * В датасет уходит позиция ДО хода: сервер проверяет ход на этой
+       * позиции и на позиции после него отвечает 422. Раньше здесь
+       * передавался currentFen (уже после хода), поэтому каждый ход
+       * игрока отклонялся и датасет не пополнялся. Тело запроса собирает
+       * datasetPayload: фигура превращения тоже берётся из хода, иначе
+       * ход "e7e8" сервер достроил бы ферзём.
+       */
+      if (getCurrentUserId() && move.before) {
+        saveMoveToDataset(move, getCurrentUserId(), gameId).catch(() => {
+          // Сохранение хода в датасет не должно ломать партию, но молчать
+          // совсем нельзя: ошибка была незаметной до появления лога.
+          console.warn("Не удалось сохранить ход в датасет");
+        });
+      }
 
       /*
        * После хода игрока Maia3 отвечает. Если за это время партию
@@ -2479,8 +2536,8 @@ const fetchBestMove = useCallback(
    * неудачный запрос не превратился в бесконечный цикл повторов.
    */
   useEffect(() => {
-    if (sidePickerOpen || playerColor !== "b") return;
-    if (fen !== START_POSITION || moveHistory.length > 0) return;
+    if (sidePickerOpen || playerColor === "" || game.turn() === playerColor) return;
+    if (moveHistory.length > 0 && game.history().length === 0) return;
     if (isAiThinking || gameResult) return;
     if (aiFirstMoveGenRef.current === gameGenRef.current) return;
 
@@ -2495,6 +2552,7 @@ const fetchBestMove = useCallback(
   }, [
     sidePickerOpen,
     playerColor,
+    turn,
     fen,
     moveHistory.length,
     isAiThinking,
@@ -2536,7 +2594,7 @@ const fetchBestMove = useCallback(
           return;
         }
 
-        if (isPremoveGeometryLegal(selectedSquare, square)) {
+        if (isPremoveGeometryLegal(selectedSquare, square) && isPremoveKingDestinationSafe(selectedSquare, square)) {
           const movingPiece = game.get(selectedSquare);
 
           setPremoveMove({
@@ -2576,6 +2634,7 @@ const fetchBestMove = useCallback(
       selectedSquare,
       playerColor,
       isPremoveGeometryLegal,
+      isPremoveKingDestinationSafe,
       getPremoveTargets,
       setPremoveMove,
       clearPremove,
@@ -2622,7 +2681,7 @@ const fetchBestMove = useCallback(
        * react-chessboard не двигал фигуру - позицию изменит
        * processPlayerMove после ответа соперника.
        */
-      if (!isPremoveGeometryLegal(sourceSquare, targetSquare)) {
+      if (!isPremoveGeometryLegal(sourceSquare, targetSquare) || !isPremoveKingDestinationSafe(sourceSquare, targetSquare)) {
         return false;
       }
 
@@ -2645,6 +2704,7 @@ const fetchBestMove = useCallback(
       sidePickerOpen,
       playerColor,
       isPremoveGeometryLegal,
+      isPremoveKingDestinationSafe,
       processPlayerMove,
       setPremoveMove,
       clearPremove,

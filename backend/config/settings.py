@@ -232,6 +232,10 @@ class Settings(BaseSettings):
 env_path = BASE_DIR / ".env"
 settings = Settings()
 
+# Публично известный дефолт JWT-секрета. Сервер отказывается стартовать,
+# если подпись идёт этим значением (кроме явного ALLOW_INSECURE_JWT=1).
+INSECURE_JWT_SECRET = "dev-key-change-me"
+
 print("[Config] BASE_DIR:", BASE_DIR)
 print("[Config] .env exists:", (BASE_DIR / ".env").exists())
 print("[Config] Gigachess URL:", repr(settings.gigachess.base_url))

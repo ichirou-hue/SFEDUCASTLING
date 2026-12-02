@@ -21,16 +21,15 @@ from backend.models.training_lesson import TrainingLesson
 from backend.models.training_module import TrainingModule
 from backend.models.user import User
 from backend.services.gigacoin_service import (
-    TRAINING_FIRST_CORRECT,
-    TRAINING_REPEAT,
     award_gigacoins,
-    moscow_today,
+    training_solve_reward,
 )
+from backend.services.local_time import local_today, to_local_date
 from backend.services.training_course_data import (
     LEVEL_LABELS,
     locked_module_slugs,
+    module_accessible,
     module_required_elo,
-    module_unlocked_for_elo,
 )
 from backend.services.training_checker import TrainingCheckError, check_training_task
 from backend.services.assessment import rating_for_selection
@@ -66,15 +65,26 @@ def _base_difficulty_for_user(user: User) -> int:
 
 
 def _ensure_module_unlocked(module: TrainingModule, user: User) -> None:
-    """403, если модуль закрыт по Elo.
+    """403, если модуль закрыт: сначала анкета, потом Elo.
 
-    Правило то же, что в ``list_modules``: модуль открывается с нижней
-    границы своей метки уровня, а без рейтинга доступны только пороги 0.
+    Правило то же, что в ``list_modules``: пока анкета не заполнена, закрыты
+    все модули - она задаёт стартовый уровень. После анкеты модуль
+    открывается с нижней границы своей метки уровня, а без рейтинга
+    доступны только пороги 0.
     """
-    if module_unlocked_for_elo(module.slug, user.elo):
+    if module_accessible(
+        module.slug,
+        user.elo,
+        onboarding_completed=user.onboarding_completed,
+    ):
         return
     required = module_required_elo(module.slug)
-    if user.elo is None:
+    if not user.onboarding_completed:
+        detail = (
+            "Обучение откроется после заполнения анкеты: она определяет "
+            "стартовый уровень и доступные модули."
+        )
+    elif user.elo is None:
         detail = (
             "Модуль откроется после теста уровня: "
             f"нужен рейтинг Elo {required} и выше."
@@ -191,9 +201,15 @@ async def training_progress(
     задание модуля. Дни визитов и награды GigaCoin в серию не входят,
     поэтому ``progress["streak"]`` здесь НЕ перезаписывается.
 
-    В цели курса учитываются только модули, открытые пользователю по Elo.
+    В цели курса учитываются только доступные модули: до анкеты их нет,
+    после анкеты - открытые по Elo.
     """
-    return await get_training_progress(db, user.id, user_elo=user.elo)
+    return await get_training_progress(
+        db,
+        user.id,
+        user_elo=user.elo,
+        onboarding_completed=user.onboarding_completed,
+    )
 
 
 @router.get("/due")
@@ -207,9 +223,12 @@ async def training_due(
         db,
         user_id=user.id,
         limit=limit,
-        # Повторения из закрытых по Elo модулей отсекаются в SQL: пользователь
+        # Повторения из закрытых модулей отсекаются в SQL: пользователь
         # не должен получать задание, которое не сможет открыть.
-        locked_slugs=locked_module_slugs(user.elo),
+        locked_slugs=locked_module_slugs(
+            user.elo,
+            onboarding_completed=user.onboarding_completed,
+        ),
     )
     return {
         "total": len(items),
@@ -233,9 +252,16 @@ async def training_modules(
     """Все карточки учебных модулей, включая будущие disabled-модули.
 
     Учебный модуль доступен только зарегистрированным пользователям.
-    Модули выше Elo-корзины пользователя отдаются с ``locked: true``.
+    До заполнения анкеты закрыты все модули, после неё модули выше
+    Elo-корзины пользователя отдаются с ``locked: true``.
     """
-    return {"modules": await list_modules(db, user_elo=user.elo)}
+    return {
+        "modules": await list_modules(
+            db,
+            user_elo=user.elo,
+            onboarding_completed=user.onboarding_completed,
+        )
+    }
 
 
 @router.get("/modules/{slug}")
@@ -260,7 +286,11 @@ async def training_module(
             "sort_order": module.sort_order,
             "level_label": LEVEL_LABELS.get(module.slug),
             "required_elo": module_required_elo(module.slug),
-            "locked": not module_unlocked_for_elo(module.slug, user.elo),
+            "locked": not module_accessible(
+                module.slug,
+                user.elo,
+                onboarding_completed=user.onboarding_completed,
+            ),
         },
         "lessons": await list_module_lessons(db, module.id) if module.enabled else [],
     }
@@ -335,15 +365,21 @@ async def check_task(
         player_rating=effective_player_rating(user),
     )
 
-    previously_solved = False
+    # Даты прошлых верных решений. Повторная награда положена только
+    # за возврат к задаче в другой день: иначе достаточно решить задачу,
+    # уйти на следующую и вернуться за монетой ещё раз.
+    solved_dates: list = []
     if result.correct:
-        previously_solved = await db.scalar(
-            select(TrainingAttempt.id).where(
-                TrainingAttempt.user_id == user.id,
-                TrainingAttempt.task_id == task.id,
-                TrainingAttempt.correct.is_(True),
-            ).limit(1)
-        ) is not None
+        solved_dates = [
+            to_local_date(value)
+            for value in (await db.scalars(
+                select(TrainingAttempt.created_at).where(
+                    TrainingAttempt.user_id == user.id,
+                    TrainingAttempt.task_id == task.id,
+                    TrainingAttempt.correct.is_(True),
+                )
+            )).all()
+        ]
 
     attempt = await save_attempt(
         db,
@@ -372,18 +408,18 @@ async def check_task(
 
     gigacoins_earned = 0
     if result.correct:
-        if previously_solved:
-            today = moscow_today().isoformat()
-            reward_reason = "training_repeat"
-            reward_ref = f"{task.id}:{today}"
-            reward_amount = TRAINING_REPEAT
-        else:
-            reward_reason = "training_first"
-            reward_ref = str(task.id)
-            reward_amount = TRAINING_FIRST_CORRECT
-        gigacoins_earned += await award_gigacoins(
-            db, user, reward_reason, reward_ref, reward_amount
-        )
+        today = local_today()
+        reward = training_solve_reward(solved_dates, today)
+        if reward is not None:
+            reward_reason, reward_amount = reward
+            reward_ref = (
+                str(task.id)
+                if reward_reason == "training_first"
+                else f"{task.id}:{today.isoformat()}"
+            )
+            gigacoins_earned += await award_gigacoins(
+                db, user, reward_reason, reward_ref, reward_amount
+            )
 
         module_id = await db.scalar(
             select(TrainingLesson.module_id)

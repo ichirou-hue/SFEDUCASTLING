@@ -1,6 +1,6 @@
 """GigaCoin balance, reward limits, deduplication and active-day streaks."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 import pytest_asyncio
@@ -17,11 +17,16 @@ from backend.services.gigacoin_service import (
     DAILY_CAP,
     MAIA_WIN_COINS,
     MAIA_DAILY_LOSS_CAP,
+    MAIA_LOSS_COINS,
     PUZZLE_DAILY_CAP,
+    TRAINING_FIRST_CORRECT,
+    TRAINING_REPEAT,
     award_gigacoins,
     charge_maia_loss,
+    maia_loss_penalty,
     maia_win_reward,
     puzzle_reward,
+    training_solve_reward,
 )
 
 
@@ -45,10 +50,33 @@ async def db():
 
 def test_reward_tables_match_the_proposed_difficulty_curve():
     assert [puzzle_reward(rating) for rating in (700, 1199, 1200, 1799, 1800, 2400)] == [1, 1, 2, 2, 3, 3]
-    assert list(MAIA_WIN_COINS.values()) == [2, 3, 4, 5, 7, 10, 14]
+    levels = tuple(range(800, 2601, 100))
+    # Интерфейс предлагает ровно эти уровни Maia3, значит награда и штраф
+    # должны быть определены на каждом из них.
+    assert tuple(MAIA_WIN_COINS) == levels
+    assert tuple(MAIA_LOSS_COINS) == levels
+    wins = [MAIA_WIN_COINS[level] for level in levels]
+    losses = [MAIA_LOSS_COINS[level] for level in levels]
+    assert wins == sorted(wins)
+    assert losses == sorted(losses, reverse=True)
+    assert maia_win_reward(800) == 1
     assert maia_win_reward(1100) == 2
     assert maia_win_reward(2600) == 14
     assert maia_win_reward(3600) == 0  # Stockfish isn't one of Maia's levels.
+    assert maia_loss_penalty(800) == 4
+    assert maia_loss_penalty(2600) == 1
+    assert maia_loss_penalty(3600) == 0
+
+
+def test_training_reward_is_paid_once_per_day():
+    """Повтор задачи в тот же день не приносит монет: только первое решение
+    и возврат на следующий день (иначе серия «уйти-вернуться» фармит валюту)."""
+    today = date(2026, 5, 20)
+    yesterday = date(2026, 5, 19)
+    assert training_solve_reward([], today) == ("training_first", TRAINING_FIRST_CORRECT)
+    assert training_solve_reward([yesterday], today) == ("training_repeat", TRAINING_REPEAT)
+    assert training_solve_reward([today], today) is None
+    assert training_solve_reward([yesterday, today], today) is None
 
 
 def test_game_reward_requires_a_replayed_terminal_result():

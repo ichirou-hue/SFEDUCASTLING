@@ -1,13 +1,15 @@
 """Endpoint'ы компьютерного зрения: распознавание доски через LLaVA."""
 
-import os
-import tempfile
-from fastapi import APIRouter, UploadFile, File, Depends
+from fastapi import APIRouter, Depends, File, UploadFile
 
-from backend.api_gateway.dependecies import get_current_admin
 from backend.api_gateway import state
+from backend.api_gateway.dependecies import get_current_admin
+from backend.api_gateway.upload_security import (
+    IMAGE_MAX_BYTES,
+    stream_upload_to_temp,
+    validate_image_file,
+)
 from backend.models.user import User
-from backend.api_gateway.upload_security import IMAGE_MAX_BYTES, stream_upload_to_temp, validate_image_file
 
 router = APIRouter(tags=["vision"])
 
