@@ -30,10 +30,14 @@ const MAIA_ORANGE = "rgba(220, 120, 20, 0.9)";
 
 export default function MiniBoard({
   fen,
+  // Пометки-кружки сбрасываются по смене позиции; для предпросмотра наведения
+  // доску можно перерисовывать, не теряя пометки (annotationsFen = позиция линии).
+  annotationsFen = fen,
   width = 220,
   lastMove = null,
   arrows = null,
   orientation = "white",
+  animationDuration = 0,
   arePiecesDraggable = false,
   onPieceDrop,
 }) {
@@ -44,7 +48,7 @@ export default function MiniBoard({
    */
   const boardId = useId();
   const { circles, toggleCircle, handleBoardMouseDown } = useBoardAnnotations({
-    fen,
+    fen: annotationsFen,
   });
 
   const customSquareStyles = {};
@@ -71,7 +75,7 @@ export default function MiniBoard({
         arePiecesDraggable={arePiecesDraggable}
         onPieceDrop={onPieceDrop}
         onSquareRightClick={toggleCircle}
-        animationDuration={0}
+        animationDuration={animationDuration}
         boardOrientation={orientation}
         showBoardNotation={false}
         customNotationStyle={{

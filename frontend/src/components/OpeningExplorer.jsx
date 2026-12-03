@@ -4,16 +4,25 @@ import MiniBoard from "./MiniBoard.jsx";
 import { fetchOpeningExplorer, searchOpeningLines } from "../api.js";
 import {
   START_FEN,
+  boardTransition,
+  explorerBoardWidth,
   explorerSourceNote,
   formatGames,
   lineNotation,
   movePercents,
   openingTitle,
+  previewNotation,
 } from "../openingExplorerModel.js";
 import "./OpeningExplorer.css";
 
 const SEARCH_DEBOUNCE_MS = 250;
 const SEARCH_MIN_LENGTH = 2;
+// Длительность анимации фигур на один ход в предпросмотре.
+const PREVIEW_ANIMATION_MS = 200;
+// Пауза между откатом к линии и анимацией нового продолжения.
+const ROLLBACK_PAUSE_MS = 40;
+// Предпросмотр может быть показан с задержкой (после отката), поэтому
+// запоминаем, какой ход и из какой позиции сейчас на доске.
 
 function pathFromSearchResult(item) {
   const line = Array.isArray(item?.line) ? item.line : [];
@@ -74,16 +83,55 @@ export default function OpeningExplorer({
   const [query, setQuery] = useState("");
   const [results, setResults] = useState(null);
   const [searching, setSearching] = useState(false);
+  // Предпросмотр хода держим раздельно: мышь и клавиатура не должны
+  // перебивать друг друга (уход курсора не гасит предпросмотр с фокуса).
+  const [hoverMove, setHoverMove] = useState(null);
+  const [focusMove, setFocusMove] = useState(null);
+  // Что реально нарисовано на доске: позиция линии, предпросмотр или
+  // промежуточный кадр отката. animated=false для прыжков через несколько
+  // ходов - react-chessboard анимирует такие смены «слипшимися» фигурами.
+  const [displayed, setDisplayed] = useState(() => ({
+    fen: fen || START_FEN,
+    animated: false,
+    highlight: null,
+  }));
+  const shownPreviewRef = useRef(null); // { uci, fen, parentFen }
+  const rollbackTimerRef = useRef(0);
+  const [boardWidth, setBoardWidth] = useState(() =>
+    explorerBoardWidth(
+      typeof window === "undefined"
+        ? undefined
+        : { width: window.innerWidth, height: window.innerHeight },
+    ),
+  );
   const closeRef = useRef(null);
+
+  const clearPreview = () => {
+    setHoverMove(null);
+    setFocusMove(null);
+  };
 
   const currentFen = path.length ? path[path.length - 1].fen : baseFen;
   const opening = data?.opening || null;
   const moves = data?.moves || [];
   const notation = useMemo(() => lineNotation(path), [path]);
+  const preview = hoverMove || focusMove;
+  const shownNotation = preview
+    ? previewNotation(path, preview)
+    : notation; // на наведении подпись показывает и ход-предпросмотр
+  const previewAnimation = useMemo(
+    () =>
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+        ? 0
+        : PREVIEW_ANIMATION_MS,
+    [],
+  );
 
   // Каждое открытие начинается с позиции на доске, а не с прошлого раза.
   useEffect(() => {
     if (!open) return;
+    window.clearTimeout(rollbackTimerRef.current);
     setBaseFen(fen || START_FEN);
     setPath([]);
     setData(null);
@@ -91,9 +139,53 @@ export default function OpeningExplorer({
     setQuery("");
     setResults(null);
     setSearching(false);
+    setHoverMove(null);
+    setFocusMove(null);
+    shownPreviewRef.current = null;
+    setDisplayed({ fen: fen || START_FEN, animated: false, highlight: null });
     const timer = window.setTimeout(() => closeRef.current?.focus(), 0);
     return () => window.clearTimeout(timer);
   }, [open]); // позиция на доске берётся в момент открытия
+
+  /*
+   * Переходы доски. Вся логика выбора кадра - в boardTransition; здесь только
+   * запоминаем показанный ход и запускаем вторую фазу (новый ход после отката).
+   */
+  useEffect(() => {
+    window.clearTimeout(rollbackTimerRef.current);
+    const plan = boardTransition({
+      displayedFen: displayed.fen,
+      currentFen,
+      shown: shownPreviewRef.current,
+      preview,
+      animate: previewAnimation > 0,
+    });
+    shownPreviewRef.current = plan.shown;
+    if (plan.view) setDisplayed(plan.view);
+    if (plan.after) {
+      rollbackTimerRef.current = window.setTimeout(() => {
+        // Повторно подстраховываемся: за время паузы предпросмотр могли снять.
+        if (shownPreviewRef.current?.fen === plan.after.fen) {
+          setDisplayed(plan.after);
+        }
+      }, previewAnimation + ROLLBACK_PAUSE_MS);
+    }
+  }, [preview, currentFen]); // displayed читаем из текущего рендера, не из зависимостей
+
+  useEffect(() => () => window.clearTimeout(rollbackTimerRef.current), []);
+
+  // Доска в панели подстраивается под окно: на узких экранах одна колонка,
+  // на широких доска растёт, пока хватает места по высоте.
+  useEffect(() => {
+    if (!open) return undefined;
+    const updateWidth = () =>
+      setBoardWidth(
+        explorerBoardWidth({ width: window.innerWidth, height: window.innerHeight }),
+      );
+    updateWidth();
+    window.addEventListener("resize", updateWidth);
+    return () => window.removeEventListener("resize", updateWidth);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -175,14 +267,23 @@ export default function OpeningExplorer({
     ]);
     setQuery("");
     setResults(null);
+    clearPreview();
+  };
+
+  // Наведение на ход показывает позицию после него, не меняя выбранную линию.
+  const showPreview = (move) => {
+    if (!move?.fen) return;
+    setHoverMove((previous) => (previous?.uci === move.uci ? previous : move));
   };
 
   const goBack = () => {
     setPath((previous) => previous.slice(0, -1));
+    clearPreview();
   };
 
   const goToStep = (length) => {
     setPath((previous) => previous.slice(0, length));
+    clearPreview();
   };
 
   const openLine = (item) => {
@@ -192,16 +293,19 @@ export default function OpeningExplorer({
     setPath(nextPath);
     setQuery("");
     setResults(null);
+    clearPreview();
   };
 
   const resetToStart = () => {
     setBaseFen(START_FEN);
     setPath([]);
+    clearPreview();
   };
 
   const resetToGame = () => {
     setBaseFen(fen || START_FEN);
     setPath([]);
+    clearPreview();
   };
 
   const content = (
@@ -218,15 +322,17 @@ export default function OpeningExplorer({
         aria-labelledby="opening-explorer-title"
       >
         <header className="opening-explorer-head">
-          <div>
+          <div className="opening-explorer-heading">
             <span className="opening-explorer-kicker">ДЕБЮТЫ И ЛИНИИ</span>
-            <h2 id="opening-explorer-title">
-              {openingTitle(opening) ||
-                (path.length ? "Позиция вне базы ECO" : "Дерево дебютов")}
-            </h2>
-            {opening?.eco ? (
-              <span className="opening-explorer-eco">{opening.eco}</span>
-            ) : null}
+            <div className="opening-explorer-title-row">
+              <h2 id="opening-explorer-title">
+                {openingTitle(opening) ||
+                  (path.length ? "Позиция вне базы ECO" : "Дерево дебютов")}
+              </h2>
+              {opening?.eco ? (
+                <span className="opening-explorer-eco">{opening.eco}</span>
+              ) : null}
+            </div>
           </div>
           <button
             ref={closeRef}
@@ -257,7 +363,6 @@ export default function OpeningExplorer({
                   <div className="opening-result-head" aria-hidden="true">
                     <span>ECO</span>
                     <span>Название</span>
-                    <span>Ходы линии</span>
                   </div>
                   {results.map((item) => (
                     <button
@@ -290,35 +395,56 @@ export default function OpeningExplorer({
         </div>
 
         <div className="opening-explorer-body">
-          <div className="opening-explorer-board">
-            <MiniBoard fen={currentFen} width={300} orientation={orientation} />
-            <div className="opening-explorer-notation" title={notation}>
-              {notation || "Начальная позиция"}
+          <div
+            className="opening-explorer-board"
+            style={{ "--oe-board": `${boardWidth}px` }}
+          >
+            <MiniBoard
+              fen={displayed.fen}
+              annotationsFen={currentFen}
+              width={boardWidth}
+              orientation={orientation}
+              animationDuration={displayed.animated ? previewAnimation : 0}
+              lastMove={displayed.highlight}
+            />
+            <div
+              className={`opening-explorer-notation${
+                preview ? " is-preview" : ""
+              }`}
+              title={preview ? `Предпросмотр: ${shownNotation}` : notation}
+              /* Озвучиваем только предпросмотр с клавиатуры: наведение мышью
+                 иначе зачитывало бы всю линию на каждую строку. */
+              aria-live={focusMove ? "polite" : "off"}
+              aria-atomic="true"
+            >
+              {shownNotation || "Начальная позиция"}
             </div>
-            <div className="opening-explorer-nav">
-              <button type="button" onClick={goBack} disabled={!path.length}>
-                ← Назад
-              </button>
-              <button type="button" onClick={resetToStart}>
-                В начало
-              </button>
-              <button type="button" onClick={resetToGame}>
-                К партии
-              </button>
+            <div className="opening-explorer-controls">
+              <div className="opening-explorer-nav">
+                <button type="button" onClick={goBack} disabled={!path.length}>
+                  ← Назад
+                </button>
+                <button type="button" onClick={resetToStart}>
+                  В начало
+                </button>
+                <button type="button" onClick={resetToGame}>
+                  К партии
+                </button>
+              </div>
+              {onPlayLine ? (
+                <button
+                  type="button"
+                  className="opening-explorer-play"
+                  onClick={() => {
+                    onPlayLine(currentFen);
+                    onClose?.();
+                  }}
+                  title="Поставить эту позицию на доску и играть дальше"
+                >
+                  Играть с этой позиции
+                </button>
+              ) : null}
             </div>
-            {onPlayLine ? (
-              <button
-                type="button"
-                className="opening-explorer-play"
-                onClick={() => {
-                  onPlayLine(currentFen);
-                  onClose?.();
-                }}
-                title="Поставить эту позицию на доску и играть дальше"
-              >
-                Играть с этой позиции
-              </button>
-            ) : null}
           </div>
 
           <div className="opening-explorer-moves">
@@ -350,21 +476,35 @@ export default function OpeningExplorer({
             {!loading && moves.length ? (
               <>
                 <p className="opening-explorer-lead">
-                  Выберите продолжение, чтобы посмотреть другую линию. Доска
-                  слева показывает позицию, партия не меняется.
+                  Наведите курсор или перейдите к ходу клавишей Tab — доска
+                  покажет позицию после него. Клик закрепляет линию, партия при
+                  этом не меняется.
                 </p>
                 <div className="opening-move-head" aria-hidden="true">
                   <span>Ход</span>
                   <span>Линия</span>
                   <span>Партий · итог · ср. рейтинг</span>
                 </div>
-                <ul className="opening-move-list">
+                <ul
+                  className="opening-move-list"
+                  onMouseLeave={() => setHoverMove(null)}
+                  onBlur={(event) => {
+                    // Фокус ушёл за пределы списка - снимаем предпросмотр.
+                    if (!event.currentTarget.contains(event.relatedTarget)) {
+                      setFocusMove(null);
+                    }
+                  }}
+                >
                   {moves.map((move) => (
                     <li key={move.uci}>
                       <button
                         type="button"
-                        className="opening-move-row"
+                        className={`opening-move-row${
+                          preview?.uci === move.uci ? " is-preview" : ""
+                        }`}
                         onClick={() => playMove(move)}
+                        onMouseEnter={() => showPreview(move)}
+                        onFocus={() => setFocusMove(move.fen ? move : null)}
                         title={
                           move.name_ru || move.name
                             ? `Перейти к линии: ${move.name_ru || move.name}`
