@@ -20,6 +20,7 @@ import UserProfilePage from "./components/UserProfilePage.jsx";
 import GigacoinShopPage from "./components/GigacoinShopPage.jsx";
 import AdminPage from "./components/AdminPage.jsx";
 import LevelTestPage from "./components/LevelTestPage.jsx";
+import PvpPage from "./components/PvpPage.jsx";
 import UserRecordsWidget from "./components/UserRecordsWidget.jsx";
 import "./home.css";
 import "./mobile.css";
@@ -495,6 +496,7 @@ export default function App() {
           }
         />
         <Route path="/play" element={null} />
+        <Route path="/pvp" element={<PvpPage user={user} onRegister={openRegister} />} />
         <Route path="/review" element={<GameReviewPage />} />
         <Route path="/review/game/:gameId" element={<GameReviewPage />} />
         <Route

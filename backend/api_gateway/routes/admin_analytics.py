@@ -12,7 +12,7 @@ MAU: уникальные user_id с записью в user_activity_days за �
 from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import extract, func, select
+from sqlalchemy import extract, func, select, union
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.api_gateway.dependecies import require_roles
@@ -35,6 +35,8 @@ def _engine_label(engine: str | None) -> str:
         return "Против Maia3"
     if key in {"stockfish", "stockfish16", "stockfish17", "stockfish18"}:
         return "Против Stockfish"
+    if key == "pvp":
+        return "PvP — игрок против игрока"
     if not key:
         return "Не указан"
     return f"Другой движок: {key[:48]}"
@@ -123,14 +125,30 @@ async def build_admin_analytics(
         modes[label] = modes.get(label, 0) + n
 
     # Реально игравшие зарегистрированные пользователи (не просто посетители).
+    played_users = union(
+        select(
+            gyear.label("year"), gmonth.label("month"), Game.user_id.label("user_id"),
+        ).where(
+            Game.created_at >= start_dt, Game.created_at < end_dt,
+            Game.user_id.is_not(None), Game.engine != "pvp",
+        ),
+        select(
+            gyear.label("year"), gmonth.label("month"),
+            Game.meta["white_user_id"].as_integer().label("user_id"),
+        ).where(
+            Game.created_at >= start_dt, Game.created_at < end_dt, Game.engine == "pvp",
+        ),
+        select(
+            gyear.label("year"), gmonth.label("month"),
+            Game.meta["black_user_id"].as_integer().label("user_id"),
+        ).where(
+            Game.created_at >= start_dt, Game.created_at < end_dt, Game.engine == "pvp",
+        ),
+    ).subquery()
     played_result = await db.execute(
-        select(gyear, gmonth, func.count(func.distinct(Game.user_id)))
-        .where(
-            Game.created_at >= start_dt,
-            Game.created_at < end_dt,
-            Game.user_id.is_not(None),
-        )
-        .group_by(gyear, gmonth)
+        select(played_users.c.year, played_users.c.month, func.count())
+        .where(played_users.c.user_id.is_not(None))
+        .group_by(played_users.c.year, played_users.c.month)
     )
     for y, m, count in played_result:
         row = by_month.get(_month_key(int(y), int(m)))

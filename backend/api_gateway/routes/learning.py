@@ -739,7 +739,7 @@ async def learning_user_records(
     """Возвращает личные рекорды и активность за последние 14 дней."""
     games = await db.scalars(
         select(Game)
-        .where(Game.user_id == user.id)
+        .where(Game.user_id == user.id, Game.engine != "pvp")
         .order_by(Game.created_at, Game.id)
     )
     puzzle_attempts = await db.scalars(

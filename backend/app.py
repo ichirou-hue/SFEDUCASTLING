@@ -57,6 +57,7 @@ from backend.api_gateway.routes.admin_analytics import router as admin_analytics
 from backend.api_gateway.routes.admin import router as admin_router
 from backend.api_gateway.routes.health import router as health_router
 from backend.api_gateway.routes.gigacoins import router as gigacoins_router
+from backend.api_gateway.routes.pvp import router as pvp_router
 
 app = FastAPI(title="SFEDUCASTLING API")
 # Early multipart body guard: before FastAPI parses UploadFile.
@@ -135,6 +136,7 @@ app.include_router(admin_analytics_router)
 app.include_router(admin_documents_router)
 app.include_router(health_router)
 app.include_router(gigacoins_router)
+app.include_router(pvp_router)
 
 class SPAStaticFiles(StaticFiles):
     """StaticFiles с SPA-fallback: при 404 отдаёт index.html.
