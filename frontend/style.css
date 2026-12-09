@@ -94,9 +94,8 @@ textarea {
   width: 100%;
 }
 
-/* Пустая история не растягивается на всю высоту колонки: иначе под
-   кнопкой «Позиция» остаётся огромное белое поле. Как только появляются
-   ходы, панель снова занимает доступную высоту. */
+/* В прокручиваемой раскладке пустая история остаётся компактной.
+   На большом desktop-экране она растягивается до рамки доски. */
 .game-history-column > .move-history-panel--empty {
   flex: 0 0 auto;
 }
@@ -371,9 +370,17 @@ textarea {
     min-height: 0;
   }
 
+  .main-area > .game-history-column {
+    height: var(--play-panel-height, clamp(360px, calc(100dvh - 160px), 720px));
+  }
+
+  .game-history-column > .move-history-panel--empty {
+    flex: 1 1 auto;
+  }
+
   .main-area > .chat-section:not(.chat-section--collapsed) {
-    align-self: start;
-    height: clamp(360px, calc(100dvh - 160px), 720px);
+    align-self: stretch;
+    height: var(--play-panel-height, clamp(360px, calc(100dvh - 160px), 720px));
   }
 }
 
