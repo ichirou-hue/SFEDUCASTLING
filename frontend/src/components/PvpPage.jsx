@@ -286,7 +286,13 @@ export default function PvpPage({ user, onRegister }) {
           boardOrientation={myColor === "black" ? "black" : "white"} onPieceDrop={onPieceDrop}
           animationDuration={160} showPromotionDialog={false} showBoardNotation
           customPieces={CUSTOM_PIECES} customBoardStyle={BOARD_EDGE_STYLE}
-          customDarkSquareStyle={DARK_SQUARE_STYLE} customLightSquareStyle={LIGHT_SQUARE_STYLE} /></div>
+          customDarkSquareStyle={DARK_SQUARE_STYLE} customLightSquareStyle={LIGHT_SQUARE_STYLE}
+          customNotationStyle={{
+            color: "#18382b",
+            fontFamily: "var(--font-ui)",
+            fontWeight: 700,
+            textShadow: "0 1px 2px rgba(255, 255, 255, 0.82)",
+          }} /></div>
         {room && <div className={`pvp-player-bar ${room.turn === bottomColor && room.clock_running ? "is-ticking" : ""}`}>
           <span className={`pvp-player-avatar is-${bottomColor}`} aria-hidden="true">♟</span><span className="pvp-player-copy"><b>{room[`${bottomColor}_player`].user_id == null ? "Ожидаем соперника" : `${myColor ? "Вы · " : ""}${room[`${bottomColor}_player`].display_name}`}</b><small>{room[`${bottomColor}_player`].user_id == null ? "Свободное место" : room[`${bottomColor}_player`].elo == null ? "Рейтинг не указан" : `${room[`${bottomColor}_player`].elo} ELO`}</small></span><strong className="pvp-clock">{clockLabel(secondsFor(bottomColor))}</strong>
         </div>}
@@ -305,9 +311,9 @@ export default function PvpPage({ user, onRegister }) {
             </div>
             <label className="pvp-label" htmlFor="pvp-time">Контроль времени</label>
             <select id="pvp-time" value={presetIndex} onChange={(event) => setPresetIndex(Number(event.target.value))}>
-              {activeMode.presets.map(([base, inc], index) => <option key={`${base}-${inc}`} value={index}>{base}+{inc} · {base} мин{inc ? ` + ${inc} с за ход` : " без добавки"}</option>)}
+              {activeMode.presets.map(([base, inc], index) => <option key={`${base}-${inc}`} value={index}>{base}+{inc}</option>)}
             </select>
-            <button type="button" className="pvp-primary" disabled={pending} onClick={() => void create()}>{pending ? "Создаём комнату…" : `Создать · ${minutes}+${increment}`}</button>
+            <button type="button" className="pvp-primary" disabled={pending} onClick={() => void create()}>{pending ? "Создаём комнату…" : "Создать комнату"}</button>
           </section>
           <div className="pvp-or"><span>или</span></div>
           <form className="pvp-lobby-card pvp-join-form" onSubmit={join}>

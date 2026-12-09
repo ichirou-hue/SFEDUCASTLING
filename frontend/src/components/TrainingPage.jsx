@@ -1527,7 +1527,14 @@ export default function TrainingPage({ user, onRegister }) {
 
         <section className="training-module-header">
           <div className="training-module-header-icon">
-            {MODULE_ICONS[selectedModule.slug] || "♟"}
+            {MODULE_ICONS[selectedModule.slug] === "♘" ||
+            MODULE_ICONS[selectedModule.slug] === "♞" ? (
+              <span className="training-module-header-icon__glyph">
+                {MODULE_ICONS[selectedModule.slug]}
+              </span>
+            ) : (
+              MODULE_ICONS[selectedModule.slug] || "♟"
+            )}
           </div>
           <div>
             <div className="training-kicker">Учебный модуль</div>

@@ -204,6 +204,7 @@
 }
 .home-stats-guest__mark {
   display:grid;
+  position:relative;
   width:44px;
   height:44px;
   flex:0 0 44px;
@@ -213,6 +214,16 @@
   color:#d5b476;
   font-size:25px;
   background:rgba(213,180,118,.08)
+}
+.home-stats-guest__mark-glyph {
+  display:grid;
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  place-items:center;
+  line-height:1;
+  font-family:"Segoe UI Symbol","Noto Sans Symbols 2",sans-serif
 }
 .home-stats-guest .user-profile-kicker {
   color:#d5b476

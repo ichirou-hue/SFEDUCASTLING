@@ -299,7 +299,9 @@ function HomePage({ user, onRegister, onOpenOnboarding }) {
             <UserRecordsWidget variant="home" />
           ) : (
             <section className="home-stats-guest">
-              <span className="home-stats-guest__mark" aria-hidden="true">♞</span>
+              <span className="home-stats-guest__mark" aria-hidden="true">
+                <span className="home-stats-guest__mark-glyph">♞</span>
+              </span>
               <div>
                 <div className="user-profile-kicker">Твой прогресс</div>
                 <h2>Твои партии и рекорды в одном месте</h2>
