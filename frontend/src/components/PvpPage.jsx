@@ -287,11 +287,13 @@ export default function PvpPage({ user, onRegister, active = true }) {
       : room.turn === myColor ? "Сделайте ход на доске." : `Ждём ответный ход${opponentName ? ` ${opponentName}` : " соперника"}.`;
 
   return <main className="pvp-page pvp-page--unified">
-    <PlayModeSwitcher />
-    <header className="pvp-heading">
-      <h1>Партия с <em>другом</em></h1>
-      <p>Создайте комнату, отправьте короткий код и сыграйте вместе в реальном времени.</p>
-    </header>
+    <div className="pvp-topline">
+      <PlayModeSwitcher />
+      <header className="pvp-heading">
+        <h1>Партия с <em>другом</em></h1>
+        <p>Создайте комнату, отправьте короткий код и сыграйте вместе в реальном времени.</p>
+      </header>
+    </div>
     <div className={`pvp-layout${room ? " has-room" : ""}`} style={{ "--pvp-board-size": `${boardWidth}px` }}>
       <section className="pvp-board-card" aria-label="Шахматная доска PvP">
         {room && <div className={`pvp-player-bar ${room.turn === topColor && room.clock_running ? "is-ticking" : ""}`}>
