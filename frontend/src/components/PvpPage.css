@@ -7,9 +7,9 @@
   justify-content: safe center;
   margin: 0;
   min-height: calc(100vh - 78px);
-  padding: clamp(14px, 1.5vw, 24px) clamp(12px, 1.4vw, 28px) 24px;
+  padding: clamp(12px, 1vw, 16px) clamp(12px, 1.4vw, 28px) 24px;
 }
-.pvp-topline { align-items: center; display: flex; gap: clamp(16px, 2vw, 28px); justify-content: space-between; margin: 0 auto 16px; max-width: 1760px; width: 100%; }
+.pvp-topline { align-items: center; display: flex; gap: clamp(16px, 2vw, 28px); justify-content: space-between; margin: 0 auto 6px; max-width: 1760px; width: 100%; }
 .pvp-topline .play-mode-picker { flex: 0 1 440px; margin: 0; max-width: 440px; padding: 0; }
 .pvp-heading { flex: 1 1 auto; margin: 0; max-width: 1760px; min-width: 0; text-align: right; width: 100%; }
 .pvp-kicker { color: #92733b; display: block; font-size: 10px; font-weight: 800; letter-spacing: .16em; }
