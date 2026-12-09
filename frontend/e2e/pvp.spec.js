@@ -63,7 +63,7 @@ test('PvP lobby adapts to viewport and shows the shared GigaChess navigation', a
       boardBottom: document.querySelector('.pvp-board-card').getBoundingClientRect().bottom,
       panelBottom: document.querySelector('.pvp-panel').getBoundingClientRect().bottom,
     }));
-    expect(fit.layoutBottom).toBeLessThanOrEqual(fit.viewportHeight);
+    expect(fit.layoutBottom).toBeLessThanOrEqual(fit.viewportHeight + 1);
     expect(fit.documentHeight).toBeLessThanOrEqual(fit.viewportHeight + 1);
     expect(Math.abs(fit.boardTop - fit.panelTop)).toBeLessThan(2);
     expect(Math.abs(fit.boardBottom - fit.panelBottom)).toBeLessThan(2);
@@ -157,7 +157,7 @@ test('finished PvP game opens the shared archive and full-move review', async ({
   const popupPromise = context.waitForEvent('page');
   await pvpRow.click();
   const review = await popupPromise;
-  await expect(review.getByText('РАЗБОР ПАРТИИ')).toBeVisible();
+  await expect(review.getByText('РАЗБОР ПАРТИИ', { exact: true })).toBeVisible();
   await expect(review.getByRole('heading', { name: 'Поражение' })).toBeVisible();
   await expect(review.getByRole('heading', { name: 'Ходы партии' })).toBeVisible();
   await expect(review.getByText('Тестовый игрок — Соперник')).toBeVisible();

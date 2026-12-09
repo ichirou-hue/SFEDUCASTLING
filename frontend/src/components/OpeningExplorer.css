@@ -7,7 +7,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: 12px;
   background: rgba(8, 20, 18, 0.55);
   backdrop-filter: blur(3px);
 }
@@ -29,13 +29,13 @@
   --oe-draw-bar: #b8b2a4;
   --oe-black-bar: #3a4a43;
 
-  width: min(980px, 100%);
-  max-height: calc(100vh - 40px);
+  width: min(1560px, 100%);
+  max-height: calc(100vh - 24px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--oe-line-strong);
-  border-radius: 24px;
+  border-radius: 22px;
   background: var(--oe-panel);
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.35);
   color: var(--oe-ink);
@@ -46,35 +46,50 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 18px;
-  padding: 22px 26px 14px;
+  gap: 14px;
+  padding: 12px 18px 8px;
   border-bottom: 1px solid var(--oe-line);
+}
+
+.opening-explorer-heading {
+  min-width: 0;
 }
 
 .opening-explorer-kicker {
   display: block;
-  margin-bottom: 6px;
-  font-size: 11px;
+  margin-bottom: 2px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.16em;
   color: var(--oe-gold);
 }
 
+/* Название дебюта и ECO в одну строку: шапка не должна съедать высоту доски. */
+.opening-explorer-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
 .opening-explorer-head h2 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(22px, 3vw, 30px);
+  font-size: clamp(20px, 2.2vw, 26px);
   font-weight: 400;
   line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .opening-explorer-eco {
-  display: inline-block;
-  margin-top: 6px;
+  flex: 0 0 auto;
+  margin-top: 0;
   padding: 2px 8px;
   border-radius: 999px;
   background: var(--oe-soft);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.06em;
   color: var(--oe-muted);
@@ -82,13 +97,13 @@
 
 .opening-explorer-close {
   flex: 0 0 auto;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   border: 1px solid var(--oe-line);
   border-radius: 50%;
   background: transparent;
   color: var(--oe-muted);
-  font-size: 22px;
+  font-size: 20px;
   line-height: 1;
   cursor: pointer;
 }
@@ -101,16 +116,16 @@
 
 .opening-explorer-search {
   position: relative;
-  padding: 14px 26px;
+  padding: 8px 18px;
   border-bottom: 1px solid var(--oe-line);
 }
 
 .opening-explorer-search input {
   width: 100%;
-  height: 42px;
+  height: 36px;
   padding: 0 14px;
   border: 1px solid var(--oe-line);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--oe-input);
   color: var(--oe-ink);
   font-size: 14px;
@@ -124,19 +139,24 @@
 
 .opening-explorer-search-note {
   position: absolute;
-  top: 26px;
-  right: 38px;
+  top: 18px;
+  right: 32px;
   font-size: 12px;
   color: var(--oe-muted);
 }
 
 .opening-explorer-results {
-  max-height: 230px;
-  margin-top: 10px;
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 18px;
+  right: 18px;
+  z-index: 4;
+  max-height: 300px;
   overflow-y: auto;
   border: 1px solid var(--oe-line);
   border-radius: 14px;
   background: var(--oe-raised);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.28);
 }
 
 .opening-explorer-result {
@@ -197,53 +217,75 @@
 
 .opening-explorer-body {
   display: grid;
-  grid-template-columns: 324px minmax(0, 1fr);
-  gap: 24px;
-  padding: 20px 26px;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 20px;
+  padding: 10px 18px 12px;
   overflow-y: auto;
 }
 
 .opening-explorer-board {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
+  /* Ширину задаёт JS (--oe-board), чтобы доска росла под окно. */
+  width: var(--oe-board, 380px);
+  max-width: 100%;
 }
 
 .opening-explorer-board .chat-board {
-  width: 300px;
+  width: 100%;
   max-width: 100%;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: 14px;
 }
 
 .opening-explorer-notation {
-  padding: 8px 10px;
+  padding: 4px 10px;
   border: 1px solid var(--oe-line);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--oe-raised);
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 1.4;
   color: var(--oe-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition:
+    border-color 160ms ease,
+    color 160ms ease,
+    background-color 160ms ease;
+}
+
+/* Предпросмотр хода с наведения: подпись показывает линию целиком. */
+.opening-explorer-notation.is-preview {
+  border-color: var(--oe-line-strong);
+  color: var(--oe-ink);
+}
+
+/* Навигация и «Играть» в одну строку: так под доской остаётся ~32px вместо 100. */
+.opening-explorer-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .opening-explorer-nav {
   display: flex;
-  gap: 8px;
+  flex: 0 1 auto;
+  gap: 6px;
 }
 
 .opening-explorer-nav button {
-  flex: 1;
-  height: 34px;
-  padding: 0 8px;
+  flex: 0 0 auto;
+  height: 32px;
+  padding: 0 12px;
   border: 1px solid var(--oe-line);
   border-radius: 999px;
   background: transparent;
   color: var(--oe-ink);
   font-size: 12px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -259,13 +301,16 @@
 }
 
 .opening-explorer-play {
-  height: 38px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
   border: 1px solid var(--oe-line-strong);
   border-radius: 999px;
   background: var(--oe-green);
   color: #10231a;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -405,9 +450,14 @@
 }
 
 .opening-move-row:hover,
-.opening-move-row:focus-visible {
+.opening-move-row:focus-visible,
+.opening-move-row.is-preview {
   border-color: var(--oe-line);
   background: var(--oe-hover);
+}
+
+.opening-move-row.is-preview {
+  border-color: var(--oe-line-strong);
 }
 
 .opening-move-san {
@@ -477,7 +527,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 12px 26px;
+  padding: 6px 18px;
   border-top: 1px solid var(--oe-line);
   font-size: 12px;
   color: var(--oe-muted);
@@ -488,7 +538,7 @@
   opacity: 0.7;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 520px) {
   .opening-explorer-overlay {
     padding: 8px;
   }
@@ -507,11 +557,21 @@
   .opening-explorer-body {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
-    padding: 16px;
+    padding: 12px 16px;
   }
 
-  .opening-explorer-board .chat-board {
-    width: 100%;
+  /* В одну колонку доска центрируется по ширине панели. */
+  .opening-explorer-board {
+    margin-inline: auto;
+  }
+
+  /* На узком экране кнопка «Играть» уезжает на свою строку. */
+  .opening-explorer-controls {
+    flex-wrap: wrap;
+  }
+
+  .opening-explorer-play {
+    flex: 1 1 100%;
   }
 
   .opening-move-row {
@@ -529,7 +589,7 @@
   }
 
   .opening-explorer-foot {
-    padding: 10px 16px;
+    padding: 8px 16px;
   }
 
   .opening-explorer-hint {
