@@ -3351,19 +3351,19 @@ const fetchBestMove = useCallback(
   return (
     <div className="board-section">
       {/*
-       * Перевес верхней стороны находится над карточкой доски.
-       * Фиксированная высота строки не сдвигает поле при взятии.
+       * Полоса перевеса находится внутри рамки доски, чтобы её верхний
+       * край совпадал с колонками истории и чата. Фиксированная высота
+       * строки не сдвигает поле при взятии.
        */}
-      <div className="board-material-row">
-        <MaterialDisplay
-          {...materialByColor[boardFlipped ? "w" : "b"]}
-        />
-        <MaterialDisplay
-          {...materialByColor[boardFlipped ? "b" : "w"]}
-        />
-      </div>
-
       <div className="board-wrapper" data-logo-anchor>
+        <div className="board-material-row">
+          <MaterialDisplay
+            {...materialByColor[boardFlipped ? "w" : "b"]}
+          />
+          <MaterialDisplay
+            {...materialByColor[boardFlipped ? "b" : "w"]}
+          />
+        </div>
 
         {maiaError && (
           <div className="maia-engine-error" role="alert">

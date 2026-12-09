@@ -43,15 +43,17 @@ async function setUpSignedInPage(page, { active = false } = {}) {
   });
 }
 
-test('PvP lobby adapts to viewport and shows the shared GigaChess navigation', async ({ page }, testInfo) => {
+test('legacy PvP route opens the human mode in the shared play screen', async ({ page }, testInfo) => {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.route('**/api/**', (route) => route.fulfill({ status: 401, contentType: 'application/json', body: '{"detail":"Not authenticated"}' }));
   await page.goto('/pvp');
+  await expect(page).toHaveURL(/\/play\?mode=human$/);
   await expect(page.getByRole('heading', { name: /Партия с другом/ })).toBeVisible();
   await expect(page.getByText('GIGACHESS · ИГРА ВДВОЁМ')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'PvP' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Создать ·/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Игра' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'С человеком' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Создать комнату' })).toBeVisible();
   await expect(page.locator('.pvp-board-host img[src="/pieces/white_king.svg"]')).toBeVisible();
   if (testInfo.project.name === 'desktop') {
     const fit = await page.evaluate(() => ({
@@ -84,7 +86,7 @@ test('PvP lobby adapts to viewport and shows the shared GigaChess navigation', a
 test('signed-in player can create a room and gets invite controls', async ({ page }, testInfo) => {
   await setUpSignedInPage(page);
   await page.goto('/pvp');
-  await page.getByRole('button', { name: /Создать ·/ }).click();
+  await page.getByRole('button', { name: 'Создать комнату' }).click();
   await expect(page.getByLabel('Код комнаты ABCDE')).toBeVisible();
   await expect(page.locator('.pvp-code-cell')).toHaveCount(5);
   await expect(page.getByText('Передайте код другу. Партия начнётся, когда он займёт свободное место.')).toBeVisible();

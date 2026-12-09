@@ -26,14 +26,14 @@ export default function Sidebar({ isOpen, onClose, user }) {
             Основная страница
           </NavLink>
           <NavLink
-            to="/pvp"
+            to="/play"
             className={({ isActive }) =>
               `sidebar-link ${isActive ? "sidebar-link--active" : ""}`
             }
             onClick={onClose}
           >
             <span className="sidebar-icon">♟</span>
-            Игра с другом
+            Игра
           </NavLink>
           <NavLink
             to="/puzzles"

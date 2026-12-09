@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { Chessboard } from "react-chessboard";
-import { Link } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { cancelRoom, connectRoom, createRoom, getRoom } from "../pvpApi.js";
 import { getAccessToken } from "../api.js";
+import PlayModeSwitcher from "./PlayModeSwitcher.jsx";
 import "./PvpPage.css";
 
 const MODES = [
@@ -49,13 +50,19 @@ function clockLabel(seconds) {
   return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, "0")}`;
 }
 
-export default function PvpPage({ user, onRegister }) {
+export default function PvpPage({ user, onRegister, active = true }) {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [room, setRoom] = useState(null);
   const [modeId, setModeId] = useState("blitz");
   const [presetIndex, setPresetIndex] = useState(1);
   const [side, setSide] = useState("white");
   const [code, setCode] = useState("");
-  const [boardWidth, setBoardWidth] = useState(540);
+  // Start below the desktop fold on short viewports, then let ResizeObserver
+  // expand the board to the actual space after the mode switcher and lobby fit.
+  const [boardWidth, setBoardWidth] = useState(() =>
+    Math.min(540, Math.max(260, window.innerHeight - 320)),
+  );
   const [pending, setPending] = useState(false);
   const [socketConnected, setSocketConnected] = useState(false);
   const [notice, setNotice] = useState("");
@@ -63,11 +70,13 @@ export default function PvpPage({ user, onRegister }) {
   const [, setTick] = useState(0);
   const socketRef = useRef(null);
   const boardHostRef = useRef(null);
+  const inviteAttemptRef = useRef("");
   const snapshotAtRef = useRef(performance.now());
   const fenRef = useRef("start");
   const serverFenRef = useRef("start");
   const activeMode = MODES.find((mode) => mode.id === modeId) || MODES[1];
   const [minutes, increment] = activeMode.presets[presetIndex] || activeMode.presets[0];
+  const inviteCode = location.hash.match(/^#pvp\/([A-Z0-9]{5})$/i)?.[1]?.toUpperCase() || "";
 
   const myColor = room && user
     ? room.white_player.user_id === user.id ? "white" : room.black_player.user_id === user.id ? "black" : null
@@ -90,8 +99,8 @@ export default function PvpPage({ user, onRegister }) {
     setCode("");
     setError("");
     setNotice(message);
-    window.history.replaceState(null, "", "/pvp");
-  }, []);
+    navigate("/play?mode=human", { replace: true });
+  }, [navigate]);
 
   const openRoom = useCallback(async (roomCode, message = "") => {
     const snapshot = await getRoom(roomCode);
@@ -133,8 +142,8 @@ export default function PvpPage({ user, onRegister }) {
     setCode(roomCode);
     setError("");
     setNotice(message);
-    window.history.replaceState(null, "", `/pvp#pvp/${roomCode}`);
-  }, [applySnapshot, resetToLobby]);
+    navigate(`/play?mode=human#pvp/${roomCode}`, { replace: true });
+  }, [applySnapshot, navigate, resetToLobby]);
 
   useEffect(() => {
     const host = boardHostRef.current;
@@ -175,18 +184,23 @@ export default function PvpPage({ user, onRegister }) {
       observer.disconnect();
       window.removeEventListener("resize", updateBoardSize);
     };
-  }, [room?.game_id]);
+  }, [active, room?.game_id]);
 
   useEffect(() => () => socketRef.current?.close(), []);
 
   useEffect(() => {
-    if (!user || !getAccessToken()) return;
-    const roomCode = window.location.hash.match(/^#pvp\/([A-Z0-9]{5})$/i)?.[1];
-    if (!roomCode) return;
+    if (!inviteCode) {
+      inviteAttemptRef.current = "";
+      return;
+    }
+    if (!active || user?.id == null || !getAccessToken() || room?.game_id === inviteCode) return;
+    const attemptKey = `${user.id}:${inviteCode}`;
+    if (inviteAttemptRef.current === attemptKey) return;
+    inviteAttemptRef.current = attemptKey;
     setPending(true);
-    openRoom(roomCode.toUpperCase()).catch((reason) => setError(reason.message || "Комната не найдена"))
+    openRoom(inviteCode).catch((reason) => setError(reason.message || "Комната не найдена"))
       .finally(() => setPending(false));
-  }, [user?.id, openRoom]);
+  }, [active, inviteCode, openRoom, room?.game_id, user?.id]);
 
   useEffect(() => {
     if (!room?.clock_running) return undefined;
@@ -272,11 +286,14 @@ export default function PvpPage({ user, onRegister }) {
     : room.waiting_opponent ? "Отправьте сопернику код комнаты или ссылку-приглашение."
       : room.turn === myColor ? "Сделайте ход на доске." : `Ждём ответный ход${opponentName ? ` ${opponentName}` : " соперника"}.`;
 
-  return <main className="pvp-page">
-    <header className="pvp-heading">
-      <h1>Партия с <em>другом</em></h1>
-      <p>Создайте комнату, отправьте короткий код и сыграйте вместе в реальном времени.</p>
-    </header>
+  return <main className="pvp-page pvp-page--unified">
+    <div className="pvp-topline">
+      <PlayModeSwitcher />
+      <header className="pvp-heading">
+        <h1>Партия с <em>другом</em></h1>
+        <p>Создайте комнату, отправьте короткий код и сыграйте вместе в реальном времени.</p>
+      </header>
+    </div>
     <div className={`pvp-layout${room ? " has-room" : ""}`} style={{ "--pvp-board-size": `${boardWidth}px` }}>
       <section className="pvp-board-card" aria-label="Шахматная доска PvP">
         {room && <div className={`pvp-player-bar ${room.turn === topColor && room.clock_running ? "is-ticking" : ""}`}>
@@ -286,7 +303,13 @@ export default function PvpPage({ user, onRegister }) {
           boardOrientation={myColor === "black" ? "black" : "white"} onPieceDrop={onPieceDrop}
           animationDuration={160} showPromotionDialog={false} showBoardNotation
           customPieces={CUSTOM_PIECES} customBoardStyle={BOARD_EDGE_STYLE}
-          customDarkSquareStyle={DARK_SQUARE_STYLE} customLightSquareStyle={LIGHT_SQUARE_STYLE} /></div>
+          customDarkSquareStyle={DARK_SQUARE_STYLE} customLightSquareStyle={LIGHT_SQUARE_STYLE}
+          customNotationStyle={{
+            color: "#18382b",
+            fontFamily: "var(--font-ui)",
+            fontWeight: 700,
+            textShadow: "0 1px 2px rgba(255, 255, 255, 0.82)",
+          }} /></div>
         {room && <div className={`pvp-player-bar ${room.turn === bottomColor && room.clock_running ? "is-ticking" : ""}`}>
           <span className={`pvp-player-avatar is-${bottomColor}`} aria-hidden="true">♟</span><span className="pvp-player-copy"><b>{room[`${bottomColor}_player`].user_id == null ? "Ожидаем соперника" : `${myColor ? "Вы · " : ""}${room[`${bottomColor}_player`].display_name}`}</b><small>{room[`${bottomColor}_player`].user_id == null ? "Свободное место" : room[`${bottomColor}_player`].elo == null ? "Рейтинг не указан" : `${room[`${bottomColor}_player`].elo} ELO`}</small></span><strong className="pvp-clock">{clockLabel(secondsFor(bottomColor))}</strong>
         </div>}
@@ -305,9 +328,9 @@ export default function PvpPage({ user, onRegister }) {
             </div>
             <label className="pvp-label" htmlFor="pvp-time">Контроль времени</label>
             <select id="pvp-time" value={presetIndex} onChange={(event) => setPresetIndex(Number(event.target.value))}>
-              {activeMode.presets.map(([base, inc], index) => <option key={`${base}-${inc}`} value={index}>{base}+{inc} · {base} мин{inc ? ` + ${inc} с за ход` : " без добавки"}</option>)}
+              {activeMode.presets.map(([base, inc], index) => <option key={`${base}-${inc}`} value={index}>{base}+{inc}</option>)}
             </select>
-            <button type="button" className="pvp-primary" disabled={pending} onClick={() => void create()}>{pending ? "Создаём комнату…" : `Создать · ${minutes}+${increment}`}</button>
+            <button type="button" className="pvp-primary" disabled={pending} onClick={() => void create()}>{pending ? "Создаём комнату…" : "Создать комнату"}</button>
           </section>
           <div className="pvp-or"><span>или</span></div>
           <form className="pvp-lobby-card pvp-join-form" onSubmit={join}>
@@ -333,7 +356,7 @@ export default function PvpPage({ user, onRegister }) {
           </div>
           {room.waiting_opponent && <div className="pvp-share-actions">
             <button type="button" className="pvp-secondary" onClick={() => void copy(room.game_id, "Код скопирован.")}>Скопировать код</button>
-            <button type="button" className="pvp-secondary" onClick={() => void copy(`${window.location.origin}/pvp#pvp/${room.game_id}`, "Ссылка скопирована.")}>Скопировать ссылку</button>
+            <button type="button" className="pvp-secondary" onClick={() => void copy(`${window.location.origin}/play?mode=human#pvp/${room.game_id}`, "Ссылка скопирована.")}>Скопировать ссылку</button>
           </div>}
           {drawFromOpponent && !room.game_over && <div className="pvp-draw-offer"><b>Соперник предлагает ничью</b><div><button className="pvp-primary" onClick={() => send("draw_accept")}>Принять</button><button className="pvp-secondary" onClick={() => send("draw_decline")}>Отклонить</button></div></div>}
           {myColor && !room.game_over && !room.waiting_opponent && <div className="pvp-game-actions">
@@ -349,6 +372,5 @@ export default function PvpPage({ user, onRegister }) {
         {notice && <p className="pvp-notice" role="status">{notice}</p>}
       </aside>
     </div>
-    <footer className="pvp-back"><Link to="/">← На главную</Link><Link to="/play">Играть с GigaChess</Link></footer>
   </main>;
 }

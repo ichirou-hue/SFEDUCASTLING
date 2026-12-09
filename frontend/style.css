@@ -94,9 +94,8 @@ textarea {
   width: 100%;
 }
 
-/* Пустая история не растягивается на всю высоту колонки: иначе под
-   кнопкой «Позиция» остаётся огромное белое поле. Как только появляются
-   ходы, панель снова занимает доступную высоту. */
+/* В прокручиваемой раскладке пустая история остаётся компактной.
+   На большом desktop-экране она растягивается до рамки доски. */
 .game-history-column > .move-history-panel--empty {
   flex: 0 0 auto;
 }
@@ -371,9 +370,17 @@ textarea {
     min-height: 0;
   }
 
+  .main-area > .game-history-column {
+    height: var(--play-panel-height, clamp(360px, calc(100dvh - 160px), 720px));
+  }
+
+  .game-history-column > .move-history-panel--empty {
+    flex: 1 1 auto;
+  }
+
   .main-area > .chat-section:not(.chat-section--collapsed) {
-    align-self: start;
-    height: clamp(360px, calc(100dvh - 160px), 720px);
+    align-self: stretch;
+    height: var(--play-panel-height, clamp(360px, calc(100dvh - 160px), 720px));
   }
 }
 
@@ -1887,9 +1894,8 @@ svg,
 }
 
 .chat-avatar-glyph {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
   width: 44px;
   height: 44px;
   box-sizing: border-box;
@@ -1901,21 +1907,6 @@ svg,
   font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", serif;
   font-size: 32px;
   line-height: 1;
-}
-/* Глиф центрируется флексом, без translate-подгонок: раньше сдвиг
-   -1/-2px был рассчитан на один размер и «съезжал» на мобильном,
-   где блок и шрифт меньше. */
-.chat-avatar-glyph > span {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-  line-height: 1;
-  /* Оптический центр глифа: у ♘ чернила находятся выше середины em-бокса.
-     Сдвиг в em масштабируется вместе со шрифтом (32px на десктопе,
-     26px на мобильном), поэтому иконка не съезжает ни на одном размере. */
-  transform: translateY(0.2em);
 }
 
 .chat-title-block {
@@ -5468,6 +5459,7 @@ svg,
 }
 
 .training-module-header-icon {
+  position: relative;
   flex-shrink: 0;
   width: 88px;
   height: 88px;
@@ -5479,6 +5471,16 @@ svg,
   font-size: 64px;
   color: #225a73;
   background: rgba(131, 183, 135, 0.18);
+}
+
+.training-module-header-icon__glyph {
+  display: grid;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  line-height: 1;
 }
 
 /* Дуолинго-тропинка уроков: баннеры разделов + змейка узлов.

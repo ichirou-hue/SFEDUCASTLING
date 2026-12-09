@@ -512,7 +512,7 @@ export default function ChatPanel({
     <div className="chat-section" ref={rootRef}>
       <div className="chat-header">
         <div className="chat-avatar">
-          <span className="chat-avatar-glyph" aria-hidden="true"><span>♘</span></span>
+          <span className="chat-avatar-glyph" aria-hidden="true">♘</span>
         </div>
         <div className="chat-title-block">
           <h2 className="chat-panel-title">Шахматный гуру</h2>

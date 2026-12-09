@@ -321,8 +321,9 @@ export default function TrainingPage({ user, onRegister }) {
       : null;
 
   // Конь-маршрутчик на тропинке модулей: сидит над первым непройденным
-  // модулем (изначально - над первым). Когда модуль закрывается, конь
-  // перепрыгивает на следующий. Всё пройдено - отдыхает над последним.
+  // доступным модулем. При нулевом прогрессе, в том числе до заполнения
+  // анкеты, конь остаётся у начала пути; если незавершённых доступных модулей
+  // нет после прогресса, он отдыхает у последнего.
   const currentModuleIndex = useMemo(() => {
     if (modules.length === 0) return -1;
     const index = modules.findIndex((module) => {
@@ -331,7 +332,12 @@ export default function TrainingPage({ user, onRegister }) {
       if (!moduleProgress || !moduleProgress.tasks_total) return true;
       return moduleProgress.tasks_solved < moduleProgress.tasks_total;
     });
-    return index === -1 ? modules.length - 1 : index;
+    if (index !== -1) return index;
+
+    const hasSolvedCourseTasks = modules.some((module) =>
+      Number(moduleProgressBySlug.get(module.slug)?.tasks_solved || 0) > 0,
+    );
+    return hasSolvedCourseTasks ? modules.length - 1 : 0;
   }, [modules, moduleProgressBySlug]);
 
   const modulesPathRef = useRef(null);
@@ -1527,7 +1533,14 @@ export default function TrainingPage({ user, onRegister }) {
 
         <section className="training-module-header">
           <div className="training-module-header-icon">
-            {MODULE_ICONS[selectedModule.slug] || "♟"}
+            {MODULE_ICONS[selectedModule.slug] === "♘" ||
+            MODULE_ICONS[selectedModule.slug] === "♞" ? (
+              <span className="training-module-header-icon__glyph">
+                {MODULE_ICONS[selectedModule.slug]}
+              </span>
+            ) : (
+              MODULE_ICONS[selectedModule.slug] || "♟"
+            )}
           </div>
           <div>
             <div className="training-kicker">Учебный модуль</div>
