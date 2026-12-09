@@ -58,7 +58,11 @@ export default function PvpPage({ user, onRegister, active = true }) {
   const [presetIndex, setPresetIndex] = useState(1);
   const [side, setSide] = useState("white");
   const [code, setCode] = useState("");
-  const [boardWidth, setBoardWidth] = useState(540);
+  // Start below the desktop fold on short viewports, then let ResizeObserver
+  // expand the board to the actual space after the mode switcher and lobby fit.
+  const [boardWidth, setBoardWidth] = useState(() =>
+    Math.min(540, Math.max(260, window.innerHeight - 320)),
+  );
   const [pending, setPending] = useState(false);
   const [socketConnected, setSocketConnected] = useState(false);
   const [notice, setNotice] = useState("");
