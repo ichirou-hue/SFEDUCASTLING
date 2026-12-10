@@ -19,6 +19,9 @@ import GameReviewPage from "./components/GameReviewPage.jsx";
 import UserProfilePage from "./components/UserProfilePage.jsx";
 import GigacoinShopPage from "./components/GigacoinShopPage.jsx";
 import AdminPage from "./components/AdminPage.jsx";
+import AdminUsersPanel from "./components/AdminUsersPanel.jsx";
+import AdminDocumentsPanel from "./components/AdminDocumentsPanel.jsx";
+import AdminAnalyticsPanel from "./components/AdminAnalyticsPanel.jsx";
 import LevelTestPage from "./components/LevelTestPage.jsx";
 import PvpPage from "./components/PvpPage.jsx";
 import UserRecordsWidget from "./components/UserRecordsWidget.jsx";
@@ -596,13 +599,18 @@ export default function App() {
           path="/admin"
           element={
             !authChecked ? null : isAdmin ? (
-              <AdminPage user={user} onUserChange={setUser} />
+              <AdminPage />
             ) : (
               // Гость/ученик не должны видеть админку - уводим в профиль.
               <Navigate to="/profile" replace />
             )
           }
-        />
+        >
+          <Route index element={<AdminUsersPanel user={user} onUserChange={setUser} />} />
+          <Route path="documents" element={<AdminDocumentsPanel />} />
+          <Route path="analytics" element={<AdminAnalyticsPanel />} />
+          <Route path="*" element={<Navigate to="/admin" replace />} />
+        </Route>
       </Routes>
       {shouldKeepPlayMounted(playActive, playWasOpened) && (
         // Hidden route is kept alive to preserve chess.js, move history, Maia
