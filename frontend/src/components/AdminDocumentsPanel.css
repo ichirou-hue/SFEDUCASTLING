@@ -1,76 +1,25 @@
-/* GigaChess: внутренние документы. Изолированная палитра обеих тем. */
+/* GigaChess: внутренние документы.
+ * Палитра --ad-* - алиасы общих токенов --adm-* из AdminPage.css
+ * (обе темы задаются там), поэтому все секции админки выглядят одинаково. */
 .admin-page {
-  --ad-surface: linear-gradient(145deg, rgba(252, 251, 247, .97), rgba(245, 248, 242, .95));
-  --ad-surface-secondary: rgba(245, 248, 243, .96);
-  --ad-border: rgba(62, 104, 79, .24);
-  --ad-border-strong: rgba(62, 104, 79, .39);
-  --ad-ink: #20372e;
-  --ad-muted: #52675c;
-  --ad-accent: #406d53;
-  --ad-accent-hover: #335a43;
-  --ad-accent-text: #fff;
-  --ad-icon: #4c775c;
-  --ad-soft: rgba(72, 111, 81, .10);
-  --ad-focus: #b48b4e;
-  --ad-danger: #9c3e36;
-  --ad-danger-soft: rgba(164, 60, 53, .09);
+  --ad-surface: var(--adm-surface);
+  --ad-surface-secondary: var(--adm-surface-secondary);
+  --ad-border: var(--adm-border);
+  --ad-border-strong: var(--adm-border-strong);
+  --ad-ink: var(--adm-ink);
+  --ad-muted: var(--adm-muted);
+  --ad-accent: var(--adm-accent);
+  --ad-accent-hover: var(--adm-accent-hover);
+  --ad-accent-text: var(--adm-accent-text);
+  --ad-icon: var(--adm-icon);
+  --ad-soft: var(--adm-soft);
+  --ad-focus: var(--adm-focus);
+  --ad-danger: var(--adm-danger);
+  --ad-danger-soft: var(--adm-danger-soft);
 }
 
-:root[data-theme="dark"] .admin-page {
-  --ad-surface: var(--sf-surface);
-  --ad-surface-secondary: var(--sf-surface-raised);
-  --ad-border: var(--sf-line);
-  --ad-border-strong: var(--sf-line-strong);
-  --ad-ink: var(--sf-ink);
-  --ad-muted: var(--sf-muted);
-  --ad-accent: #426f57;
-  --ad-accent-hover: #538566;
-  --ad-accent-text: #fffdf6;
-  --ad-icon: var(--sf-gold);
-  --ad-soft: var(--sf-soft-2);
-  --ad-focus: var(--sf-gold-bright);
-  --ad-danger: var(--sf-error);
-  --ad-danger-soft: var(--sf-error-soft);
-}
+/* Вкладки и их focus-стили живут в AdminPage.css (общие для всех секций). */
 
-/* Вкладки админки оформлены одинаково и на обоих экранах. */
-.admin-page .admin-section-nav {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin: 0 auto 24px;
-}
-
-.admin-page .admin-section-tab {
-  min-height: 44px;
-  padding: 11px 18px;
-  border: 1px solid var(--ad-border);
-  border-radius: 12px;
-  background: var(--ad-surface);
-  color: var(--ad-ink);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 650;
-  line-height: 1.35;
-  cursor: pointer;
-  transition: background .16s ease, border-color .16s ease, transform .16s ease;
-}
-
-.admin-page .admin-section-tab:hover:not(.admin-section-tab--active) {
-  border-color: var(--ad-border-strong);
-  background: var(--ad-surface-secondary);
-}
-
-.admin-page .admin-section-tab--active,
-.admin-page .admin-section-tab--active:hover {
-  border-color: #5f9270;
-  background: linear-gradient(140deg, #426f57, #315c49);
-  color: #fffdf5;
-  box-shadow: 0 5px 16px rgba(0, 0, 0, .13);
-}
-
-.admin-page .admin-section-tab:focus-visible,
 .admin-documents :where(button, input):focus-visible,
 .admin-documents__modal :where(button):focus-visible {
   outline: 3px solid var(--ad-focus, #d5b476);
@@ -277,5 +226,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .admin-documents__button, .admin-page .admin-section-tab, .admin-documents__pick { transition: none; }
+  .admin-documents__button, .admin-documents__pick { transition: none; }
 }

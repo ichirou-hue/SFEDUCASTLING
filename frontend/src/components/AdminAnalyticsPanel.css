@@ -1,11 +1,13 @@
-/* GigaChess. Локальная палитра страницы аналитики, без чужих светлых карточек. */
+/* GigaChess. Аналитика: поверхностные цвета - алиасы общих токенов
+ * --adm-* из AdminPage.css; --ga-panel/--ga-grid/--ga-gold остаются
+ * локальными, это цвета графиков. */
 .admin-page .ga {
-  --ga-surface: linear-gradient(145deg, rgba(252,251,247,.97), rgba(245,248,242,.96));
-  --ga-panel: rgba(235,243,235,.73);
-  --ga-border: rgba(61,103,79,.24);
-  --ga-grid: rgba(61,103,79,.16);
-  --ga-text: #20372e;
-  --ga-muted: #52675c;
+  --ga-surface: var(--adm-surface);
+  --ga-panel: rgba(235, 243, 235, .73);
+  --ga-border: var(--adm-border);
+  --ga-grid: rgba(61, 103, 79, .16);
+  --ga-text: var(--adm-ink);
+  --ga-muted: var(--adm-muted);
   --ga-gold: #b48b4e;
   width: min(1200px, calc(100% - 40px));
   margin: 0 auto 34px;
@@ -16,12 +18,8 @@
   font-variant-numeric: tabular-nums;
 }
 :root[data-theme="dark"] .admin-page .ga {
-  --ga-surface: var(--sf-surface, linear-gradient(145deg,#173e35,#102b29));
-  --ga-panel: var(--sf-surface-raised, rgba(25,60,54,.9));
-  --ga-border: var(--sf-line, rgba(156,197,173,.22));
-  --ga-grid: rgba(194,217,199,.17);
-  --ga-text: var(--sf-ink, #f7f2e7);
-  --ga-muted: var(--sf-muted, #b6c8bc);
+  --ga-panel: var(--sf-surface-raised, rgba(25, 60, 54, .9));
+  --ga-grid: rgba(194, 217, 199, .17);
   --ga-gold: var(--sf-gold, #e4c487);
 }
 .admin-page .ga-head { display:flex; align-items:flex-start; justify-content:space-between; gap:20px; }
@@ -41,14 +39,11 @@
 .admin-page .ga :where(button, select):focus-visible { outline:3px solid var(--ga-gold); outline-offset:3px; }
 .admin-page .ga-period { margin:-5px 0 -7px; color:var(--ga-muted); font-size:12px; }
 .admin-page .ga-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:13px; }
-.admin-page .ga-stat, .admin-page .ga-card {
+/* Сами карточки - общие .admin-stat--lg из AdminPage.css. */
+.admin-page .ga-card {
   border:1px solid var(--ga-border); border-radius:18px; background:var(--ga-surface);
   box-shadow:0 12px 30px rgba(0,0,0,.065); color:var(--ga-text); min-width:0;
 }
-.admin-page .ga-stat { padding:18px 20px; display:flex; flex-direction:column; gap:8px; border-top:2px solid rgba(218,180,112,.65); }
-.admin-page .ga-stat__label { color:var(--ga-muted); font-size:12px; font-weight:650; }
-.admin-page .ga-stat__value { font-size:clamp(24px,2.4vw,36px); font-weight:750; line-height:1.12; color:var(--ga-text); }
-.admin-page .ga-stat__hint { color:var(--ga-muted); font-size:11px; line-height:1.4; }
 .admin-page .ga-panels { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:15px; }
 .admin-page .ga-card { padding:22px 22px 14px; }
 .admin-page .ga-card--wide { grid-column:1/-1; }
@@ -87,7 +82,6 @@
   .admin-page .ga { width:calc(100% - 26px); }
   .admin-page .ga-head { flex-direction:column; }
   .admin-page .ga-actions { width:100%; }
-  .admin-page .ga-stat { padding:14px 13px; }
   .admin-page .ga-card { padding:17px 12px 12px; }
 }
 @media (prefers-reduced-motion:reduce) {

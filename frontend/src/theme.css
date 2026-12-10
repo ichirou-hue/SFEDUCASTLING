@@ -307,7 +307,6 @@
 :root[data-theme="dark"] .level-test-primary-btn,
 :root[data-theme="dark"] .user-profile-level-test-btn,
 :root[data-theme="dark"] .user-profile-account-form button,
-:root[data-theme="dark"] .admin-btn--primary,
 :root[data-theme="dark"] .modal-submit,
 :root[data-theme="dark"] .auth-submit,
 :root[data-theme="dark"] .auth-import-btn,
@@ -329,7 +328,6 @@
 :root[data-theme="dark"] .level-test-primary-btn:hover,
 :root[data-theme="dark"] .user-profile-level-test-btn:hover,
 :root[data-theme="dark"] .user-profile-account-form button:hover:not(:disabled),
-:root[data-theme="dark"] .admin-btn--primary:hover:not(:disabled),
 :root[data-theme="dark"] .modal-submit:hover,
 :root[data-theme="dark"] .auth-submit:hover:not(:disabled),
 :root[data-theme="dark"] .auth-import-btn:hover:not(:disabled),
@@ -363,8 +361,7 @@
 :root[data-theme="dark"] .training-secondary-btn,
 :root[data-theme="dark"] .level-test-secondary-btn,
 :root[data-theme="dark"] .level-test-skip-btn,
-:root[data-theme="dark"] .puzzle-nav-btn,
-:root[data-theme="dark"] .admin-btn {
+:root[data-theme="dark"] .puzzle-nav-btn {
   border-color: var(--sf-line);
   background: var(--sf-soft);
   color: var(--sf-ink);
@@ -374,8 +371,7 @@
 :root[data-theme="dark"] .training-secondary-btn:hover,
 :root[data-theme="dark"] .level-test-secondary-btn:hover,
 :root[data-theme="dark"] .level-test-skip-btn:hover,
-:root[data-theme="dark"] .puzzle-nav-btn:hover:not(:disabled),
-:root[data-theme="dark"] .admin-btn:hover:not(:disabled) {
+:root[data-theme="dark"] .puzzle-nav-btn:hover:not(:disabled) {
   border-color: var(--sf-line-strong);
   background: var(--sf-soft-2);
 }
@@ -1517,112 +1513,14 @@
   border-color: var(--sf-gold);
 }
 
-:root[data-theme="dark"] .user-profile-account-remove,
-:root[data-theme="dark"] .admin-btn--danger {
+:root[data-theme="dark"] .user-profile-account-remove {
   border-color: rgba(190, 106, 88, 0.4);
   background: var(--sf-error-soft);
   color: var(--sf-error);
 }
 
-:root[data-theme="dark"] .user-profile-account-remove:hover:not(:disabled),
-:root[data-theme="dark"] .admin-btn--danger:hover:not(:disabled) {
+:root[data-theme="dark"] .user-profile-account-remove:hover:not(:disabled) {
   background: rgba(220, 120, 100, 0.22);
-}
-
-/* =========================================================================
-   АДМИНКА
-   ========================================================================= */
-
-:root[data-theme="dark"] .admin-page {
-  color: var(--sf-ink);
-}
-
-:root[data-theme="dark"] .admin-card,
-:root[data-theme="dark"] .admin-empty,
-:root[data-theme="dark"] .admin-users-panel,
-:root[data-theme="dark"] .admin-summary {
-  border-color: var(--sf-line);
-  background: var(--sf-surface);
-  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.28);
-  color: var(--sf-ink);
-}
-
-:root[data-theme="dark"] .admin-kicker {
-  color: var(--sf-gold);
-}
-
-:root[data-theme="dark"] .admin-warning {
-  border-color: rgba(190, 106, 88, 0.35);
-  background: var(--sf-error-soft);
-  color: var(--sf-error);
-}
-
-:root[data-theme="dark"] .admin-notice--success {
-  border-color: rgba(141, 199, 155, 0.3);
-  background: var(--sf-green-soft);
-  color: var(--sf-green);
-}
-
-:root[data-theme="dark"] .admin-search,
-:root[data-theme="dark"] .admin-select {
-  border-color: var(--sf-line);
-  background: var(--sf-input);
-  color: var(--sf-ink);
-}
-
-:root[data-theme="dark"] .admin-search:focus,
-:root[data-theme="dark"] .admin-select:focus {
-  border-color: var(--sf-gold);
-}
-
-:root[data-theme="dark"] .admin-user {
-  color: var(--sf-ink);
-}
-
-:root[data-theme="dark"] .admin-user:hover {
-  background: var(--sf-soft);
-}
-
-:root[data-theme="dark"] .admin-user--active {
-  border-color: var(--sf-line);
-  background: var(--sf-gold-soft);
-}
-
-:root[data-theme="dark"] .admin-user__avatar,
-:root[data-theme="dark"] .admin-user-profile-avatar {
-  border-color: var(--sf-line);
-  background: var(--sf-soft);
-}
-
-:root[data-theme="dark"] .admin-badge {
-  border: 1px solid var(--sf-line);
-  background: var(--sf-gold-soft);
-  color: var(--sf-gold);
-}
-
-:root[data-theme="dark"] .admin-stat {
-  border-color: rgba(246, 244, 239, 0.1);
-  background: var(--sf-soft);
-}
-
-:root[data-theme="dark"] .admin-topic-chip {
-  border-color: rgba(141, 199, 155, 0.28);
-  background: var(--sf-green-soft);
-  color: var(--sf-green);
-}
-
-:root[data-theme="dark"] .admin-topics-title {
-  color: var(--sf-muted);
-}
-
-:root[data-theme="dark"] .admin-topics-title--weak {
-  color: var(--sf-error);
-}
-
-:root[data-theme="dark"] .admin-topic-chip--weak {
-  border-color: rgba(190, 106, 88, 0.3);
-  background: var(--sf-error-soft);
-  color: var(--sf-error);
 }
 
 /* =========================================================================

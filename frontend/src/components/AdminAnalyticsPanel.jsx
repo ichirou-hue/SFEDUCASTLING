@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { fetchAdminAnalytics } from "../api.js";
+import { StatCard } from "./AdminUi.jsx";
 import "./AdminAnalyticsPanel.css";
 
 const RU_MONTH = new Intl.DateTimeFormat("ru-RU", { month: "short", year: "2-digit", timeZone: "UTC" });
@@ -9,16 +10,6 @@ const COLORS = ["#e3bf79", "#78bb96", "#7cb3d7", "#d692ad", "#a5a1df", "#e2a36f"
 function monthLabel(value) {
   if (!/^\d{4}-\d{2}$/.test(String(value))) return String(value || "");
   return RU_MONTH.format(new Date(`${value}-01T00:00:00Z`));
-}
-
-function StatsCard({ label, value, hint }) {
-  return (
-    <div className="ga-stat">
-      <span className="ga-stat__label">{label}</span>
-      <strong className="ga-stat__value">{fmt.format(value ?? 0)}</strong>
-      <span className="ga-stat__hint">{hint}</span>
-    </div>
-  );
 }
 
 function TimeChart({ rows, field, secondaryField = null, kind = "line", label }) {
@@ -167,10 +158,10 @@ export default function AdminAnalyticsPanel() {
       {!loading && data && <>
         <p className="ga-period">Данные за {monthLabel(period.from)} — {monthLabel(period.to)} · включая текущий неполный месяц</p>
         <div className="ga-stats">
-          <StatsCard label="Пользователей всего" value={totals.users} hint="Текущие аккаунты" />
-          <StatsCard label="Новых пользователей" value={totals.new_users} hint="За выбранный период" />
-          <StatsCard label="Играли за месяц" value={totals.players_this_month} hint="Уникальные игроки с сохранённой партией" />
-          <StatsCard label="Сохранённых партий" value={totals.saved_games} hint="За выбранный период" />
+          <StatCard lg accent label="Пользователей всего" value={fmt.format(totals.users)} hint="Текущие аккаунты" />
+          <StatCard lg accent label="Новых пользователей" value={fmt.format(totals.new_users)} hint="За выбранный период" />
+          <StatCard lg accent label="Играли за месяц" value={fmt.format(totals.players_this_month)} hint="Уникальные игроки с сохранённой партией" />
+          <StatCard lg accent label="Сохранённых партий" value={fmt.format(totals.saved_games)} hint="За выбранный период" />
         </div>
         <div className="ga-panels">
           <article className="ga-card ga-card--wide">

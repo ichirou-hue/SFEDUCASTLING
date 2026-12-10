@@ -6,6 +6,7 @@ import {
   downloadAdminInternalDocument,
   deleteAdminInternalDocument,
 } from "../api.js";
+import { AdminToastStack, useAdminToasts } from "./AdminUi.jsx";
 import "./AdminDocumentsPanel.css";
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
@@ -45,8 +46,6 @@ export default function AdminDocumentsPanel() {
   const [busy, setBusy] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const [selectedFile, setSelectedFile] = useState(null);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [pendingDelete, setPendingDelete] = useState(null);
   const [deleteError, setDeleteError] = useState("");
   const fileInput = useRef(null);
@@ -55,18 +54,19 @@ export default function AdminDocumentsPanel() {
   const deletingRef = useRef(false);
   deletingRef.current = pendingDelete != null && busyId === pendingDelete.id;
 
+  const { toasts, push: pushToast, dismiss: dismissToast } = useAdminToasts();
+
   const loadDocuments = useCallback(async () => {
     setLoading(true);
-    setError("");
     try {
       const result = await listAdminInternalDocuments();
       setDocuments(result.documents || []);
     } catch (err) {
-      setError(readableError(err));
+      pushToast("error", readableError(err));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [pushToast]);
 
   useEffect(() => { loadDocuments(); }, [loadDocuments]);
 
@@ -120,20 +120,18 @@ export default function AdminDocumentsPanel() {
     event.preventDefault();
     if (!selectedFile || busy || busyId !== null) return;
     if (selectedFile.size > MAX_FILE_BYTES) {
-      setError("Файл превышает лимит 20 МБ.");
+      pushToast("error", "Файл превышает лимит 20 МБ.");
       return;
     }
     setBusy(true);
-    setNotice("");
-    setError("");
     try {
       await uploadAdminInternalDocument(selectedFile);
       setSelectedFile(null);
       if (fileInput.current) fileInput.current.value = "";
-      setNotice("Документ успешно загружен.");
+      pushToast("success", "Документ успешно загружен.");
       await loadDocuments();
     } catch (err) {
-      setError(readableError(err));
+      pushToast("error", readableError(err));
     } finally {
       setBusy(false);
     }
@@ -142,7 +140,6 @@ export default function AdminDocumentsPanel() {
   const download = async (doc) => {
     if (busy || busyId !== null) return;
     setBusyId(doc.id);
-    setError("");
     try {
       const blob = await downloadAdminInternalDocument(doc.id);
       const url = URL.createObjectURL(blob);
@@ -154,7 +151,7 @@ export default function AdminDocumentsPanel() {
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
-      setError(readableError(err));
+      pushToast("error", readableError(err));
     } finally {
       setBusyId(null);
     }
@@ -177,13 +174,11 @@ export default function AdminDocumentsPanel() {
     const doc = pendingDelete;
     setBusyId(doc.id);
     setDeleteError("");
-    setError("");
-    setNotice("");
     try {
       await deleteAdminInternalDocument(doc.id);
       setDocuments((current) => current.filter((entry) => entry.id !== doc.id));
       setPendingDelete(null);
-      setNotice("Документ удалён.");
+      pushToast("success", "Документ удалён.");
     } catch (err) {
       setDeleteError(readableError(err));
     } finally {
@@ -205,8 +200,7 @@ export default function AdminDocumentsPanel() {
         </button>
       </div>
 
-      {error && <div className="admin-warning" role="alert">{error}</div>}
-      {notice && <div className="admin-notice admin-notice--success" role="status">{notice}</div>}
+      <AdminToastStack toasts={toasts} dismiss={dismissToast} />
 
       <form className="admin-documents__upload" onSubmit={upload}>
         <div className="admin-documents__upload-heading">
@@ -225,7 +219,7 @@ export default function AdminDocumentsPanel() {
             accept=".pdf,.docx,.xlsx,.pptx,.txt"
             disabled={busy || busyId !== null}
             aria-describedby="admin-document-formats admin-document-selected"
-            onChange={(e) => { setSelectedFile(e.target.files?.[0] || null); setError(""); }}
+            onChange={(e) => { setSelectedFile(e.target.files?.[0] || null); }}
           />
           <label className="admin-documents__pick" htmlFor="admin-document-file">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2" /></svg>
