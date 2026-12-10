@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   fetchAdminUser,
@@ -6,6 +6,7 @@ import {
   fetchAdminUsers,
   updateUserRole,
 } from "../api.js";
+import copyText from "../clipboard.js";
 import {
   AdminToastStack,
   DetailSkeleton,
@@ -60,6 +61,54 @@ function isRecent(value, days) {
   return Date.now() - ts <= days * 24 * 60 * 60 * 1000;
 }
 
+function chessProfileUrl(account) {
+  if (!account?.username) return null;
+  return account.platform === "chesscom"
+    ? `https://www.chess.com/member/${encodeURIComponent(account.username)}`
+    : `https://lichess.org/@/${encodeURIComponent(account.username)}`;
+}
+
+function usersPlural(count) {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return "пользователь";
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return "пользователя";
+  return "пользователей";
+}
+
+/* Мелкая иконка-кнопка в углу StatCard: копирование или внешняя ссылка. */
+function StatIconAction({ href, label, onClick, children }) {
+  if (href) {
+    return (
+      <a className="admin-stat__icon-btn" href={href} target="_blank" rel="noreferrer" aria-label={label} title={label}>
+        {children}
+      </a>
+    );
+  }
+  return (
+    <button type="button" className="admin-stat__icon-btn" onClick={onClick} aria-label={label} title={label}>
+      {children}
+    </button>
+  );
+}
+
+const CopyIcon = (
+  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="9" y="9" width="11" height="11" rx="2.5" />
+    <path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5" />
+  </svg>
+);
+
+const ExternalIcon = (
+  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M14 4h6v6M20 4l-8.5 8.5" />
+    <path d="M18 14v4.5A1.5 1.5 0 0 1 16.5 20h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10" />
+  </svg>
+);
+
+// Тихое обновление при возврате фокуса на окно не чаще, чем раз в минуту.
+const SILENT_REFRESH_MS = 60 * 1000;
+
 export default function AdminUsersPanel({ user, onUserChange }) {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -71,6 +120,8 @@ export default function AdminUsersPanel({ user, onUserChange }) {
   const [detailError, setDetailError] = useState("");
   const [roleSaving, setRoleSaving] = useState(false);
   const [confirmRoleId, setConfirmRoleId] = useState(null);
+  // Время последней успешной загрузки списка - для тихого обновления.
+  const lastLoadedAt = useRef(0);
 
   const { toasts, push: pushToast, dismiss: dismissToast } = useAdminToasts();
 
@@ -81,28 +132,46 @@ export default function AdminUsersPanel({ user, onUserChange }) {
 
   const currentUserId = user?.id;
 
-  const loadUsers = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await fetchAdminUsers();
-      setUsers(data.users || []);
-    } catch (err) {
-      const status = err?.response?.status;
-      pushToast(
-        "error",
-        status === 401 || status === 403
-          ? "Недостаточно прав для просмотра пользователей."
-          : err?.response?.data?.detail ||
-              err?.message ||
-              "Не удалось загрузить список пользователей.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [pushToast]);
+  // silent=true обновляет список без лоадера: возврат фокуса на окно
+  // не должен смахивать открытый интерфейс скелетоном.
+  const loadUsers = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!silent) setLoading(true);
+      try {
+        const data = await fetchAdminUsers();
+        setUsers(data.users || []);
+        lastLoadedAt.current = Date.now();
+      } catch (err) {
+        const status = err?.response?.status;
+        pushToast(
+          "error",
+          status === 401 || status === 403
+            ? "Недостаточно прав для просмотра пользователей."
+            : err?.response?.data?.detail ||
+                err?.message ||
+                "Не удалось загрузить список пользователей.",
+        );
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [pushToast],
+  );
 
   useEffect(() => {
     loadUsers();
+  }, [loadUsers]);
+
+  // Вернулись на вкладку/окно спустя > минуты - тихо подтягиваем свежий
+  // список, не сбивая выбранные фильтры и открытые детали.
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastLoadedAt.current < SILENT_REFRESH_MS) return;
+      loadUsers({ silent: true });
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
   }, [loadUsers]);
 
   // Дашборд считается на клиенте из списка пользователей - отдельный эндпоинт не нужен.
@@ -137,6 +206,9 @@ export default function AdminUsersPanel({ user, onUserChange }) {
           return String(b.created_at || "").localeCompare(String(a.created_at || ""));
         case "elo_desc":
           return (b.elo ?? -1) - (a.elo ?? -1);
+        case "skill_desc":
+          // Уровень навыка, при равенстве - выше рейтинг теста.
+          return (b.skill_band ?? 0) - (a.skill_band ?? 0) || (b.elo ?? -1) - (a.elo ?? -1);
         default:
           return a.id - b.id;
       }
@@ -144,7 +216,12 @@ export default function AdminUsersPanel({ user, onUserChange }) {
     return sorted;
   }, [users, search, roleFilter, sortBy]);
 
+  // Номер последнего запроса деталей: быстрая навигация стрелками
+  // запускает запросы подряд, устаревшие ответы не должны затирать свежие.
+  const detailRequestSeq = useRef(0);
+
   const loadDetail = useCallback(async (userId) => {
+    const requestId = ++detailRequestSeq.current;
     setDetail(null);
     setDetailError("");
     setDetailLoading(true);
@@ -153,18 +230,22 @@ export default function AdminUsersPanel({ user, onUserChange }) {
         fetchAdminUser(userId),
         fetchAdminUserStats(userId),
       ]);
+      if (requestId !== detailRequestSeq.current) return;
       setDetail({
         ...statsData,
         user: statsData?.user ?? profileData?.user ?? null,
       });
     } catch (err) {
+      if (requestId !== detailRequestSeq.current) return;
       setDetailError(
         err?.response?.data?.detail ||
           err?.message ||
           "Не удалось загрузить статистику пользователя.",
       );
     } finally {
-      setDetailLoading(false);
+      if (requestId === detailRequestSeq.current) {
+        setDetailLoading(false);
+      }
     }
   }, []);
 
@@ -186,6 +267,72 @@ export default function AdminUsersPanel({ user, onUserChange }) {
     const next = new URLSearchParams(searchParams);
     next.set("user", String(userId));
     setSearchParams(next);
+  };
+
+  // Стрелки/Home/End по списку пользователей, когда фокус на строке
+  // (roving tabindex). В поле поиска стрелки работают как обычно.
+  const onListKeyDown = (event) => {
+    const target = event.target;
+    if (!(target instanceof Element) || !target.closest(".admin-user")) return;
+    const keys = ["ArrowDown", "ArrowUp", "Home", "End"];
+    if (!keys.includes(event.key)) return;
+    event.preventDefault();
+    const count = visibleUsers.length;
+    if (count === 0) return;
+    const currentIndex = hasSelection
+      ? visibleUsers.findIndex((u) => u.id === selectedId)
+      : -1;
+    let nextIndex;
+    if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "End") nextIndex = count - 1;
+    else if (event.key === "ArrowDown")
+      nextIndex = currentIndex < 0 ? 0 : Math.min(currentIndex + 1, count - 1);
+    else nextIndex = currentIndex < 0 ? count - 1 : Math.max(currentIndex - 1, 0);
+    const nextUser = visibleUsers[nextIndex];
+    if (!nextUser) return;
+    selectUser(nextUser.id);
+    window.requestAnimationFrame(() => {
+      document.querySelector(`button[data-admin-user="${nextUser.id}"]`)?.focus();
+    });
+  };
+
+  // Экспорт того, что сейчас на экране (поиск/фильтр/сортировка учитываются).
+  // Разделитель «;» и BOM - чтобы Excel с русской локалью открывал файл сразу.
+  const exportCsv = () => {
+    if (visibleUsers.length === 0) return;
+    const header = ["ID", "Логин", "Роль", "Elo", "Уровень навыка", "Регистрация", "Шахматные аккаунты"];
+    const rows = visibleUsers.map((u) => [
+      u.id,
+      u.login,
+      roleLabel(u.role),
+      u.elo ?? "",
+      SKILL_LEVEL_LABELS[u.skill_band] ?? "",
+      u.created_at ?? "",
+      (u.chess_accounts || [])
+        .map((account) => {
+          const rating = account.rating != null ? ` (${account.rating})` : "";
+          return `${platformLabel(account.platform)}: ${account.username || "—"}${rating}`;
+        })
+        .join("; "),
+    ]);
+    const escapeCell = (value) => {
+      const text = String(value ?? "");
+      return /[";\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+    };
+    const csv = [header, ...rows].map((row) => row.map(escapeCell).join(";")).join("\r\n");
+    const blob = new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `gigachess-users-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    pushToast(
+      "success",
+      `Экспортировано ${visibleUsers.length} ${usersPlural(visibleUsers.length)} в CSV.`,
+    );
   };
 
   const changeRole = async (target, role) => {
@@ -261,7 +408,7 @@ export default function AdminUsersPanel({ user, onUserChange }) {
             <section className="admin-empty">Пользователей пока нет.</section>
           ) : (
             <div className="admin-layout">
-              <aside className="admin-users-panel">
+              <aside className="admin-users-panel" onKeyDown={onListKeyDown}>
                 <div className="admin-toolbar">
                   <input
                     className="admin-search"
@@ -291,14 +438,24 @@ export default function AdminUsersPanel({ user, onUserChange }) {
                     <option value="login">По логину</option>
                     <option value="created_desc">Сначала новые</option>
                     <option value="elo_desc">По рейтингу теста</option>
+                    <option value="skill_desc">По уровню навыка</option>
                   </select>
                   <button
                     type="button"
                     className="admin-btn"
-                    onClick={loadUsers}
+                    onClick={() => loadUsers()}
                     disabled={loading}
                   >
                     Обновить
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-btn"
+                    onClick={exportCsv}
+                    disabled={visibleUsers.length === 0}
+                    title="Сохранить отображаемых пользователей в CSV"
+                  >
+                    Экспорт CSV
                   </button>
                 </div>
 
@@ -311,10 +468,20 @@ export default function AdminUsersPanel({ user, onUserChange }) {
                     Ничего не найдено - измените поиск или фильтр.
                   </p>
                 ) : (
-                  visibleUsers.map((u) => (
+                  visibleUsers.map((u, index) => (
                     <button
                       key={u.id}
                       type="button"
+                      data-admin-user={u.id}
+                      // Roving tabindex: Tab заходит в список один раз -
+                      // на выбранный (или первый) пользователя, дальше стрелки.
+                      tabIndex={
+                        hasSelection && selectedId === u.id
+                          ? 0
+                          : !hasSelection && index === 0
+                            ? 0
+                            : -1
+                      }
                       className={`admin-user ${
                         hasSelection && selectedId === u.id ? "admin-user--active" : ""
                       }`}
@@ -371,15 +538,49 @@ export default function AdminUsersPanel({ user, onUserChange }) {
                               label="Текущий уровень навыка"
                               value={SKILL_LEVEL_LABELS[detailUser.skill_band] || "Не определён"}
                             />
-                            <StatCard label="Email" value={detailUser.email} />
+                            <StatCard
+                              label="Email"
+                              value={detailUser.email}
+                              action={
+                                detailUser.email ? (
+                                  <StatIconAction
+                                    label="Скопировать email"
+                                    onClick={async () => {
+                                      const ok = await copyText(detailUser.email);
+                                      pushToast(
+                                        ok ? "success" : "error",
+                                        ok
+                                          ? "Email скопирован в буфер обмена."
+                                          : "Не удалось скопировать email.",
+                                      );
+                                    }}
+                                  >
+                                    {CopyIcon}
+                                  </StatIconAction>
+                                ) : null
+                              }
+                            />
                             <StatCard label="В системе с" value={formatDate(detailUser.created_at)} />
-                            {(detailUser.chess_accounts || []).map((account) => (
-                              <StatCard
-                                key={account.platform}
-                                label={`${platformLabel(account.platform)}${account.rating_type ? ` · ${account.rating_type}` : ""}`}
-                                value={account.rating ?? "Нет данных"}
-                              />
-                            ))}
+                            {(detailUser.chess_accounts || []).map((account) => {
+                              const profileUrl = chessProfileUrl(account);
+                              return (
+                                <StatCard
+                                  key={account.platform}
+                                  label={`${platformLabel(account.platform)}${account.rating_type ? ` · ${account.rating_type}` : ""}`}
+                                  value={account.username || account.rating || "Нет данных"}
+                                  action={
+                                    profileUrl ? (
+                                      <StatIconAction
+                                        href={profileUrl}
+                                        label={`Открыть профиль на ${platformLabel(account.platform)}`}
+                                      >
+                                        {ExternalIcon}
+                                      </StatIconAction>
+                                    ) : null
+                                  }
+                                />
+                              );
+                            })}
                           </div>
                         </div>
                       </div>

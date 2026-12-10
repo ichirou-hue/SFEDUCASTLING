@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
  * Используются всеми тремя секциями (/admin, /admin/documents, /admin/analytics).
  */
 
-export function StatCard({ label, value, hint, lg = false, accent = false }) {
+export function StatCard({ label, value, hint, lg = false, accent = false, action = null }) {
   const classes = [
     "admin-stat",
     lg ? "admin-stat--lg" : "",
@@ -14,7 +14,10 @@ export function StatCard({ label, value, hint, lg = false, accent = false }) {
   ].filter(Boolean).join(" ");
   return (
     <div className={classes}>
-      <span className="admin-stat__label">{label}</span>
+      <span className="admin-stat__label">
+        {label}
+        {action}
+      </span>
       <strong className="admin-stat__value">{value ?? 0}</strong>
       {hint != null && hint !== "" && <span className="admin-stat__hint">{hint}</span>}
     </div>
