@@ -93,6 +93,25 @@ function compactRatings(accounts = []) {
     .join(" · ");
 }
 
+/*
+ * Ячейка «Рейтинг»: внешние рейтинги + внутриигровой Elo платформы.
+ * Черта - только когда нет ни одного из них: раньше «—» означала
+ * «нет chess.com/lichess» и появлялась даже при наличии Elo («— · 1540»).
+ */
+function ratingCellValue(user) {
+  const external = compactRatings(user.chess_accounts);
+  if (external) {
+    return user.elo != null ? `${external} · ${user.elo}` : external;
+  }
+  return user.elo != null ? String(user.elo) : "—";
+}
+
+function ratingCellTitle(user) {
+  const external = compactRatings(user.chess_accounts);
+  if (external) return external;
+  return user.elo != null ? "Нет внешних рейтингов" : "Нет данных";
+}
+
 function chessProfileUrl(account) {
   if (!account?.username) return null;
   return account.platform === "chesscom"
@@ -605,10 +624,9 @@ export default function AdminUsersPanel({ user, onUserChange }) {
                               </td>
                               <td
                                 className="admin-table__cell-muted"
-                                title={compactRatings(u.chess_accounts) || "Нет привязанных рейтингов"}
+                                title={ratingCellTitle(u)}
                               >
-                                {compactRatings(u.chess_accounts) || "—"}
-                                {u.elo != null ? ` · ${u.elo}` : ""}
+                                {ratingCellValue(u)}
                               </td>
                               <td className="admin-table__cell-skill">
                                 {SKILL_LEVEL_LABELS[u.skill_band] || "Не определён"}
