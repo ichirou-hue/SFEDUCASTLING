@@ -8,6 +8,9 @@ import {
 } from "../api.js";
 import copyText from "../clipboard.js";
 import {
+  AdminProgressBar,
+  AdminRing,
+  AdminSelect,
   AdminToastStack,
   DetailSkeleton,
   StatCard,
@@ -48,6 +51,26 @@ function formatDateShort(value) {
   return RU_DATE_SHORT.format(date);
 }
 
+/* «· ~5 мес. с нами» / «· ~1 год с нами» - длительность из created_at. */
+function monthsWithUs(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const months = Math.floor((Date.now() - date.getTime()) / (30.44 * 24 * 60 * 60 * 1000));
+  if (months < 1) return "";
+  if (months < 12) return ` · ~${months} мес. с нами`;
+  const years = Math.floor(months / 12);
+  const mod10 = years % 10;
+  const mod100 = years % 100;
+  const yearWord =
+    mod10 === 1 && mod100 !== 11
+      ? "год"
+      : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)
+        ? "года"
+        : "лет";
+  return ` · ~${years} ${yearWord} с нами`;
+}
+
 function roleLabel(role) {
   return role === "admin" ? "Администратор" : "Ученик";
 }
@@ -70,13 +93,6 @@ function compactRatings(accounts = []) {
     .join(" · ");
 }
 
-function isRecent(value, days) {
-  if (!value) return false;
-  const ts = new Date(value).getTime();
-  if (Number.isNaN(ts)) return false;
-  return Date.now() - ts <= days * 24 * 60 * 60 * 1000;
-}
-
 function chessProfileUrl(account) {
   if (!account?.username) return null;
   return account.platform === "chesscom"
@@ -90,6 +106,22 @@ function usersPlural(count) {
   if (mod10 === 1 && mod100 !== 11) return "пользователь";
   if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return "пользователя";
   return "пользователей";
+}
+
+function adminsPlural(count) {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return "администратор";
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return "администратора";
+  return "администраторов";
+}
+
+function learnersPlural(count) {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return "ученик";
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return "ученика";
+  return "учеников";
 }
 
 /* Мелкая иконка-кнопка в углу StatCard: копирование или внешняя ссылка. */
@@ -220,18 +252,11 @@ export default function AdminUsersPanel({ user, onUserChange }) {
     return () => document.removeEventListener("visibilitychange", onVisibilityChange);
   }, [loadUsers]);
 
-  // Дашборд считается на клиенте из списка пользователей - отдельный эндпоинт не нужен.
-  const dashboard = useMemo(() => {
+  // Состав базы для пилюль у заголовка - считается на клиенте из списка.
+  const composition = useMemo(() => {
     const total = users.length;
     const admins = users.filter((u) => u.role === "admin").length;
-    const learners = total - admins;
-    const new7 = users.filter((u) => isRecent(u.created_at, 7)).length;
-    const new30 = users.filter((u) => isRecent(u.created_at, 30)).length;
-    const withElo = users.filter((u) => u.elo != null);
-    const avgElo = withElo.length
-      ? Math.round(withElo.reduce((sum, u) => sum + Number(u.elo), 0) / withElo.length)
-      : null;
-    return { total, admins, learners, new7, new30, avgElo };
+    return { total, admins, learners: total - admins };
   }, [users]);
 
   const visibleUsers = useMemo(() => {
@@ -447,10 +472,18 @@ export default function AdminUsersPanel({ user, onUserChange }) {
     <>
       <section className="admin-heading">
         <h1>Пользователи и прогресс обучения</h1>
-        {!loading && users.length > 0 && (
-          <span className="admin-heading-count">
-            {users.length} {usersPlural(users.length)}
-          </span>
+        {!loading && composition.total > 0 && (
+          <div className="admin-heading-pills">
+            <span className="admin-heading-pill">
+              {composition.total} {usersPlural(composition.total)}
+            </span>
+            <span className="admin-heading-pill">
+              {composition.admins} {adminsPlural(composition.admins)}
+            </span>
+            <span className="admin-heading-pill">
+              {composition.learners} {learnersPlural(composition.learners)}
+            </span>
+          </div>
         )}
       </section>
 
@@ -460,22 +493,6 @@ export default function AdminUsersPanel({ user, onUserChange }) {
         <UsersSkeleton />
       ) : (
         <>
-          <section className="admin-summary" aria-label="Сводка по пользователям">
-            <div className="admin-summary-heroes">
-              <StatCard hero accent label="Всего пользователей" value={dashboard.total} />
-              <StatCard hero accent label="Новых за 30 дней" value={dashboard.new30} />
-            </div>
-            <div className="admin-summary-secondary">
-              <StatCard label="Администраторы" value={dashboard.admins} />
-              <StatCard label="Ученики" value={dashboard.learners} />
-              <StatCard label="Новых за 7 дней" value={dashboard.new7} />
-              <StatCard
-                label="Средний Elo"
-                value={dashboard.avgElo != null ? dashboard.avgElo : 0}
-              />
-            </div>
-          </section>
-
           {users.length === 0 ? (
             <section className="admin-empty">Пользователей пока нет.</section>
           ) : (
@@ -490,16 +507,16 @@ export default function AdminUsersPanel({ user, onUserChange }) {
                     onChange={(e) => setSearch(e.target.value)}
                     aria-label="Поиск по логину"
                   />
-                  <select
-                    className="admin-select"
+                  <AdminSelect
+                    ariaLabel="Фильтр по роли"
                     value={roleFilter}
-                    onChange={(e) => setRoleFilter(e.target.value)}
-                    aria-label="Фильтр по роли"
-                  >
-                    <option value="all">Все роли</option>
-                    <option value="admin">Администраторы</option>
-                    <option value="learner">Ученики</option>
-                  </select>
+                    onChange={setRoleFilter}
+                    options={[
+                      { value: "all", label: "Все роли" },
+                      { value: "admin", label: "Администраторы" },
+                      { value: "learner", label: "Ученики" },
+                    ]}
+                  />
                   <div className="admin-toolbar-actions">
                     <button
                       type="button"
@@ -626,178 +643,159 @@ export default function AdminUsersPanel({ user, onUserChange }) {
                   <div className="admin-detail-grid">
                     <div className="admin-detail-col">
                       <section className="admin-card">
-                        <div className="admin-user-profile-head">
-                          <div className="admin-user-profile-avatar" aria-hidden="true">
+                        <div className="admin-player-head">
+                          <div className="admin-player-avatar" aria-hidden="true">
                             {detailUser.role === "admin" ? "♛" : "♟"}
                           </div>
-                          <div className="admin-user-profile-main">
-                            <div className="admin-user-profile-heading">
-                              <div>
-                                <div className="admin-kicker">Профиль пользователя</div>
-                                <h2>{detailUser.login}</h2>
-                              </div>
+                          <div className="admin-player-head__main">
+                            <div className="admin-player-head__row">
+                              <h2>{detailUser.login}</h2>
                               {detailUser.role === "admin" && (
                                 <span className="admin-badge">Администратор</span>
                               )}
                             </div>
-                            <div className="admin-stats">
-                              <StatCard label="Роль" value={roleLabel(detailUser.role)} />
-                              <StatCard
-                                label="Текущий уровень навыка"
-                                value={SKILL_LEVEL_LABELS[detailUser.skill_band] || "Не определён"}
-                              />
-                              <StatCard
-                                label="Email"
-                                value={detailUser.email}
-                                action={
-                                  detailUser.email ? (
-                                    <StatIconAction
-                                      label="Скопировать email"
-                                      onClick={async () => {
-                                        const ok = await copyText(detailUser.email);
-                                        pushToast(
-                                          ok ? "success" : "error",
-                                          ok
-                                            ? "Email скопирован в буфер обмена."
-                                            : "Не удалось скопировать email.",
-                                        );
-                                      }}
-                                    >
-                                      {CopyIcon}
-                                    </StatIconAction>
-                                  ) : null
-                                }
-                              />
-                              <StatCard
-                                label="В системе с"
-                                value={formatDate(detailUser.created_at)}
-                              />
-                              {(detailUser.chess_accounts || []).map((account) => {
-                                const profileUrl = chessProfileUrl(account);
-                                return (
-                                  <StatCard
-                                    key={account.platform}
-                                    label={`${platformLabel(account.platform)}${account.rating_type ? ` · ${account.rating_type}` : ""}`}
-                                    value={account.username || account.rating || "Нет данных"}
-                                    action={
-                                      profileUrl ? (
-                                        <StatIconAction
-                                          href={profileUrl}
-                                          label={`Открыть профиль на ${platformLabel(account.platform)}`}
-                                        >
-                                          {ExternalIcon}
-                                        </StatIconAction>
-                                      ) : null
-                                    }
-                                  />
-                                );
-                              })}
+                            <div className="admin-player-email">
+                              {detailUser.email ? (
+                                <>
+                                  <strong>{detailUser.email}</strong>
+                                  <StatIconAction
+                                    label="Скопировать email"
+                                    onClick={async () => {
+                                      const ok = await copyText(detailUser.email);
+                                      pushToast(
+                                        ok ? "success" : "error",
+                                        ok
+                                          ? "Email скопирован в буфер обмена."
+                                          : "Не удалось скопировать email.",
+                                      );
+                                    }}
+                                  >
+                                    {CopyIcon}
+                                  </StatIconAction>
+                                </>
+                              ) : (
+                                <strong>—</strong>
+                              )}
+                            </div>
+                            <div className="admin-player-since">
+                              С нами с {formatDate(detailUser.created_at)}
+                              {monthsWithUs(detailUser.created_at)}
                             </div>
                           </div>
                         </div>
-                      </section>
 
-                      <section className="admin-card">
-                        <h3>Управление ролью</h3>
-                        {detailIsSelf ? (
-                          <p className="admin-muted">
-                            Это ваш аккаунт: снять роль администратора у самого себя нельзя.
-                          </p>
-                        ) : (
-                          <div className="admin-role-row">
-                            <p className="admin-muted">
-                              Текущая роль: <strong>{roleLabel(detailUser.role)}</strong>
-                            </p>
-                            <div className="admin-role-actions">
-                              {detailUser.role === "admin" ? (
-                                confirmRoleId === detailUser.id ? (
-                                  <>
-                                    <span className="admin-muted">
-                                      Снять роль администратора?
+                        <div className="admin-player-metrics">
+                          <StatCard label="Elo по тесту" value={detailUser.elo ?? "—"} />
+                          <StatCard
+                            label="Уровень навыка"
+                            value={SKILL_LEVEL_LABELS[detailUser.skill_band] || "Не определён"}
+                          />
+                          <StatCard label="Гигакоины" value={detailUser.gigacoins ?? 0} />
+                        </div>
+
+                        <div className="admin-player-accounts">
+                          <div className="admin-player-accounts-title">Шахматные профили</div>
+                          {(detailUser.chess_accounts || []).length === 0 ? (
+                            <p className="admin-muted">Аккаунты не привязаны.</p>
+                          ) : (
+                            (detailUser.chess_accounts || []).map((account) => {
+                              const profileUrl = chessProfileUrl(account);
+                              return (
+                                <div key={account.platform} className="admin-player-account">
+                                  <span className="admin-player-account__platform" aria-hidden="true">
+                                    {account.platform === "chesscom" ? "C" : "L"}
+                                  </span>
+                                  {profileUrl ? (
+                                    <a
+                                      className="admin-player-account__name"
+                                      href={profileUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      title={`Профиль на ${platformLabel(account.platform)}`}
+                                    >
+                                      {account.username}
+                                    </a>
+                                  ) : (
+                                    <span className="admin-player-account__name">
+                                      {account.username || "Без имени"}
                                     </span>
+                                  )}
+                                  <span className="admin-player-account__rating">
+                                    {account.rating != null ? account.rating : "нет рейтинга"}
+                                    {account.rating_type ? ` · ${account.rating_type}` : ""}
+                                  </span>
+                                  {profileUrl && (
+                                    <StatIconAction
+                                      href={profileUrl}
+                                      label={`Открыть профиль на ${platformLabel(account.platform)}`}
+                                    >
+                                      {ExternalIcon}
+                                    </StatIconAction>
+                                  )}
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+
+                        <div className="admin-player-role">
+                          {detailIsSelf ? (
+                            <span className="admin-muted">
+                              Это ваш аккаунт: снять роль администратора с самого себя нельзя.
+                            </span>
+                          ) : (
+                            <>
+                              <span className="admin-muted">
+                                Роль: <strong>{roleLabel(detailUser.role)}</strong>
+                              </span>
+                              <div className="admin-role-actions">
+                                {detailUser.role === "admin" ? (
+                                  confirmRoleId === detailUser.id ? (
+                                    <>
+                                      <span className="admin-muted">
+                                        Снять роль администратора?
+                                      </span>
+                                      <button
+                                        type="button"
+                                        className="admin-btn admin-btn--danger"
+                                        disabled={roleSaving}
+                                        onClick={() => changeRole(detailUser, "learner")}
+                                      >
+                                        {roleSaving ? "Сохраняем…" : "Да, снять"}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="admin-btn"
+                                        disabled={roleSaving}
+                                        onClick={() => setConfirmRoleId(null)}
+                                      >
+                                        Отмена
+                                      </button>
+                                    </>
+                                  ) : (
                                     <button
                                       type="button"
                                       className="admin-btn admin-btn--danger"
-                                      disabled={roleSaving}
-                                      onClick={() => changeRole(detailUser, "learner")}
+                                      onClick={() => setConfirmRoleId(detailUser.id)}
                                     >
-                                      {roleSaving ? "Сохраняем…" : "Да, снять"}
+                                      Снять администратора
                                     </button>
-                                    <button
-                                      type="button"
-                                      className="admin-btn"
-                                      disabled={roleSaving}
-                                      onClick={() => setConfirmRoleId(null)}
-                                    >
-                                      Отмена
-                                    </button>
-                                  </>
+                                  )
                                 ) : (
                                   <button
                                     type="button"
-                                    className="admin-btn admin-btn--danger"
-                                    onClick={() => setConfirmRoleId(detailUser.id)}
+                                    className="admin-btn admin-btn--primary"
+                                    disabled={roleSaving}
+                                    onClick={() => changeRole(detailUser, "admin")}
                                   >
-                                    Снять администратора
+                                    {roleSaving ? "Сохраняем…" : "Сделать администратором"}
                                   </button>
-                                )
-                              ) : (
-                                <button
-                                  type="button"
-                                  className="admin-btn admin-btn--primary"
-                                  disabled={roleSaving}
-                                  onClick={() => changeRole(detailUser, "admin")}
-                                >
-                                  {roleSaving ? "Сохраняем…" : "Сделать администратором"}
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        )}
+                                )}
+                              </div>
+                            </>
+                          )}
+                        </div>
                       </section>
-                    </div>
-
-                    <div className="admin-detail-col">
-                      <div className="admin-tracks">
-                        <section className="admin-card">
-                          <h3>Учебный курс</h3>
-                          <div className="admin-stats">
-                            <StatCard
-                              label="Завершено модулей"
-                              value={`${training?.modules?.completed ?? 0} / ${training?.modules?.total ?? 0}`}
-                            />
-                            <StatCard
-                              label="Прогресс"
-                              value={`${training?.modules?.percent ?? 0}%`}
-                            />
-                            <StatCard
-                              label="Точность"
-                              value={
-                                training?.attempts?.accuracy != null
-                                  ? `${training.attempts.accuracy}%`
-                                  : "0%"
-                              }
-                            />
-                            <StatCard label="Попыток" value={training?.attempts?.total ?? 0} />
-                            <StatCard label="Верных" value={training?.attempts?.correct ?? 0} />
-                            <StatCard label="Серия дней" value={training?.streak ?? 0} />
-                          </div>
-                        </section>
-
-                        <section className="admin-card">
-                          <h3>Тактические паззлы</h3>
-                          <div className="admin-stats">
-                            <StatCard label="Паззлов взято" value={learning?.attempted ?? 0} />
-                            <StatCard label="Паззлов решено" value={learning?.solved ?? 0} />
-                            <StatCard
-                              label="Точность"
-                              value={learning?.accuracy != null ? `${learning.accuracy}%` : "0%"}
-                            />
-                            <StatCard label="Попыток" value={learning?.attempts ?? 0} />
-                            <StatCard label="Верных" value={learning?.correct_attempts ?? 0} />
-                          </div>
-                        </section>
-                      </div>
 
                       {weaknesses && (
                         <section className="admin-card">
@@ -852,6 +850,56 @@ export default function AdminUsersPanel({ user, onUserChange }) {
                           })()}
                         </section>
                       )}
+                    </div>
+
+                    <div className="admin-detail-col admin-detail-col--fill">
+                      <section className="admin-card">
+                        <h3>Учебный курс</h3>
+                        <AdminProgressBar
+                          label="Прогресс курса"
+                          value={training?.modules?.completed ?? 0}
+                          total={training?.modules?.total ?? 0}
+                          percent={training?.modules?.percent ?? 0}
+                          unit="модулей"
+                        />
+                        <div className="admin-metric-row">
+                          <StatCard
+                            lg
+                            accent
+                            label="Точность"
+                            value={
+                              training?.attempts?.accuracy != null
+                                ? `${training.attempts.accuracy}%`
+                                : "0%"
+                            }
+                          />
+                          <div className="admin-metric-row__side">
+                            <StatCard label="Попыток" value={training?.attempts?.total ?? 0} />
+                            <StatCard label="Верных" value={training?.attempts?.correct ?? 0} />
+                            <StatCard label="Серия дней" value={training?.streak ?? 0} />
+                          </div>
+                        </div>
+                      </section>
+
+                      <section className="admin-card">
+                        <h3>Тактические паззлы</h3>
+                        <div className="admin-puzzle-metrics">
+                          <AdminRing percent={learning?.accuracy ?? 0} caption="Точность" />
+                          <div className="admin-puzzle-side">
+                            <strong className="admin-puzzle-solved">
+                              {learning?.solved ?? 0}
+                              <small>решено из {learning?.attempted ?? 0} взятых</small>
+                            </strong>
+                            <div className="admin-metric-row admin-metric-row--tight">
+                              <StatCard label="Попыток" value={learning?.attempts ?? 0} />
+                              <StatCard label="Верных" value={learning?.correct_attempts ?? 0} />
+                            </div>
+                            {(learning?.attempts ?? 0) === 0 && (
+                              <p className="admin-muted">Попыток пока нет.</p>
+                            )}
+                          </div>
+                        </div>
+                      </section>
                     </div>
                   </div>
                 )}

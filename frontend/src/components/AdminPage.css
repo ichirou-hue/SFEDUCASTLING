@@ -146,30 +146,15 @@
 /* ===== Заголовок раздела ===== */
 
 .admin-heading {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 18px;
-  margin-bottom: 18px;
+  margin-bottom: 20px;
+  text-align: center;
 }
 
 .admin-heading h1 {
-  margin: 0 0 12px;
+  margin: 0;
   font-size: clamp(24px, 3vw, 29px);
   line-height: 1.15;
   color: var(--adm-ink);
-}
-
-.admin-heading-count {
-  flex: none;
-  padding: 7px 13px;
-  border: 1px solid var(--adm-border);
-  border-radius: 999px;
-  background: var(--adm-soft);
-  color: var(--adm-muted);
-  font-size: 12px;
-  font-weight: 650;
-  white-space: nowrap;
 }
 
 .admin-kicker {
@@ -233,7 +218,7 @@
   background: color-mix(in srgb, var(--adm-danger) 18%, transparent);
 }
 
-.admin-page :where(.admin-section-tab, .admin-btn, .admin-search, .admin-select, .admin-table__row, .admin-table__sort):focus-visible {
+.admin-page :where(.admin-section-tab, .admin-btn, .admin-search, .admin-select__button, .admin-table__row, .admin-table__sort):focus-visible {
   outline: 3px solid var(--adm-focus);
   outline-offset: 3px;
 }
@@ -337,52 +322,29 @@
   margin: 0;
 }
 
-/* Hero-карточки сводки: два главных числа раздела. */
-.admin-stat--hero {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 15px 18px;
-  border-radius: 18px;
-  background: var(--adm-surface);
-  box-shadow: var(--adm-shadow);
-}
-
-.admin-stat--hero .admin-stat__label {
-  margin: 0;
-  font-size: 12px;
-}
-
-.admin-stat--hero .admin-stat__value {
-  font-size: clamp(24px, 2.6vw, 34px);
-  font-weight: 750;
-  line-height: 1.08;
-  white-space: normal;
-}
-
 .admin-stat--accent {
   border-top: 2px solid rgba(218, 180, 112, .65);
 }
 
-/* ===== Сводка по пользователям: иерархия hero + компакт ===== */
+/* ===== Пилюли состава у заголовка ===== */
 
-.admin-summary {
+.admin-heading-pills {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-bottom: 18px;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
 }
 
-.admin-summary-heroes {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 13px;
-}
-
-.admin-summary-secondary {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+.admin-heading-pill {
+  padding: 7px 13px;
+  border: 1px solid var(--adm-border);
+  border-radius: 999px;
+  background: var(--adm-soft);
+  color: var(--adm-muted);
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
 }
 
 /* ===== Панель таблицы пользователей ===== */
@@ -417,34 +379,109 @@
   color: var(--adm-ink);
 }
 
+/* Кастомный select: кнопка-триггер + панель опций (см. AdminSelect).
+ * Нативный <select> здесь не используется: ОС не даёт стилизовать список. */
 .admin-select {
+  position: relative;
   flex: 0 1 auto;
-  min-width: 130px;
+  min-width: 150px;
+}
+
+.admin-select__button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
   min-height: 40px;
-  padding: 9px 34px 9px 12px;
+  padding: 9px 13px;
   border: 1px solid var(--adm-border-strong);
   border-radius: 12px;
   background: var(--adm-input);
+  color: var(--adm-ink);
   font: inherit;
   font-size: 13px;
-  color: var(--adm-ink);
+  font-weight: 650;
   cursor: pointer;
-  /* Системная стрелка заменяется своей - в стилистике остальных полей. */
-  appearance: none;
-  -webkit-appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2352675c' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 12px center;
-  background-size: 10px 6px;
+  transition: border-color .15s ease, background .15s ease;
 }
 
-:root[data-theme="dark"] .admin-select {
-  color-scheme: dark;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23b6c8bc' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+.admin-select__button:hover {
+  border-color: var(--adm-focus);
 }
 
-.admin-search:focus,
-.admin-select:focus {
+.admin-select__value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-select__chevron {
+  flex: none;
+  color: var(--adm-muted);
+  transition: transform .18s ease;
+}
+
+.admin-select--open .admin-select__chevron {
+  transform: rotate(180deg);
+}
+
+.admin-select__panel {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 8px);
+  left: 0;
+  width: max(100%, 170px);
+  max-width: calc(100vw - 32px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--adm-border-strong);
+  border-radius: 14px;
+  background: var(--adm-input);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, .24);
+}
+
+.admin-select__option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--adm-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background .12s ease;
+}
+
+.admin-select__option:hover,
+.admin-select__option--active {
+  background: var(--adm-soft);
+}
+
+.admin-select__option--selected {
+  color: var(--adm-accent);
+  font-weight: 700;
+}
+
+.admin-select__check {
+  flex: none;
+  color: var(--adm-accent);
+}
+
+.admin-search:focus {
   outline: none;
   border-color: var(--adm-focus);
 }
@@ -653,13 +690,13 @@
   min-width: 0;
 }
 
-.admin-detail-col > :last-child {
-  flex-grow: 1;
-}
-
-/* Если последняя в колонке - пара «курс/паззлы», растягиваем её целиком. */
-.admin-tracks:last-child {
-  grid-template-rows: 1fr;
+/* Правая колонка: «Учебный курс» и «Паззлы» делят высоту поровну
+   и центрируют содержимое - без пустых «хвостов» внутри карточек. */
+.admin-detail-col--fill > .admin-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 
 .admin-card {
@@ -686,13 +723,15 @@
   text-align: center;
 }
 
-.admin-user-profile-head {
+/* ===== Паспорт игрока (карточка выбранного пользователя) ===== */
+
+.admin-player-head {
   display: flex;
-  gap: 18px;
+  gap: 16px;
   align-items: flex-start;
 }
 
-.admin-user-profile-avatar {
+.admin-player-avatar {
   display: grid;
   place-items: center;
   flex: 0 0 64px;
@@ -706,21 +745,23 @@
   line-height: 1;
 }
 
-.admin-user-profile-main {
+.admin-player-head__main {
   flex: 1;
   min-width: 0;
 }
 
-.admin-user-profile-heading {
+.admin-player-head__row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 10px 12px;
 }
 
-.admin-user-profile-heading h2 {
-  margin: 3px 0 0;
-  font-size: 22px;
+.admin-player-head__row h2 {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.15;
   color: var(--adm-ink);
 }
 
@@ -735,31 +776,238 @@
   white-space: nowrap;
 }
 
-.admin-stats {
+.admin-player-email {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 7px;
+  font-size: 13px;
+}
+
+.admin-player-email strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  color: var(--adm-muted);
+}
+
+.admin-player-since {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--adm-muted);
+}
+
+.admin-player-metrics {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  /* Все строки ячеек одной высоты - ячейки равны по всему контейнеру. */
-  grid-auto-rows: 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--adm-border);
 }
 
-.admin-tracks {
+.admin-player-accounts {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--adm-border);
+}
+
+.admin-player-accounts-title {
+  margin-bottom: 10px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--adm-muted);
+}
+
+.admin-player-account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--adm-border);
+  border-radius: 12px;
+  background: var(--adm-soft);
+}
+
+.admin-player-account + .admin-player-account {
+  margin-top: 8px;
+}
+
+.admin-player-account__platform {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--adm-badge-bg);
+  border: 1px solid var(--adm-badge-border);
+  color: var(--adm-badge-ink);
+  font-size: 13px;
+  font-weight: 750;
 }
 
-.admin-role-row {
+.admin-player-account__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--adm-ink);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+a.admin-player-account__name:hover {
+  color: var(--adm-accent);
+}
+
+.admin-player-account__rating {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--adm-muted);
+}
+
+.admin-player-role {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--adm-border);
 }
 
-.admin-role-row .admin-muted {
-  margin: 0;
+/* ===== Визуализация метрик обучения ===== */
+
+.admin-progress__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.admin-progress__label {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--adm-muted);
+}
+
+.admin-progress__count {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--adm-muted);
+}
+
+.admin-progress__track {
+  height: 12px;
+  border: 1px solid var(--adm-border);
+  border-radius: 999px;
+  background: var(--adm-soft);
+  overflow: hidden;
+}
+
+.admin-progress__fill {
+  height: 100%;
+  border-radius: 999px;
+  min-width: 2px;
+  background: linear-gradient(90deg, var(--adm-accent), #5f9270);
+}
+
+.admin-metric-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr);
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.admin-metric-row__side {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.admin-metric-row--tight {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 0;
+}
+
+.admin-puzzle-metrics {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.admin-puzzle-side {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-puzzle-solved {
+  font-size: 24px;
+  font-weight: 750;
+  line-height: 1.1;
+  color: var(--adm-ink);
+}
+
+.admin-puzzle-solved small {
+  margin-left: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--adm-muted);
+}
+
+.admin-ring {
+  position: relative;
+  flex: none;
+  color: var(--adm-accent);
+}
+
+.admin-ring svg {
+  display: block;
+}
+
+.admin-ring__track {
+  stroke: var(--adm-soft);
+}
+
+.admin-ring__fill {
+  stroke: currentColor;
+}
+
+.admin-ring__center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+.admin-ring__center strong {
+  font-size: 22px;
+  font-weight: 750;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--adm-ink);
+}
+
+.admin-ring__center small {
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--adm-muted);
 }
 
 .admin-role-actions {
@@ -969,10 +1217,6 @@
   .admin-detail-grid {
     grid-template-columns: 1fr;
   }
-
-  .admin-summary-secondary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 @media (max-width: 900px) {
@@ -992,16 +1236,6 @@
     padding-top: 16px;
   }
 
-  .admin-heading {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 10px;
-  }
-
-  .admin-heading p {
-    max-width: none;
-  }
-
   .admin-table {
     min-width: 400px;
   }
@@ -1011,21 +1245,25 @@
     display: none;
   }
 
-  .admin-stats,
-  .admin-tracks {
-    grid-template-columns: 1fr;
+  .admin-metric-row {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 2fr);
   }
 
-  .admin-user-profile-head {
+  .admin-metric-row__side {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .admin-puzzle-metrics {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .admin-player-head {
     flex-direction: column;
   }
 
   .admin-stat--lg {
     padding: 14px 13px;
-  }
-
-  .admin-stat--hero {
-    padding: 13px 14px;
   }
 }
 
@@ -1039,6 +1277,11 @@
   .admin-page .admin-btn,
   .admin-page .admin-table__row,
   .admin-page .admin-table__sort {
+    transition: none;
+  }
+
+  .admin-page .admin-select__chevron,
+  .admin-page .admin-select__option {
     transition: none;
   }
 }
