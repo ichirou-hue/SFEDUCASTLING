@@ -71,6 +71,7 @@ async def build_admin_analytics(
             "new_users": 0,
             "total_users": 0,
             "saved_games": 0,
+            "pvp_games": 0,
         })
     by_month = {row["month"]: row for row in series}
 
@@ -155,6 +156,47 @@ async def build_admin_analytics(
         if row is not None:
             row["players_with_games"] = int(count)
 
+    # PvP: помесячная динамика, ничьи, участники и топ активных игроков.
+    # Участники - по meta.white_user_id/black_user_id (как в local-history);
+    # незавершённые партии считаются в общем числе, но не в ничьих.
+    pvp_rows = (
+        await db.execute(
+            select(Game.result, Game.meta, Game.created_at).where(
+                Game.created_at >= start_dt,
+                Game.created_at < end_dt,
+                Game.engine == "pvp",
+            )
+        )
+    ).all()
+    pvp_draws = 0
+    pvp_participations: dict[int, int] = {}
+    for result, meta, created_at in pvp_rows:
+        row = by_month.get(_month_key(created_at.year, created_at.month))
+        if row is not None:
+            row["pvp_games"] += 1
+        if result == "1/2-1/2":
+            pvp_draws += 1
+        if isinstance(meta, dict):
+            for key in ("white_user_id", "black_user_id"):
+                user_id = meta.get(key)
+                if isinstance(user_id, int):
+                    pvp_participations[user_id] = pvp_participations.get(user_id, 0) + 1
+
+    top_pairs = sorted(pvp_participations.items(), key=lambda item: (-item[1], item[0]))[:5]
+    top_login_rows = (
+        (await db.execute(
+            select(User.id, User.login).where(User.id.in_([uid for uid, _ in top_pairs]))
+        )).all()
+        if top_pairs
+        else []
+    )
+    logins = {int(uid): login for uid, login in top_login_rows}
+    pvp_top = [
+        {"user_id": uid, "login": logins[uid], "games": count}
+        for uid, count in top_pairs
+        if uid in logins
+    ]
+
     # За период, а не за всё время: значения согласованы с фильтром графиков.
     period_games = sum(row["saved_games"] for row in series)
     return {
@@ -171,12 +213,19 @@ async def build_admin_analytics(
             {"name": label, "count": count}
             for label, count in sorted(modes.items(), key=lambda item: (-item[1], item[0]))
         ],
+        "pvp": {
+            "games": len(pvp_rows),
+            "players": len(pvp_participations),
+            "draws": pvp_draws,
+            "top_players": pvp_top,
+        },
         "definitions": {
             "active_users": "Уникальные зарегистрированные пользователи с отмеченным днём посещения за месяц. Посещения фиксируются при входе и некоторых запросах авторизации; это не количество сыгравших партии.",
             "players_with_games": "Уникальные зарегистрированные пользователи с сохранённой партией в месяце.",
             "new_users": "Количество существующих сейчас аккаунтов по дате регистрации.",
             "total_users": "Накопительное количество существующих сейчас аккаунтов на конец месяца. Удалённые аккаунты не учитываются.",
             "saved_games": "Только партии из таблицы games, сгруппированные по движку engine. Локальные партии браузера и несохранённые партии недоступны серверу.",
+            "pvp_games": "Партии движка pvp за месяц; участники определяются по meta.white_user_id/black_user_id.",
         },
     }
 

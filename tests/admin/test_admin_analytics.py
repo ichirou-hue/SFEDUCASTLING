@@ -90,6 +90,56 @@ def test_analytics_grouping_unique_activity_and_zero_months():
         engine.dispose()
 
 
+def test_analytics_pvp_block():
+    """PvP-блок: помесячная динамика, ничьи, участники и топ игроков."""
+    engine, session = make_session()
+    try:
+        admin = User(login="admin1", password_hash="fake", role="admin", created_at=datetime(2026, 1, 3))
+        anna = User(login="anna", password_hash="fake", role="learner", created_at=datetime(2026, 2, 1))
+        boris = User(login="boris", password_hash="fake", role="learner", created_at=datetime(2026, 2, 1))
+        cedric = User(login="cedric", password_hash="fake", role="learner", created_at=datetime(2026, 2, 1))
+        session.add_all([admin, anna, boris, cedric])
+        session.flush()
+
+        def pvp(white, black, result, when):
+            return Game(
+                user_id=white.id,
+                engine="pvp",
+                result=result,
+                status="resignation",
+                meta={"white_user_id": white.id, "black_user_id": black.id},
+                created_at=when,
+            )
+
+        session.add_all([
+            pvp(anna, boris, "1-0", datetime(2026, 3, 5)),
+            pvp(boris, anna, "1-0", datetime(2026, 3, 6)),
+            pvp(anna, cedric, "1/2-1/2", datetime(2026, 4, 7)),
+            # Незавершённая партия: считается в общем числе, но не в ничьих.
+            pvp(cedric, anna, "*", datetime(2026, 4, 8)),
+        ])
+        session.commit()
+        result = asyncio.run(build_admin_analytics(
+            AsyncFromSync(session), 3, now=datetime(2026, 4, 30, tzinfo=timezone.utc)
+        ))
+        pvp_block = result["pvp"]
+        assert pvp_block["games"] == 4
+        assert pvp_block["players"] == 3
+        assert pvp_block["draws"] == 1
+        by_month = {row["month"]: row["pvp_games"] for row in result["months"]}
+        assert by_month["2026-02"] == 0
+        assert by_month["2026-03"] == 2
+        assert by_month["2026-04"] == 2
+        top = pvp_block["top_players"]
+        assert len(top) == 3
+        # Анна участвовала во всех четырёх партиях - уверенное первое место.
+        assert top[0] == {"user_id": anna.id, "login": "anna", "games": 4}
+        assert {player["login"] for player in top[1:]} == {"boris", "cedric"}
+    finally:
+        session.close()
+        engine.dispose()
+
+
 def test_analytics_api_requires_admin():
     engine, session = make_session()
     app = FastAPI()

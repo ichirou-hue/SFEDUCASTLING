@@ -107,7 +107,7 @@
   box-shadow: 0 3px 10px rgba(0, 0, 0, .18);
 }
 
-.admin-page .ga :where(button, select):focus-visible {
+.admin-page .ga :where(button, select, a):focus-visible {
   outline: 3px solid var(--ga-gold);
   outline-offset: 3px;
 }
@@ -116,7 +116,7 @@
   margin: -5px 0 -7px;
   color: var(--ga-muted);
   font-size: 12px;
-  text-align: center;
+  text-align: right;
 }
 
 /* ===== KPI-карточки со спарклайнами ===== */
@@ -339,6 +339,67 @@
 .admin-page .ga-modesbar__chip i { width: 10px; height: 10px; border-radius: 3px; }
 .admin-page .ga-modesbar__chip strong { color: var(--ga-text); }
 .admin-page .ga-modesbar__chip small { font-size: 11px; }
+
+/* ===== PvP-карточка ===== */
+
+.admin-page .ga-pvp-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.admin-page .ga-pvp-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.admin-page .ga-pvp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border: 1px solid var(--ga-border);
+  border-radius: 999px;
+  background: var(--ga-panel);
+  color: var(--ga-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color .15s ease, background .15s ease, color .15s ease;
+}
+
+.admin-page .ga-pvp-chip:hover {
+  border-color: var(--ga-gold);
+  background: var(--ga-solid);
+  color: var(--ga-text);
+}
+
+.admin-page .ga-pvp-chip__rank {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--ga-gold);
+  color: #1c150a;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.admin-page .ga-pvp-chip__name {
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-page .ga-pvp-chip strong {
+  font-variant-numeric: tabular-nums;
+  color: var(--ga-text);
+}
 
 /* ===== Сноска: раскрывается по клику ===== */
 

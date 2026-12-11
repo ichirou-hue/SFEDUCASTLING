@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { fetchAdminAnalytics } from "../api.js";
 import { Skeleton } from "./AdminUi.jsx";
 import "./AdminAnalyticsPanel.css";
@@ -410,6 +411,7 @@ export default function AdminAnalyticsPanel() {
 
   const rows = useMemo(() => data?.months || [], [data]);
   const totals = data?.totals || {};
+  const pvp = data?.pvp;
   const period = data?.period;
 
   // Дельта «играли за месяц» к предыдущему месяцу - из уже загруженного ряда.
@@ -446,7 +448,7 @@ export default function AdminAnalyticsPanel() {
       {error && <div role="alert" className="ga-error">{error}</div>}
       {loading && <AnalyticsSkeleton />}
       {!loading && data && <>
-        <p className="ga-period">Данные за {monthLabel(period.from)} — {monthLabel(period.to)} · включая текущий неполный месяц</p>
+        <p className="ga-period">Данные за {monthLabel(period.from)} — {monthLabel(period.to)}</p>
 
         <div className="ga-stats" aria-label="Сводка за период">
           <KpiCard
@@ -492,6 +494,40 @@ export default function AdminAnalyticsPanel() {
           <article className="ga-card ga-card--wide">
             <div className="ga-card__heading"><div><h2>Рост базы пользователей</h2><p>Накопительное количество существующих аккаунтов</p></div></div>
             <TimeChart rows={rows} field="total_users" label="Всего пользователей" />
+          </article>
+
+          <article className="ga-card ga-card--wide">
+            <div className="ga-card__heading">
+              <div><h2>PvP-статистика</h2><p>Партии между игроками за выбранный период</p></div>
+            </div>
+            {pvp && pvp.games > 0 ? (
+              <>
+                <div className="ga-pvp-metrics">
+                  <StatCard label="PvP-партий" value={fmt.format(pvp.games)} />
+                  <StatCard label="Уникальных игроков" value={fmt.format(pvp.players)} />
+                  <StatCard label="Ничьих" value={fmt.format(pvp.draws)} />
+                </div>
+                <TimeChart rows={rows} field="pvp_games" kind="bar" label="PvP-партии" />
+                {(pvp.top_players || []).length > 0 && (
+                  <div className="ga-pvp-top">
+                    {(pvp.top_players || []).map((player, index) => (
+                      <Link
+                        key={player.user_id}
+                        to={`/admin?user=${player.user_id}`}
+                        className="ga-pvp-chip"
+                        title={`Открыть профиль: ${player.login}`}
+                      >
+                        <span className="ga-pvp-chip__rank">{index + 1}</span>
+                        <span className="ga-pvp-chip__name">{player.login}</span>
+                        <strong>{fmt.format(player.games)}</strong>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="ga-empty">За выбранный период PvP-партий нет.</p>
+            )}
           </article>
 
           <article className="ga-card ga-card--wide">

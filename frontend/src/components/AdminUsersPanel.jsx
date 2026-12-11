@@ -484,6 +484,7 @@ export default function AdminUsersPanel({ user, onUserChange }) {
   const training = detail?.training;
   const learning = detail?.learning;
   const weaknesses = detail?.weaknesses;
+  const pvp = detail?.pvp;
   const detailUser = detail?.user;
   const detailIsSelf = detailUser && detailUser.id === currentUserId;
 
@@ -871,6 +872,27 @@ export default function AdminUsersPanel({ user, onUserChange }) {
                     </div>
 
                     <div className="admin-detail-col admin-detail-col--fill">
+                      <section className="admin-card">
+                        <h3>PvP-статистика</h3>
+                        {pvp && pvp.games > 0 ? (
+                          <>
+                            <div className="admin-pvp-cells">
+                              <StatCard label="Партии" value={pvp.games} />
+                              <StatCard label="Победы" value={pvp.wins} />
+                              <StatCard label="Ничьи" value={pvp.draws} />
+                              <StatCard label="Поражения" value={pvp.losses} />
+                            </div>
+                            {pvp.last_played_at && (
+                              <div className="admin-pvp-last">
+                                Последняя партия: {formatDate(pvp.last_played_at)}
+                              </div>
+                            )}
+                          </>
+                        ) : (
+                          <p className="admin-muted">PvP-партий пока нет.</p>
+                        )}
+                      </section>
+
                       <section className="admin-card">
                         <h3>Учебный курс</h3>
                         <AdminProgressBar

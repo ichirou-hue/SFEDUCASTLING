@@ -129,7 +129,7 @@ def test_admin_user_stats_ok_for_admin():
     )
     assert r.status_code == 200, r.text
     body = r.json()
-    assert set(body) == {"user", "training", "learning", "weaknesses"}
+    assert set(body) == {"user", "training", "learning", "weaknesses", "pvp"}
     assert set(body["training"]) == {"modules", "attempts", "streak"}
     assert set(body["learning"]) == {
         "attempted",
@@ -141,12 +141,69 @@ def test_admin_user_stats_ok_for_admin():
         "puzzle_streak",
     }
     assert isinstance(body["training"]["modules"]["total"], int)
+    # У свежего пользователя PvP-истории нет: нули и без даты последней партии.
+    assert body["pvp"] == {
+        "games": 0,
+        "wins": 0,
+        "draws": 0,
+        "losses": 0,
+        "last_played_at": None,
+    }
 
 
 def test_admin_user_profile_denied_for_guest():
     created = _create_learner()
     r = client.get(f"/api/admin/users/{created['user']['id']}")
     assert r.status_code == 401
+
+
+def test_admin_user_stats_pvp_block():
+    """PvP-блок в статистике: победы/ничьи/поражения относительно цвета игрока."""
+    import asyncio
+
+    from backend.db.session import async_session_factory
+    from backend.models.game import Game
+
+    def _seed_pvp_game(white_id: int, black_id: int, result: str) -> None:
+        async def run() -> None:
+            async with async_session_factory() as db:
+                db.add(
+                    Game(
+                        user_id=white_id,
+                        white="white",
+                        black="black",
+                        result=result,
+                        status="finished",
+                        engine="pvp",
+                        meta={"white_user_id": white_id, "black_user_id": black_id},
+                    )
+                )
+                await db.commit()
+
+        asyncio.run(run())
+
+    created = _create_learner()
+    other = _create_learner()
+    learner_id = created["user"]["id"]
+    other_id = other["user"]["id"]
+
+    # Наш играл белыми: победа и ничья; чёрными - поражение.
+    _seed_pvp_game(learner_id, other_id, "1-0")
+    _seed_pvp_game(learner_id, other_id, "1/2-1/2")
+    _seed_pvp_game(other_id, learner_id, "1-0")
+
+    token = _admin_token()
+    r = client.get(
+        f"/api/admin/users/{learner_id}/stats",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert r.status_code == 200, r.text
+    pvp = r.json()["pvp"]
+    assert pvp["games"] == 3
+    assert pvp["wins"] == 1
+    assert pvp["draws"] == 1
+    assert pvp["losses"] == 1
+    assert pvp["last_played_at"]
 
 
 def test_admin_user_profile_denied_for_learner():

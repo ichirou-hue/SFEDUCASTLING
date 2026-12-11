@@ -821,6 +821,19 @@
   color: var(--adm-muted);
 }
 
+/* PvP-карточка в правой колонке деталей. */
+.admin-pvp-cells {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.admin-pvp-last {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--adm-muted);
+}
+
 .admin-player-account {
   display: flex;
   align-items: center;
@@ -1260,6 +1273,10 @@ a.admin-player-account__name:hover {
 
   .admin-player-head {
     flex-direction: column;
+  }
+
+  .admin-pvp-cells {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .admin-stat--lg {
