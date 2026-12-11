@@ -9,7 +9,9 @@
 Демо-аккаунты узнаются по префиксу логина ``demo_``; пароль у всех
 ``demo12345``. Скрипт ничего не меняет в коде и схеме - только записи:
 пользователи, дни визитов, партии (maia3/stockfish/pvp), попытки паззлов
-и учебного курса, привязанные шахматные аккаунты.
+и учебного курса, привязанные шахматные аккаунты. У каждого аккаунта есть
+PvP-история (минимум 2 партии), а первые шесть образуют «PvP-лигу» с
+плотной историей и разными профилями результатов.
 
 Повторный запуск сначала удаляет прежние демо-данные (включая партии,
 pvp-ссылки, попытки и визиты), затем создаёт заново. В целях безопасности
@@ -273,6 +275,72 @@ async def seed(count: int, months: int, seed_value: int | None) -> int:
                         ),
                     )
                 db.add(game)
+                stats["games"] += 1
+
+        # «PvP-лига»: первые 6 аккаунтов получают плотную историю партий
+        # между собой (у каждого свой «профиль результатов») - топ игроков
+        # и динамика PvP в аналитике становятся выразительными.
+        league = [u for u in users[:6]] if len(users) >= 2 else users[:]
+        league_ids = {u.id for u in league}
+        for member in league:
+            reg_back = (today.year * 12 + today.month - 1) - (
+                member.created_at.year * 12 + member.created_at.month - 1
+            )
+            opponents = [u for u in league if u.id != member.id] or [member]
+            # Личный профиль силы: у кого-то победы доминируют, кто-то
+            # чередует, кто-то «ничейный боец».
+            win_bias = rng.uniform(0.3, 0.7)
+            draw_bias = rng.uniform(0.1, 0.25)
+            for _ in range(rng.randint(8, 15)):
+                opponent = rng.choice(opponents)
+                back = rng.randint(0, max(0, min(reg_back, months - 1)))
+                year, month = _month_back(today, back)
+                roll = rng.random()
+                result = (
+                    "1-0" if roll < win_bias
+                    else "0-1" if roll < win_bias + (1 - win_bias) * (1 - draw_bias)
+                    else "1/2-1/2"
+                )
+                db.add(Game(
+                    user_id=member.id,
+                    white=member.login,
+                    black=opponent.login,
+                    result=result,
+                    opening=rng.choice(OPENINGS),
+                    status="finished",
+                    elo=member.elo,
+                    engine="pvp",
+                    meta={"white_user_id": member.id, "black_user_id": opponent.id},
+                    created_at=_random_dt(rng, _random_day_in_month(rng, year, month, today)),
+                ))
+                stats["games"] += 1
+
+        # Остальные аккаунты тоже должны иметь PvP-историю: у каждого
+        # минимум 2 партии (соперники - любой демо-аккаунт), чтобы карточка
+        # «PvP-статистика» в паспорте не была пустой ни у кого.
+        for member in users:
+            if member.id in league_ids:
+                continue
+            reg_back = (today.year * 12 + today.month - 1) - (
+                member.created_at.year * 12 + member.created_at.month - 1
+            )
+            opponents = [u for u in users if u.id != member.id] or [member]
+            for _ in range(rng.randint(2, 6)):
+                opponent = rng.choice(opponents)
+                back = rng.randint(0, max(0, min(reg_back, months - 1)))
+                year, month = _month_back(today, back)
+                db.add(Game(
+                    user_id=member.id,
+                    white=member.login,
+                    black=opponent.login,
+                    result=rng.choice(["1-0", "0-1", "0-1", "1/2-1/2"]),
+                    opening=rng.choice(OPENINGS),
+                    status="finished",
+                    elo=member.elo,
+                    engine="pvp",
+                    meta={"white_user_id": member.id, "black_user_id": opponent.id},
+                    created_at=_random_dt(rng, _random_day_in_month(rng, year, month, today)),
+                ))
                 stats["games"] += 1
 
         # Паззлы: часть пользователей «неактивна», у остальных 3-25 попыток.
