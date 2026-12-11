@@ -6,10 +6,17 @@
   --ga-panel: rgba(235, 243, 235, .73);
   --ga-solid: #f2f6ef;
   --ga-border: var(--adm-border);
-  --ga-grid: rgba(61, 103, 79, .16);
+  --ga-grid: rgba(61, 103, 79, .55);
   --ga-text: var(--adm-ink);
   --ga-muted: var(--adm-muted);
   --ga-gold: #b48b4e;
+  /* Палитра серий графиков: на светлом фоне пастель не читается,
+     поэтому линии/столбики здесь плотные и насыщенные. */
+  --ga-series-green: #2d7050;
+  --ga-series-gold: #9c6a1a;
+  --ga-bar: #ad7d1f;
+  --ga-chart-text: #20372e;
+  --ga-area-op: 0.22;
   width: min(1200px, calc(100% - 40px));
   margin: 0 auto 34px;
   display: flex;
@@ -23,6 +30,12 @@
   --ga-solid: #122b28;
   --ga-grid: rgba(194, 217, 199, .17);
   --ga-gold: var(--sf-gold, #e4c487);
+  /* Тёмная тема исторически на пастельных сериях - их не меняем. */
+  --ga-series-green: #77c19b;
+  --ga-series-gold: #e3bf79;
+  --ga-bar: #d9b677;
+  --ga-chart-text: var(--sf-muted, #b6c8bc);
+  --ga-area-op: 0.34;
 }
 
 /* ===== Шапка: центрированная, сегмент-контрол периода ===== */
@@ -187,10 +200,10 @@
   margin-top: 2px;
 }
 
-.admin-page .ga-spark__line { fill: none; stroke: #77c19b; stroke-width: 2; }
-.admin-page .ga-spark__area { fill: rgba(119, 184, 148, .16); }
-.admin-page .ga-spark--gold .ga-spark__line { stroke: #e3bf79; }
-.admin-page .ga-spark--gold .ga-spark__area { fill: rgba(227, 191, 121, .14); }
+.admin-page .ga-spark__line { fill: none; stroke: var(--ga-series-green); stroke-width: 2.2; }
+.admin-page .ga-spark__area { fill: color-mix(in srgb, var(--ga-series-green) 16%, transparent); }
+.admin-page .ga-spark--gold .ga-spark__line { stroke: var(--ga-series-gold); }
+.admin-page .ga-spark--gold .ga-spark__area { fill: color-mix(in srgb, var(--ga-series-gold) 14%, transparent); }
 
 /* ===== Панели: hero во всю ширину, вторичные - половинами ===== */
 
@@ -235,8 +248,8 @@
 
 .admin-page .ga-legends { display: flex; flex-wrap: wrap; gap: 13px; }
 .admin-page .ga-series-legend { font-size: 11px; color: var(--ga-muted); display: inline-flex; gap: 7px; align-items: center; }
-.admin-page .ga-series-legend__green { width: 9px; height: 9px; border-radius: 50%; background: #77c19b; }
-.admin-page .ga-series-legend__gold { width: 9px; height: 9px; border-radius: 50%; background: #e3bf79; }
+.admin-page .ga-series-legend__green { width: 9px; height: 9px; border-radius: 50%; background: var(--ga-series-green); }
+.admin-page .ga-series-legend__gold { width: 9px; height: 9px; border-radius: 50%; background: var(--ga-series-gold); }
 
 /* ===== Графики ===== */
 
@@ -245,7 +258,17 @@
 /* Растянутые на всю ширину графики: подписи остаются читаемыми. */
 .admin-page .ga-chart--wide { min-width: 680px; }
 .admin-page .ga-chart__grid { stroke: var(--ga-grid); stroke-width: 1; stroke-dasharray: 3 5; }
-.admin-page .ga-chart__tick, .admin-page .ga-chart__month { fill: var(--ga-muted); font: 11px system-ui, sans-serif; }
+.admin-page .ga-chart__tick, .admin-page .ga-chart__month { fill: var(--ga-chart-text); font: 12px system-ui, sans-serif; }
+
+/* Серии: цвет зависит от темы (см. токены --ga-series-*). */
+.admin-page .ga-chart__line--green { stroke: var(--ga-series-green); }
+.admin-page .ga-chart__line--gold { stroke: var(--ga-series-gold); }
+.admin-page .ga-chart__pt--green { fill: var(--ga-series-green); }
+.admin-page .ga-chart__pt--gold { fill: var(--ga-series-gold); }
+.admin-page .ga-chart__dot { fill: var(--ga-series-gold); }
+.admin-page .ga-chart__area-a { stop-color: var(--ga-series-green); stop-opacity: var(--ga-area-op); }
+.admin-page .ga-chart__area-b { stop-color: var(--ga-series-green); stop-opacity: 0.025; }
+.admin-page .ga-chart__bar { fill: var(--ga-bar); }
 
 /* Вертикальная направляющая от подписанного месяца - тонкий пунктир. */
 .admin-page .ga-chart__guide { stroke: var(--ga-grid); stroke-width: 1; stroke-dasharray: 2 6; opacity: .8; }
@@ -253,7 +276,7 @@
 /* Невидимый «хит» вокруг точки: при наведении точка увеличивается. */
 .admin-page .ga-chart__hit + .ga-chart__dot { transition: r .12s ease, stroke-width .12s ease; }
 .admin-page .ga-chart__hit:hover + .ga-chart__dot { r: 6.5px; stroke-width: 2.5; }
-.admin-page .ga-chart__bar:hover { fill: #e8c98c; }
+.admin-page .ga-chart__bar:hover { fill: color-mix(in srgb, var(--ga-bar) 70%, #fff); }
 
 /* ===== Hero-график: перекрестие и всплывающая карточка ===== */
 
@@ -298,8 +321,8 @@
 .admin-page .ga-hero__tip--fx.ga-hero__tip--fy { transform: translate(calc(-100% + 10px), 16px); }
 
 .admin-page .ga-hero__tip-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
-.admin-page .ga-hero__tip-dot--green { background: #77c19b; }
-.admin-page .ga-hero__tip-dot--gold { background: #e3bf79; }
+.admin-page .ga-hero__tip-dot--green { background: var(--ga-series-green); }
+.admin-page .ga-hero__tip-dot--gold { background: var(--ga-series-gold); }
 
 /* ===== Игры по режимам: сегмент-полоса + чипы-легенда ===== */
 

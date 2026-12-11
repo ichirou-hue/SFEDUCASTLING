@@ -170,8 +170,8 @@ function HeroChart({ rows }) {
       <svg className="ga-chart ga-hero__chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Активность пользователей по месяцам: посещали и играли">
         <defs>
           <linearGradient id="ga-hero-area" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#77b894" stopOpacity="0.34" />
-            <stop offset="100%" stopColor="#77b894" stopOpacity="0.025" />
+            <stop offset="0%" className="ga-chart__area-a" />
+            <stop offset="100%" className="ga-chart__area-b" />
           </linearGradient>
         </defs>
         {[0, 1, 2, 3, 4].map((tick) => {
@@ -188,19 +188,19 @@ function HeroChart({ rows }) {
           <line key={`guide-${row.month}`} x1={x(i)} x2={x(i)} y1={top} y2={top + plotH} className="ga-chart__guide" />
         ))}
         <path d={visitedArea} fill="url(#ga-hero-area)" />
-        <path d={visitedLine} fill="none" stroke="#77c19b" strokeWidth="3" strokeLinecap="round" />
-        <path d={playedLine} fill="none" stroke="#e3bf79" strokeWidth="3" strokeLinecap="round" />
+        <path d={visitedLine} className="ga-chart__line ga-chart__line--green" fill="none" strokeWidth="3.5" strokeLinecap="round" />
+        <path d={playedLine} className="ga-chart__line ga-chart__line--gold" fill="none" strokeWidth="3.5" strokeLinecap="round" />
         {rows.map((row, i) => (
           <g key={`dot-${row.month}`}>
-            <circle cx={x(i)} cy={y(played[i])} r="3.5" fill="#e3bf79" stroke="#214336" strokeWidth="1.8" />
-            <circle cx={x(i)} cy={y(visited[i])} r="3.5" fill="#77c19b" stroke="#214336" strokeWidth="1.8" />
+            <circle cx={x(i)} cy={y(played[i])} r="3.5" className="ga-chart__pt ga-chart__pt--gold" stroke="#214336" strokeWidth="1.8" />
+            <circle cx={x(i)} cy={y(visited[i])} r="3.5" className="ga-chart__pt ga-chart__pt--green" stroke="#214336" strokeWidth="1.8" />
           </g>
         ))}
         {hover != null && rows[hover.index] != null && (
           <g className="ga-hero__cross">
             <line x1={x(hover.index)} x2={x(hover.index)} y1={top} y2={top + plotH} />
-            <circle cx={x(hover.index)} cy={y(visited[hover.index])} r="6" fill="#77c19b" stroke="#214336" strokeWidth="2.4" />
-            <circle cx={x(hover.index)} cy={y(played[hover.index])} r="6" fill="#e3bf79" stroke="#214336" strokeWidth="2.4" />
+            <circle cx={x(hover.index)} cy={y(visited[hover.index])} r="6" className="ga-chart__pt ga-chart__pt--green" stroke="#214336" strokeWidth="2.4" />
+            <circle cx={x(hover.index)} cy={y(played[hover.index])} r="6" className="ga-chart__pt ga-chart__pt--gold" stroke="#214336" strokeWidth="2.4" />
           </g>
         )}
         {rows.map((row, i) => isMonthLabeled(i) && (
@@ -270,8 +270,8 @@ function TimeChart({ rows, field, kind = "line", label }) {
       <svg className="ga-chart ga-chart--wide" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${label}, по месяцам`}>
         <defs>
           <linearGradient id={`ga-area-${field}`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#77b894" stopOpacity="0.34" />
-            <stop offset="100%" stopColor="#77b894" stopOpacity="0.025" />
+            <stop offset="0%" className="ga-chart__area-a" />
+            <stop offset="100%" className="ga-chart__area-b" />
           </linearGradient>
         </defs>
         {[0, 1, 2, 3, 4].map((tick) => {
@@ -289,18 +289,18 @@ function TimeChart({ rows, field, kind = "line", label }) {
         ))}
         {kind === "line" && rows.length > 0 && <>
           <path d={areaPath} fill={`url(#ga-area-${field})`} />
-          <path d={linePath} fill="none" stroke="#77c19b" strokeWidth="3" strokeLinecap="round" />
+          <path d={linePath} className="ga-chart__line ga-chart__line--green" fill="none" strokeWidth="3.5" strokeLinecap="round" />
         </>}
         {rows.map((row, i) => (
           <g key={row.month} className="ga-chart__point">
             {kind === "bar" ? (
-              <rect className="ga-chart__bar" x={x(i) - barW / 2} y={y(values[i])} width={barW} height={Math.max(0, top + plotH - y(values[i]))} rx="5" fill="#d9b677" />
+              <rect className="ga-chart__bar" x={x(i) - barW / 2} y={y(values[i])} width={barW} height={Math.max(0, top + plotH - y(values[i]))} rx="5" />
             ) : (
               <>
                 <circle className="ga-chart__hit" cx={x(i)} cy={y(values[i])} r="13" fill="transparent">
                   <title>{`${monthLabel(row.month)}: ${fmt.format(values[i])}`}</title>
                 </circle>
-                <circle className="ga-chart__dot" cx={x(i)} cy={y(values[i])} r="4" fill="#e2c489" stroke="#214336" strokeWidth="2" />
+                <circle className="ga-chart__dot" cx={x(i)} cy={y(values[i])} r="4" stroke="#214336" strokeWidth="2" />
               </>
             )}
             <title>{`${monthLabel(row.month)}: ${fmt.format(values[i])}`}</title>
