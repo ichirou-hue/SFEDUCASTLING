@@ -204,7 +204,7 @@ def test_oauth_popup_does_not_have_executable_inline_js():
     response = ns["_popup_html"](payload, "https://example.test")
     markup = response.body.decode("utf-8")
     assert '<script src="/oauth-popup.js"></script>' in markup
-    assert not re.search(r"<script>(.*?)</script>", markup, flags=re.DOTALL)
+    assert not re.search(r"<script>(.*?)</script>", markup, flags=re.IGNORECASE | re.DOTALL)
     assert 'data-target-origin="https://example.test"' in markup
     encoded = re.search(r'data-payload="([A-Za-z0-9+/=]+)"', markup).group(1)
     assert json.loads(base64.b64decode(encoded)) == payload
