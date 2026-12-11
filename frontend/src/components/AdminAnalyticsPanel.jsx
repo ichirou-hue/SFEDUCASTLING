@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { fetchAdminAnalytics } from "../api.js";
-import { Skeleton } from "./AdminUi.jsx";
+import { Skeleton, StatCard } from "./AdminUi.jsx";
 import "./AdminAnalyticsPanel.css";
 
 const RU_MONTH = new Intl.DateTimeFormat("ru-RU", { month: "short", year: "2-digit", timeZone: "UTC" });
