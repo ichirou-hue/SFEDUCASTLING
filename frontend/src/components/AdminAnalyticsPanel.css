@@ -4,6 +4,7 @@
 .admin-page .ga {
   --ga-surface: var(--adm-surface);
   --ga-panel: rgba(235, 243, 235, .73);
+  --ga-solid: #f2f6ef;
   --ga-border: var(--adm-border);
   --ga-grid: rgba(61, 103, 79, .16);
   --ga-text: var(--adm-ink);
@@ -19,71 +20,383 @@
 }
 :root[data-theme="dark"] .admin-page .ga {
   --ga-panel: var(--sf-surface-raised, rgba(25, 60, 54, .9));
+  --ga-solid: #122b28;
   --ga-grid: rgba(194, 217, 199, .17);
   --ga-gold: var(--sf-gold, #e4c487);
 }
-.admin-page .ga-head { display:flex; align-items:flex-start; justify-content:space-between; gap:20px; }
-.admin-page .ga-head h1 { font-size:clamp(24px,3vw,30px); color:var(--ga-text); margin:4px 0 7px; line-height:1.2; }
-.admin-page .ga-head p { font-size:14px; color:var(--ga-muted); margin:0; line-height:1.5; }
-.admin-page .ga-eyebrow { color:var(--ga-gold); font-size:11px; font-weight:800; letter-spacing:.13em; }
-.admin-page .ga-actions { display:flex; gap:9px; align-items:center; flex-wrap:wrap; }
-.admin-page .ga-actions label { color:var(--ga-muted); font-weight:650; font-size:12px; }
-.admin-page .ga-actions select, .admin-page .ga-actions button {
-  min-height:40px; padding:8px 13px; border:1px solid var(--ga-border); border-radius:11px;
-  font:inherit; font-size:13px; font-weight:650; color:var(--ga-text); background:var(--ga-panel); cursor:pointer;
+
+/* ===== Шапка: центрированная, сегмент-контрол периода ===== */
+
+.admin-page .ga-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  text-align: center;
 }
-.admin-page .ga-actions select { color-scheme:light; }
-:root[data-theme="dark"] .admin-page .ga-actions select { color-scheme:dark; }
-.admin-page .ga-actions button:hover:not(:disabled), .admin-page .ga-actions select:hover { border-color:var(--ga-gold); }
-.admin-page .ga-actions button:disabled { opacity:.5; cursor:default; }
-.admin-page .ga :where(button, select):focus-visible { outline:3px solid var(--ga-gold); outline-offset:3px; }
-.admin-page .ga-period { margin:-5px 0 -7px; color:var(--ga-muted); font-size:12px; }
-.admin-page .ga-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:13px; }
-/* Сами карточки - общие .admin-stat--lg из AdminPage.css. */
+
+.admin-page .ga-head h1 {
+  font-size: clamp(24px, 3vw, 30px);
+  color: var(--ga-text);
+  margin: 0 0 4px;
+  line-height: 1.2;
+}
+
+.admin-page .ga-actions {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.admin-page .ga-actions button {
+  min-height: 40px;
+  padding: 9px 16px;
+  border: 1px solid var(--ga-border);
+  border-radius: 12px;
+  background: var(--ga-panel);
+  color: var(--ga-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease;
+}
+
+.admin-page .ga-actions button:hover:not(:disabled) {
+  border-color: var(--ga-gold);
+  background: var(--ga-solid);
+}
+
+.admin-page .ga-actions button:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+.admin-page .ga-segment {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--ga-border);
+  border-radius: 12px;
+  background: var(--ga-panel);
+}
+
+.admin-page .ga-segment__btn {
+  min-height: 34px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ga-muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+
+.admin-page .ga-segment__btn:hover:not(.ga-segment__btn--active) {
+  color: var(--ga-text);
+}
+
+.admin-page .ga-segment__btn--active {
+  background: var(--ga-gold);
+  color: #1c150a;
+  font-weight: 700;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, .18);
+}
+
+.admin-page .ga :where(button, select):focus-visible {
+  outline: 3px solid var(--ga-gold);
+  outline-offset: 3px;
+}
+
+.admin-page .ga-period {
+  margin: -5px 0 -7px;
+  color: var(--ga-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* ===== KPI-карточки со спарклайнами ===== */
+
+.admin-page .ga-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 13px;
+}
+
+.admin-page .ga-kpi {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 18px 12px;
+  border: 1px solid var(--ga-border);
+  border-radius: 18px;
+  background: var(--ga-surface);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .065);
+}
+
+.admin-page .ga-kpi__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.admin-page .ga-kpi__label {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ga-muted);
+}
+
+.admin-page .ga-kpi__value {
+  font-size: clamp(24px, 2.2vw, 34px);
+  font-weight: 750;
+  line-height: 1.05;
+  color: var(--ga-text);
+}
+
+.admin-page .ga-kpi__delta {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.admin-page .ga-kpi__delta--up {
+  background: rgba(119, 193, 155, .16);
+  color: #3d7d59;
+}
+
+.admin-page .ga-kpi__delta--down {
+  background: rgba(190, 106, 88, .14);
+  color: #a35047;
+}
+
+:root[data-theme="dark"] .admin-page .ga-kpi__delta--up { color: #9fdcb8; }
+:root[data-theme="dark"] .admin-page .ga-kpi__delta--down { color: #f0a29b; }
+
+.admin-page .ga-spark {
+  width: 100%;
+  height: 38px;
+  display: block;
+  margin-top: 2px;
+}
+
+.admin-page .ga-spark__line { fill: none; stroke: #77c19b; stroke-width: 2; }
+.admin-page .ga-spark__area { fill: rgba(119, 184, 148, .16); }
+.admin-page .ga-spark--gold .ga-spark__line { stroke: #e3bf79; }
+.admin-page .ga-spark--gold .ga-spark__area { fill: rgba(227, 191, 121, .14); }
+
+/* ===== Панели: hero во всю ширину, вторичные - половинами ===== */
+
+.admin-page .ga-panels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px;
+}
+
 .admin-page .ga-card {
-  border:1px solid var(--ga-border); border-radius:18px; background:var(--ga-surface);
-  box-shadow:0 12px 30px rgba(0,0,0,.065); color:var(--ga-text); min-width:0;
+  border: 1px solid var(--ga-border);
+  border-radius: 18px;
+  background: var(--ga-surface);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .065);
+  color: var(--ga-text);
+  min-width: 0;
+  padding: 22px 22px 14px;
+  display: flex;
+  flex-direction: column;
 }
-.admin-page .ga-panels { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:15px; }
-.admin-page .ga-card { padding:22px 22px 14px; }
-.admin-page .ga-card--wide { grid-column:1/-1; }
-.admin-page .ga-card__heading { display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px; margin-bottom:16px; }
-.admin-page .ga-card__heading h2 { font-size:17px; line-height:1.35; color:var(--ga-text); margin:0 0 5px; }
-.admin-page .ga-card__heading p { font-size:12px; color:var(--ga-muted); margin:0; line-height:1.5; }
-.admin-page .ga-legends { display:flex; flex-wrap:wrap; gap:13px; }
-.admin-page .ga-series-legend { font-size:11px; color:var(--ga-muted); display:inline-flex; gap:7px; align-items:center; }
-.admin-page .ga-series-legend__green { width:9px; height:9px; border-radius:50%; background:#77c19b; }
-.admin-page .ga-series-legend__gold { width:9px; height:9px; border-radius:50%; background:#e3bf79; }
-.admin-page .ga-chart-scroller { max-width:100%; overflow-x:auto; }
-.admin-page .ga-chart { width:100%; display:block; min-width:330px; overflow:visible; }
-.admin-page .ga-chart__grid { stroke:var(--ga-grid); stroke-width:1; stroke-dasharray:3 5; }
-.admin-page .ga-chart__tick, .admin-page .ga-chart__month { fill:var(--ga-muted); font:11px system-ui, sans-serif; }
-.admin-page .ga-card__total { font-size:16px; color:var(--ga-text); }
-.admin-page .ga-modes { display:grid; gap:16px; padding:6px 0 12px; }
-.admin-page .ga-mode__head { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:8px; font-size:13px; }
-.admin-page .ga-mode__head > span { display:inline-flex; gap:9px; align-items:center; color:var(--ga-text); }
-.admin-page .ga-mode__head strong { white-space:nowrap; color:var(--ga-text); }
-.admin-page .ga-mode__head small { color:var(--ga-muted); font-size:12px; font-weight:500; }
-.admin-page .ga-mode__dot { display:inline-block; width:10px; height:10px; border-radius:3px; flex:none; }
-.admin-page .ga-mode__track { width:100%; height:12px; border-radius:999px; overflow:hidden; background:var(--ga-panel); border:1px solid var(--ga-border); }
-.admin-page .ga-mode__fill { height:100%; border-radius:999px; min-width:2px; }
-.admin-page .ga-footnote { padding:14px 18px; border-radius:14px; border:1px solid var(--ga-border); background:var(--ga-panel); color:var(--ga-muted); font-size:12px; line-height:1.6; }
-.admin-page .ga-footnote strong { color:var(--ga-text); }
-.admin-page .ga-footnote code { font-size:11px; color:var(--ga-text); }
-.admin-page .ga-loading, .admin-page .ga-error, .admin-page .ga-empty { padding:22px; border-radius:14px; border:1px solid var(--ga-border); color:var(--ga-muted); background:var(--ga-surface); font-size:13px; }
-.admin-page .ga-error { border-color:#bb6661; color:#b94f4a; }
-:root[data-theme="dark"] .admin-page .ga-error { color:#f0a29b; }
-@media (max-width:900px) {
-  .admin-page .ga-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .admin-page .ga-panels { grid-template-columns:1fr; }
-  .admin-page .ga-card--wide { grid-column:auto; }
+
+.admin-page .ga-card--wide { grid-column: 1 / -1; }
+
+.admin-page .ga-card__heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+  flex: none;
 }
-@media (max-width:620px) {
-  .admin-page .ga { width:calc(100% - 26px); }
-  .admin-page .ga-head { flex-direction:column; }
-  .admin-page .ga-actions { width:100%; }
-  .admin-page .ga-card { padding:17px 12px 12px; }
+
+.admin-page .ga-card__heading h2 { font-size: 17px; line-height: 1.35; color: var(--ga-text); margin: 0 0 5px; }
+.admin-page .ga-card__heading p { font-size: 12px; color: var(--ga-muted); margin: 0; line-height: 1.5; }
+.admin-page .ga-card__total { font-size: 16px; color: var(--ga-text); }
+
+/* График прижат к низу карточки - заголовки на одинаковой высоте. */
+.admin-page .ga-chart-scroller,
+.admin-page .ga-hero__wrap,
+.admin-page .ga-modesbar { margin-top: auto; }
+
+.admin-page .ga-legends { display: flex; flex-wrap: wrap; gap: 13px; }
+.admin-page .ga-series-legend { font-size: 11px; color: var(--ga-muted); display: inline-flex; gap: 7px; align-items: center; }
+.admin-page .ga-series-legend__green { width: 9px; height: 9px; border-radius: 50%; background: #77c19b; }
+.admin-page .ga-series-legend__gold { width: 9px; height: 9px; border-radius: 50%; background: #e3bf79; }
+
+/* ===== Графики ===== */
+
+.admin-page .ga-chart-scroller { max-width: 100%; overflow-x: auto; }
+.admin-page .ga-chart { width: 100%; display: block; min-width: 330px; overflow: visible; }
+/* Растянутые на всю ширину графики: подписи остаются читаемыми. */
+.admin-page .ga-chart--wide { min-width: 680px; }
+.admin-page .ga-chart__grid { stroke: var(--ga-grid); stroke-width: 1; stroke-dasharray: 3 5; }
+.admin-page .ga-chart__tick, .admin-page .ga-chart__month { fill: var(--ga-muted); font: 11px system-ui, sans-serif; }
+
+/* Вертикальная направляющая от подписанного месяца - тонкий пунктир. */
+.admin-page .ga-chart__guide { stroke: var(--ga-grid); stroke-width: 1; stroke-dasharray: 2 6; opacity: .8; }
+
+/* Невидимый «хит» вокруг точки: при наведении точка увеличивается. */
+.admin-page .ga-chart__hit + .ga-chart__dot { transition: r .12s ease, stroke-width .12s ease; }
+.admin-page .ga-chart__hit:hover + .ga-chart__dot { r: 6.5px; stroke-width: 2.5; }
+.admin-page .ga-chart__bar:hover { fill: #e8c98c; }
+
+/* ===== Hero-график: перекрестие и всплывающая карточка ===== */
+
+.admin-page .ga-hero__wrap {
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
 }
-@media (prefers-reduced-motion:reduce) {
-  .admin-page .ga * { scroll-behavior:auto; transition:none !important; }
+
+.admin-page .ga-hero__chart { min-width: 520px; }
+
+.admin-page .ga-hero__cross line {
+  stroke: var(--ga-text);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+  opacity: .45;
+}
+
+.admin-page .ga-hero__tip {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 12px;
+  border: 1px solid var(--ga-border);
+  border-radius: 12px;
+  background: var(--ga-solid);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .22);
+  color: var(--ga-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 14px));
+}
+
+.admin-page .ga-hero__tip strong { color: var(--ga-text); }
+
+.admin-page .ga-hero__tip--fx { transform: translate(calc(-100% + 10px), calc(-100% - 14px)); }
+.admin-page .ga-hero__tip--fy { transform: translate(-50%, 16px); }
+.admin-page .ga-hero__tip--fx.ga-hero__tip--fy { transform: translate(calc(-100% + 10px), 16px); }
+
+.admin-page .ga-hero__tip-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+.admin-page .ga-hero__tip-dot--green { background: #77c19b; }
+.admin-page .ga-hero__tip-dot--gold { background: #e3bf79; }
+
+/* ===== Игры по режимам: сегмент-полоса + чипы-легенда ===== */
+
+.admin-page .ga-modesbar {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 4px 0 10px;
+}
+
+.admin-page .ga-modesbar__track {
+  display: flex;
+  width: 100%;
+  height: 18px;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid var(--ga-border);
+  background: var(--ga-panel);
+}
+
+.admin-page .ga-modesbar__seg { min-width: 3px; height: 100%; }
+
+.admin-page .ga-modesbar__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.admin-page .ga-modesbar__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--ga-muted);
+}
+
+.admin-page .ga-modesbar__chip i { width: 10px; height: 10px; border-radius: 3px; }
+.admin-page .ga-modesbar__chip strong { color: var(--ga-text); }
+.admin-page .ga-modesbar__chip small { font-size: 11px; }
+
+/* ===== Сноска: раскрывается по клику ===== */
+
+.admin-page .ga-footnote {
+  border: 1px solid var(--ga-border);
+  border-radius: 14px;
+  background: var(--ga-panel);
+  color: var(--ga-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.admin-page .ga-footnote summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 16px;
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--ga-text);
+  list-style: none;
+}
+
+.admin-page .ga-footnote summary::before { content: "ⓘ"; }
+.admin-page .ga-footnote summary::-webkit-details-marker { display: none; }
+.admin-page .ga-footnote p { margin: 0; padding: 0 16px 14px; }
+.admin-page .ga-footnote strong { color: var(--ga-text); }
+.admin-page .ga-footnote code { font-size: 11px; color: var(--ga-text); }
+
+/* ===== Состояния ===== */
+
+.admin-page .ga-loading, .admin-page .ga-error, .admin-page .ga-empty {
+  padding: 22px;
+  border-radius: 14px;
+  border: 1px solid var(--ga-border);
+  color: var(--ga-muted);
+  background: var(--ga-surface);
+  font-size: 13px;
+}
+
+.admin-page .ga-error { border-color: #bb6661; color: #b94f4a; }
+:root[data-theme="dark"] .admin-page .ga-error { color: #f0a29b; }
+
+/* ===== Адаптив ===== */
+
+@media (max-width: 900px) {
+  .admin-page .ga-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-page .ga-panels { grid-template-columns: 1fr; }
+  .admin-page .ga-hero__chart { min-width: 460px; }
+}
+
+@media (max-width: 620px) {
+  .admin-page .ga { width: calc(100% - 26px); }
+  .admin-page .ga-card { padding: 17px 12px 12px; }
+  .admin-page .ga-kpi { padding: 14px 14px 10px; }
+  .admin-page .ga-hero__chart { min-width: 380px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-page .ga * { scroll-behavior: auto; transition: none !important; }
 }
