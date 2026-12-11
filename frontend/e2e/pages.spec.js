@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-for (const path of ['/', '/play', '/puzzles', '/training', '/review']) {
+for (const path of ['/', '/play', '/puzzles', '/training', '/review', '/pvp']) {
  test(`renders ${path} without a runtime crash`, async ({page}, testInfo) => {
   const errors=[];
   page.on('pageerror', e => errors.push(e.message));

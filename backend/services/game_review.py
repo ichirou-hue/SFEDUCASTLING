@@ -27,6 +27,12 @@
 а не по сантипешкам: потеря 100 cp в равной позиции и потеря 100 cp
 в безнадёжной - это разные по значению события.
 
+Поверх классов есть ``brilliant``: лучший или отличный ход, после
+которого соперник принимает жертву не меньше качества, а позиция
+игрока не проседает. Это консервативное приближение chess.com-разбора:
+непринятые жертвы и жертвы пешки намеренно не помечаются, чтобы значок
+не появлялся на обычных разменах.
+
 Звёзды (3/2/1) - пороги по итоговой точности, но результат партии
 ограничивает максимум: за победу доступны все три, за ничью - две,
 за поражение - одна.
@@ -38,6 +44,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 
 import chess
 
@@ -48,8 +55,11 @@ from backend.analysis.engine_eval import (
 )
 from backend.analysis.win_probability import (
     DECIDED_WIN_PERCENT,
+    DROP_EXCELLENT,
     MATE_CP,
+    accuracy_by_loss,
     classify,
+    classify_by_loss,
     is_decided,
     move_accuracy,
     player_win_percent,
@@ -61,13 +71,6 @@ from backend.api_gateway.state import ensure_stockfish, stockfish_lock
 # backend.analysis.engine_eval.
 _position_eval = position_eval
 _ensure_single_line = ensure_single_line
-
-# Предел числа разбираемых ходов игрока (для точности и классификации).
-MAX_PLAYER_MOVES = 40
-
-# Предел числа оцениваемых полуходов (для истории с оценками). Дальше
-# оценки не считаются: разбор не должен висеть минутами на длинной партии.
-MAX_PLIES = 120
 
 # Пороги звёзд по итоговой точности (проценты).
 STAR_THRESHOLDS: tuple[tuple[int, float], ...] = (
@@ -93,6 +96,114 @@ _WEIGHT_MAX = 12.0
 
 class EngineUnavailable(RuntimeError):
     """Stockfish не загружен - разбор партии невозможен."""
+
+
+# Ценность фигур для поиска жертвы. Король не участвует в материале:
+# его нельзя взять, а мат определяется отдельно.
+_PIECE_VALUES: dict[int, float] = {
+    chess.PAWN: 1.0,
+    chess.KNIGHT: 3.0,
+    chess.BISHOP: 3.0,
+    chess.ROOK: 5.0,
+    chess.QUEEN: 9.0,
+}
+
+# Бриллиантовый ход должен отдать хотя бы качество (две пешки). Пешки
+# тоже иногда жертвуют красиво, но без глубокого расчёта вариантов
+# отличать осмысленную жертву пешки от случайно подставленной слишком
+# шумно для значка.
+_MIN_BRILLIANT_SACRIFICE = 2.0
+
+
+def _material_value(board: chess.Board, color: chess.Color) -> float:
+    """Стоимость фигур одной стороны на доске в пешках."""
+    total = 0.0
+    for square in chess.SQUARES:
+        piece = board.piece_at(square)
+        if piece is not None and piece.color == color:
+            total += _PIECE_VALUES.get(piece.piece_type, 0.0)
+    return total
+
+
+def _material_balance(board: chess.Board, color: chess.Color) -> float:
+    """Материальный перевес стороны: свои фигуры минус фигуры соперника."""
+    opponent = chess.BLACK if color == chess.WHITE else chess.WHITE
+    return _material_value(board, color) - _material_value(board, opponent)
+
+
+def _is_brilliant_sacrifice(
+    plies: list[dict],
+    index: int,
+    win_values: list[float],
+    player_turn: chess.Color,
+) -> bool:
+    """Похож ли ход игрока на бриллиантовую жертву.
+
+    Достоверного определения «бриллианта» без перебора вариантов нет:
+    chess.com учитывает жертву, единственность хода и глубину расчёта.
+    Здесь используется консервативное приближение по фактам партии:
+
+    - ход признан лучшим или отличным и позиция ещё не решена;
+    - соперник ответил взятием, и за два полухода игрок суммарно
+      потерял не меньше качества (две пешки);
+    - после ответа соперника вероятность победы не просела сильнее,
+      чем допускает класс ``excellent``.
+
+    Принятая жертва без ухудшения оценки - это самый надёжный признак
+    красивой комбинации, доступный без дополнительных запросов к
+    движку. Отклонённые жертвы и жертвы с малым материальным уроном
+    намеренно не помечаются, чтобы значок не появлялся на обычных
+    разменах.
+    """
+    if not 0 <= index < len(plies):
+        return False
+
+    entry = plies[index]
+    if (
+        not entry.get("by_player")
+        or entry.get("decided")
+        or entry.get("classification") not in ("best", "excellent")
+        or entry.get("eval_cp") is None
+    ):
+        return False
+
+    if index + 1 >= len(plies):
+        return False
+
+    reply = plies[index + 1]
+    if (
+        reply.get("by_player")
+        or reply.get("eval_cp") is None
+        or not reply.get("fen_after")
+    ):
+        return False
+
+    try:
+        board_before = chess.Board(entry["fen"])
+        board_after_reply = chess.Board(reply["fen_after"])
+    except (KeyError, ValueError):
+        return False
+
+    # Смотрим баланс материала, а не «свои фигуры»: иначе обычный
+    # размен (взял коня, отдал слона) выглядел бы потерей слона.
+    lost = _material_balance(board_before, player_turn) - _material_balance(
+        board_after_reply, player_turn
+    )
+    if lost + 1e-9 < _MIN_BRILLIANT_SACRIFICE:
+        return False
+
+    # Ответ соперника не должен превращать ход в потерю позиции. Для
+    # чёрных вероятность победы в ``win_values`` хранится от белых.
+    if index + 2 >= len(win_values):
+        return False
+
+    win_before = win_values[index]
+    win_after_reply = win_values[index + 2]
+    if player_turn == chess.BLACK:
+        win_before = 100.0 - win_before
+        win_after_reply = 100.0 - win_after_reply
+
+    return win_after_reply >= win_before - DROP_EXCELLENT
 
 
 def stars_for_accuracy(accuracy: float | None) -> int:
@@ -168,15 +279,14 @@ def game_accuracy(
     player_color: chess.Color,
     decided_win_percent: float = DECIDED_WIN_PERCENT,
 ) -> float | None:
-    """Итоговая точность игрока по оценкам всех полуходов.
+    """Итоговая точность игрока по оценкам всех его ходов.
 
     Args:
         win_values: Вероятность победы (с точки зрения белых) по порядку:
             стартовая позиция, затем позиция после каждого полухода.
         player_color: Сторона игрока.
-        decided_win_percent: Порог решённой позиции: ходы, в которых
-            вероятность победы игрока уже ниже порога (или выше
-            ``100 - порог``), не учитываются.
+        decided_win_percent: Порог решённой позиции, сохранённый для
+            совместимости. Все ходы игрока включаются в итоговую точность.
 
     Returns:
         Точность в процентах или ``None``, если засчитывать нечего.
@@ -201,14 +311,8 @@ def game_accuracy(
             win_before = 100.0 - win_before
             win_after = 100.0 - win_after
 
-        # В решённой позиции вероятность победы упирается в предел (0 или
-        # 100 %), и любой ход выглядит безупречным: король, который
-        # гуляет по полю в проигранной партии, получал 100 % точности
-        # за каждый ход и вытягивал итог к 70-100 %. Такие ходы не
-        # оцениваем - качество хода в них ни о чём не говорит.
-        if is_decided(win_before, decided_win_percent):
-            continue
-
+        # Учитываем все ходы, в том числе после того, как исход партии
+        # практически предрешён: отчёт должен отражать всю партию.
         accuracy = move_accuracy(win_before, win_after)
         plain.append(accuracy)
 
@@ -229,21 +333,34 @@ def game_accuracy(
     return round((weighted_mean + harmonic) / 2.0, 1)
 
 
-def review_game(
+def _review_sides(
     moves: list[str],
-    player_color: str = "w",
+    sides: Iterable[str],
+    *,
+    start_fen: str | None = None,
     search_time_ms: int = DEFAULT_SEARCH_MS,
-    max_player_moves: int = MAX_PLAYER_MOVES,
-    max_plies: int = MAX_PLIES,
-) -> dict:
-    """Разбирает партию и возвращает точность, звёзды и оценки ходов.
+    max_player_moves: int | None = None,
+    max_plies: int | None = None,
+) -> dict[str, dict]:
+    """Разбирает партию для нескольких сторон за один проход движка.
+
+    Оценка позиции не зависит от того, за кого играем, поэтому партия
+    прогоняется через Stockfish ровно один раз: стартовая позиция (если
+    с неё ходит кто-то из запрошенных сторон) и каждый полуход. Отчёты
+    сторон собираются из общих оценок, каждая на своей копии полуходов.
 
     Args:
         moves: Полная история партии в UCI от начальной позиции.
-        player_color: Сторона игрока ("w" или "b").
+        sides: Стороны ("w"/"b"), для которых нужен отчёт.
+        start_fen: Начальная позиция для игры, загруженной из FEN/линии.
         search_time_ms: Время поиска движка на одну позицию.
-        max_player_moves: Сколько ходов игрока разбирать.
-        max_plies: Сколько полуходов оценивать для истории.
+        max_player_moves: Необязательный предел ходов каждой стороны.
+            По умолчанию оцениваются все ходы партии.
+        max_plies: Необязательный предел оцениваемых полуходов.
+            По умолчанию оцениваются все ходы партии.
+
+    Returns:
+        Отчёты по сторонам, без поля ``player_color``.
 
     Raises:
         EngineUnavailable: Stockfish не загружен.
@@ -253,26 +370,37 @@ def review_game(
     if engine is None:
         raise EngineUnavailable("Stockfish недоступен, разбор невозможен")
 
-    player_turn = chess.WHITE if player_color == "w" else chess.BLACK
-    sign = 1.0 if player_turn == chess.WHITE else -1.0
+    turns = {side: chess.WHITE if side == "w" else chess.BLACK for side in sides}
 
     with stockfish_lock:
         _ensure_single_line(engine)
 
-    # Оценка стартовой позиции нужна как «до» для первого хода белых.
-    # У чёрных первый ход делает соперник, и «до» для их первого хода
-    # придёт из следующего поиска, поэтому старт не ищем зря.
-    if player_turn == chess.WHITE:
-        prev_cp, _ = _position_eval(engine, chess.Board(), search_time_ms)
-    else:
-        prev_cp = 0.0
-    win_values: list[float] = [win_percent(prev_cp)]
+    try:
+        start_board = chess.Board(start_fen) if start_fen else chess.Board()
+    except ValueError as exc:
+        raise ValueError(f"Некорректный начальный FEN: {exc}") from exc
 
-    board = chess.Board()
-    plies: list[dict] = []
-    player_moves: list[dict] = []
-    analyzed = 0
-    truncated = False
+    # Оценка стартовой позиции нужна как «до» для первого хода стороны,
+    # которая ходит первой. Ищем её один раз: остальным сторонам «до»
+    # первого хода придёт из следующего поиска, поэтому для них старт
+    # не оценивается (так же, как в одиночном разборе).
+    start_cp: float | None = None
+    if any(turn == start_board.turn for turn in turns.values()):
+        start_cp, _ = _position_eval(engine, start_board, search_time_ms)
+
+    prev_cp = {
+        side: start_cp if start_cp is not None and turn == start_board.turn else 0.0
+        for side, turn in turns.items()
+    }
+    win_values: dict[str, list[float]] = {
+        side: [win_percent(prev_cp[side])] for side in turns
+    }
+    plies: dict[str, list[dict]] = {side: [] for side in turns}
+    player_moves: dict[str, list[dict]] = {side: [] for side in turns}
+    analyzed: dict[str, int] = {side: 0 for side in turns}
+    truncated: dict[str, bool] = {side: False for side in turns}
+
+    board = start_board.copy()
 
     for index, token in enumerate(moves, start=1):
         try:
@@ -282,105 +410,235 @@ def review_game(
         if move not in board.legal_moves:
             raise ValueError(f"Недопустимый ход на позиции {index}: {token}")
 
-        is_player = board.turn == player_turn
+        mover = board.turn
         fen_before = board.fen()
         san = board.san(move)
         move_no = board.fullmove_number
 
         board.push(move)
 
-        entry: dict = {
+        # Поля, общие для всех сторон: доска одна, сторона хода одна.
+        base: dict = {
             "ply": index,
             "move_no": move_no,
             "san": san,
             "uci": token,
             "fen": fen_before,
             "fen_after": board.fen(),
-            "by_player": is_player,
             "eval_cp": None,
             "mate": None,
             "loss_cp": None,
             "accuracy": None,
             "classification": None,
+            "grade": None,
+            "accuracy_model": None,
             "decided": False,
         }
 
-        if index <= max_plies:
+        evaluated = max_plies is None or index <= max_plies
+        cp = 0.0
+        mate: int | None = None
+        if evaluated:
             cp, mate = _position_eval(engine, board, search_time_ms)
-            entry["eval_cp"] = round(cp, 1)
-            entry["mate"] = mate
-            win_values.append(win_percent(cp))
 
-            if is_player and analyzed < max_player_moves:
-                # Потеря игрока: падение оценки от его лица. Для чёрных
-                # рост оценки белых - это его потеря, поэтому знак.
-                loss_cp = max(0.0, (prev_cp - cp) * sign)
-                win_before = player_win_percent(prev_cp, player_turn)
-                win_after = player_win_percent(cp, player_turn)
-                entry["loss_cp"] = round(loss_cp, 1)
+        for side, turn in turns.items():
+            is_player = mover == turn
+            entry = {**base, "by_player": is_player}
 
-                if is_decided(win_before):
-                    # Позиция уже решена: ход её не меняет, и оценивать
-                    # его качество бессмысленно - в безнадёжном положении
-                    # любой ход получает 100 % точности.
-                    entry["decided"] = True
-                accuracy = move_accuracy(win_before, win_after)
-                entry["accuracy"] = round(accuracy, 1)
-                entry["classification"] = classify(win_before, win_after)
+            if evaluated:
+                entry["eval_cp"] = round(cp, 1)
+                entry["mate"] = mate
+                win_values[side].append(win_percent(cp))
 
-                player_moves.append(entry)
-                analyzed += 1
+                if is_player and (
+                    max_player_moves is None or analyzed[side] < max_player_moves
+                ):
+                    # Потеря игрока: падение оценки от его лица. Для чёрных
+                    # рост оценки белых - это его потеря, поэтому знак.
+                    sign = 1.0 if turn == chess.WHITE else -1.0
+                    loss_cp = max(0.0, (prev_cp[side] - cp) * sign)
+                    win_before = player_win_percent(prev_cp[side], turn)
+                    win_after = player_win_percent(cp, turn)
+                    entry["loss_cp"] = round(loss_cp, 1)
+
+                    if is_decided(win_before):
+                        # Позиция уже решена: ход её не меняет, и оценивать
+                        # его качество бессмысленно - в безнадёжном положении
+                        # любой ход получает 100 % точности.
+                        entry["decided"] = True
+                        entry["accuracy"] = round(accuracy_by_loss(loss_cp), 1)
+                        entry["classification"] = classify_by_loss(loss_cp)
+                        entry["accuracy_model"] = "centipawn_loss"
+                    else:
+                        accuracy = move_accuracy(win_before, win_after)
+                        entry["accuracy"] = round(accuracy, 1)
+                        entry["classification"] = classify(win_before, win_after)
+                        entry["accuracy_model"] = "win_probability"
+
+                        entry["grade"] = entry["classification"]
+
+                    player_moves[side].append(entry)
+                    analyzed[side] += 1
+                else:
+                    if is_player:
+                        truncated[side] = True
+
+                    prev_cp[side] = cp
             else:
-                if is_player:
-                    truncated = True
+                truncated[side] = True
+                # Оценки нет, но порядок полуходов сохраняем: при расчёте
+                # точности важна чётность индекса.
+                win_values[side].append(win_values[side][-1])
 
-            prev_cp = cp
-        else:
-            truncated = True
-            # Оценки нет, но порядок полуходов сохраняем: при расчёте
-            # точности важна чётность индекса.
-            win_values.append(win_values[-1])
+            plies[side].append(entry)
 
-        plies.append(entry)
+    reports: dict[str, dict] = {}
 
-    accuracy = game_accuracy(win_values, player_turn)
+    for side, turn in turns.items():
+        side_plies = plies[side]
+        side_moves = player_moves[side]
+        side_wins = win_values[side]
 
-    scored = [m for m in player_moves if m["classification"] is not None and not m["decided"]]
-    decided = [m for m in player_moves if m["decided"]]
+        accuracy = game_accuracy(side_wins, turn)
 
-    losses = [m["loss_cp"] for m in scored if m["loss_cp"] is not None]
-    average_loss = round(sum(losses) / len(losses), 1) if losses else None
+        # Показать класс и у ходов соперника, не добавляя их в счётчики.
+        for index, entry in enumerate(side_plies):
+            if entry["by_player"] or entry["classification"] is not None:
+                continue
+            if index == 0 or entry["eval_cp"] is None:
+                continue
+            previous_cp = side_plies[index - 1]["eval_cp"]
+            if previous_cp is None:
+                continue
+            opponent = not turn
+            before = player_win_percent(previous_cp, opponent)
+            after = player_win_percent(entry["eval_cp"], opponent)
+            loss = max(0.0, (before - after) * 4.0)
+            entry["grade"] = classify_by_loss(loss) if is_decided(before) else classify(before, after)
 
-    counts = {
-        "best": 0,
-        "excellent": 0,
-        "good": 0,
-        "inaccuracy": 0,
-        "mistake": 0,
-        "blunder": 0,
-    }
-    for item in scored:
-        classification = item["classification"]
-        if classification in counts:
-            counts[classification] += 1
+        # Бриллиант - надстройка над классом хода, а не отдельная ступень
+        # падения оценки. Помечаем после прохода, когда известен ответ
+        # соперника и можно проверить, была ли жертва принята.
+        for index, entry in enumerate(side_plies):
+            if _is_brilliant_sacrifice(side_plies, index, side_wins, turn):
+                entry["classification"] = "brilliant"
 
-    outcome = game_outcome(board, player_turn)
-    star_cap = star_cap_for_outcome(outcome)
-    stars = min(stars_for_accuracy(accuracy), star_cap)
+        scored = [m for m in side_moves if m["classification"] is not None]
+        decided = [m for m in side_moves if m["decided"]]
+
+        losses = [
+            m["loss_cp"]
+            for m in scored
+            if m["accuracy_model"] == "win_probability" and m["loss_cp"] is not None
+        ]
+        average_loss = round(sum(losses) / len(losses), 1) if losses else None
+
+        counts = {
+            "brilliant": 0,
+            "best": 0,
+            "excellent": 0,
+            "good": 0,
+            "inaccuracy": 0,
+            "mistake": 0,
+            "blunder": 0,
+        }
+        for item in scored:
+            classification = item["classification"]
+            if classification in counts:
+                counts[classification] += 1
+
+        outcome = game_outcome(board, turn)
+        star_cap = star_cap_for_outcome(outcome)
+        stars = min(stars_for_accuracy(accuracy), star_cap)
+
+        reports[side] = {
+            "outcome": outcome,
+            "moves_analyzed": len(side_moves),
+            "moves_scored": len(scored),
+            "moves_decided": len(decided),
+            "truncated": truncated[side],
+            "accuracy": accuracy,
+            "stars": stars,
+            "star_cap": star_cap,
+            "thresholds": {str(stars): threshold for stars, threshold in STAR_THRESHOLDS},
+            "average_centipawn_loss": average_loss,
+            "counts": counts,
+            "moves": side_moves,
+            "plies": side_plies,
+        }
+
+    return reports
+
+
+def review_game(
+    moves: list[str],
+    player_color: str = "w",
+    search_time_ms: int = DEFAULT_SEARCH_MS,
+    max_player_moves: int | None = None,
+    max_plies: int | None = None,
+    start_fen: str | None = None,
+) -> dict:
+    """Разбирает партию и возвращает точность, звёзды и оценки ходов.
+
+    Args:
+        moves: Полная история партии в UCI от начальной позиции.
+        start_fen: Начальная позиция для игры, загруженной из FEN/линии.
+        player_color: Сторона игрока ("w" или "b").
+        search_time_ms: Время поиска движка на одну позицию.
+        max_player_moves: Необязательный предел ходов игрока. По умолчанию
+            оцениваются все ходы партии.
+        max_plies: Необязательный предел оцениваемых полуходов. По умолчанию
+            оцениваются все ходы партии.
+
+    Raises:
+        EngineUnavailable: Stockfish не загружен.
+        ValueError: История содержит недопустимый ход.
+    """
+    side = "w" if player_color == "w" else "b"
+    report = _review_sides(
+        moves,
+        (side,),
+        start_fen=start_fen,
+        search_time_ms=search_time_ms,
+        max_player_moves=max_player_moves,
+        max_plies=max_plies,
+    )[side]
+
+    return {"player_color": side, **report}
+
+
+def review_both_sides(
+    moves: list[str],
+    start_fen: str | None = None,
+    search_time_ms: int = DEFAULT_SEARCH_MS,
+) -> dict[str, dict]:
+    """Разбор партии сразу за обе стороны за один проход движка.
+
+    Оценки позиций от стороны игрока не зависят, поэтому отчёт для
+    соперника строится из того же прохода, что и отчёт для игрока:
+    второй раз гонять Stockfish по всей партии не нужно.
+
+    Args:
+        moves: Полная история партии в UCI от начальной позиции.
+        start_fen: Начальная позиция для игры, загруженной из FEN/линии.
+        search_time_ms: Время поиска движка на одну позицию.
+
+    Returns:
+        ``{"white": отчёт, "black": отчёт}``; каждый отчёт совпадает
+        с тем, что вернул бы ``review_game`` для своей стороны.
+
+    Raises:
+        EngineUnavailable: Stockfish не загружен.
+        ValueError: История содержит недопустимый ход.
+    """
+    reports = _review_sides(
+        moves,
+        ("w", "b"),
+        start_fen=start_fen,
+        search_time_ms=search_time_ms,
+    )
 
     return {
-        "player_color": "w" if player_turn == chess.WHITE else "b",
-        "outcome": outcome,
-        "moves_analyzed": len(player_moves),
-        "moves_scored": len(scored),
-        "moves_decided": len(decided),
-        "truncated": truncated,
-        "accuracy": accuracy,
-        "stars": stars,
-        "star_cap": star_cap,
-        "thresholds": {str(stars): threshold for stars, threshold in STAR_THRESHOLDS},
-        "average_centipawn_loss": average_loss,
-        "counts": counts,
-        "moves": player_moves,
-        "plies": plies,
+        "white": {"player_color": "w", **reports["w"]},
+        "black": {"player_color": "b", **reports["b"]},
     }

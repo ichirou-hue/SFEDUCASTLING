@@ -4,13 +4,16 @@ import {
   askLLM,
   checkOpeningMove,
   fetchOpeningByFen,
+  fetchOpeningExplorer,
   fetchOpenings,
 } from "../api.js";
 import { isStartingPosition } from "../chessStatus.js";
+import { topContinuation } from "../openingExplorerModel.js";
 import formatMarkdown from "../formatMarkdown.js";
 import useChatAutoScroll from "../useChatAutoScroll.js";
 import MiniBoard from "./MiniBoard.jsx";
 import ChatCollapsedStrip from "./ChatCollapsedStrip.jsx";
+import ChatCollapseIcon from "./ChatCollapseIcon.jsx";
 
 const GREETING_ONLY = /^(привет|здравствуй|хай|hello|hi|hey|пока|до свидания|спасибо|благодарю)$/i;
 const CHESS_MARKERS = /позиц|ход|фигур|ферз|конь|ладь|пешк|слон|рокир|мат|шах|взят|игр|доск|парти|elo|rating|уровн|помоги|объясни|что делать|чем ход|лучш|ход\b|uci|fen|дебют/i;
@@ -23,6 +26,7 @@ function classifyLocal(text) {
 
 const STOCKFISH_GREEN = "rgba(0, 150, 50, 0.85)";
 const MAIA_ORANGE = "rgba(220, 120, 20, 0.9)";
+const OPENING_BLUE = "rgba(45, 110, 200, 0.85)";
 
 // Ширина свёрнутой полосы чата: должна совпадать с третьей колонкой
 // .main-area в style.css.
@@ -108,7 +112,9 @@ function uciToSan(fen, uci) {
 }
 
 export default function ChatPanel({
+  active = true,
   onAnalyze,
+  onOpenExplorer,
   onLoadOpening,
   hintMessage,
   currentFen,
@@ -116,6 +122,7 @@ export default function ChatPanel({
   isComparing,
   collapsed = false,
   onToggleCollapsed,
+  boardOrientation = "white",
 }) {
   const [messages, setMessages] = useState([
     {
@@ -127,6 +134,7 @@ export default function ChatPanel({
   const [loading, setLoading] = useState(false);
   const messagesListRef = useChatAutoScroll(messages);
   const lastHintMessageIdRef = useRef(null);
+  const openingLoadingRef = useRef(false);
   const rootRef = useRef(null);
   // Ширина панели в развёрнутом виде: с неё начинается анимация сворачивания.
   const naturalWidthRef = useRef(0);
@@ -399,79 +407,60 @@ export default function ChatPanel({
 
   // Escape закрывает каталог, не сворачивая сам чат.
   useEffect(() => {
-    if (!catalogOpen) return undefined;
+    if (!active || !catalogOpen) return undefined;
     const handleKeyDown = (event) => {
       if (event.key === "Escape") setCatalogOpen(false);
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [catalogOpen]);
+  }, [catalogOpen, active]);
 
   /*
    * Дебют из базы знаний: определяем дебют по текущей позиции и
    * показываем карточку прямо в чате.
    */
   const handleShowOpening = async () => {
-    if (loading) return;
+    if (loading || openingLoadingRef.current) return;
+    openingLoadingRef.current = true;
     const fen = (currentFen || "").trim();
     if (!fen) {
       addMessage("ai", "Позиция на доске ещё не определена.");
+      openingLoadingRef.current = false;
       return;
     }
-
-    if (isStartingPosition(fen)) {
-      addMessage(
-        "ai",
-        "Партия ещё не начата. Сделайте первый ход — и я определю дебют.",
-      );
-      return;
-    }
-
-    setLoading(true);
     try {
-      const data = await fetchOpeningByFen(fen);
-      if (data.error) {
-        addMessage("ai", data.error);
-      } else if (!data.opening) {
-        addMessage("ai", data.message || "Дебют не найден в базе знаний.");
-      } else {
-        const o = data.opening;
-        /*
-         * Название показываем по-русски. Если бэкенд не смог перевести
-         * какое-то редкое имя, name_ru не будет - тогда остаётся
-         * оригинальное английское.
-         */
-        const title = o.name_ru || o.name;
-        const lines = [`**${title}**${o.eco ? ` (${o.eco})` : ""}`];
-        if (o.name_ru && o.name && o.name_ru !== o.name) {
-          lines.push(`*${o.name}*`);
+      const data = await fetchOpeningExplorer(fen, 12, currentMoves || []);
+      const opening = data?.opening;
+      const top = topContinuation(data);
+      const title = opening ? `${opening.name_ru || opening.name}${opening.eco ? ` (${opening.eco})` : ""}` :
+        (isStartingPosition(fen) ? "Начальная позиция: дебют ещё не определён." : (data?.message || "Дебют не найден."));
+      const lines = [title];
+      if (top) {
+        lines.push(`Топовое продолжение дебюта: **${top.san}**${top.name ? ` - ${top.name}` : ""}.`);
+        if (top.line.length > 1) {
+          lines.push(`Линия: ${top.line.join(" ")}`);
         }
-        if (o.pgn) {
-          lines.push(`Продолжение: ${o.pgn}`);
-        }
-        /*
-         * check-move добавляет книжные продолжения из всех дебютов,
-         * покрывающих позицию. Это подсказка «что ещё играют по теории»,
-         * которой нет в карточке отдельного дебюта. Ошибка проверки не
-         * должна ломать основную карточку.
-         */
-        try {
-          const theory = await checkOpeningMove(fen);
-          const nextMoves = (theory?.next_moves || [])
-            .map((uci) => uciToSan(fen, uci))
-            .filter(Boolean);
-          if (theory?.in_theory && nextMoves.length > 0) {
-            lines.push(`По теории можно продолжить: ${nextMoves.join(", ")}.`);
-          }
-        } catch {
-          // Карточка дебюта уже собрана - без этой строки она корректна.
-        }
-        addMessage("ai", lines.join("\n"));
       }
+      // Стрелка и подсветка from/to рисуются на текущей позиции,
+      // поэтому в сообщение идёт fen до хода.
+      let lastMove = null;
+      let arrows = null;
+      const uci = top?.move?.uci || "";
+      if (uci.length >= 4) {
+        const from = uci.slice(0, 2);
+        const to = uci.slice(2, 4);
+        lastMove = { from, to };
+        arrows = [{ from, to, color: OPENING_BLUE }];
+      }
+      const message = { role: "ai", kind: "opening", text: lines.join("\n"), fen, lastMove, arrows, action: "Выбрать линию" };
+      setMessages((prev) => (
+        prev[prev.length - 1]?.kind === "opening" ? [...prev.slice(0, -1), message] : [...prev, message]
+      ));
     } catch {
       addMessage("ai", "Не удалось загрузить данные о дебюте.");
+    } finally {
+      openingLoadingRef.current = false;
     }
-    setLoading(false);
   };
 
   const handleSend = async () => {
@@ -523,7 +512,7 @@ export default function ChatPanel({
     <div className="chat-section" ref={rootRef}>
       <div className="chat-header">
         <div className="chat-avatar">
-          <span className="chat-avatar-glyph" aria-hidden="true"><span>♘</span></span>
+          <span className="chat-avatar-glyph" aria-hidden="true">♘</span>
         </div>
         <div className="chat-title-block">
           <h2 className="chat-panel-title">Шахматный гуру</h2>
@@ -547,7 +536,7 @@ export default function ChatPanel({
             aria-label="Свернуть чат"
             aria-expanded={true}
           >
-            »
+            <ChatCollapseIcon />
           </button>
         </div>
       </div>
@@ -555,7 +544,17 @@ export default function ChatPanel({
       {catalogOpen && (
         <div className="chat-catalog" role="dialog" aria-label="Каталог дебютов">
           <div className="chat-catalog-header">
-            <strong>Каталог дебютов</strong>
+            <div className="chat-catalog-title">
+              <strong>Каталог дебютов</strong>
+              {!catalogLoading && !catalogError && (
+                <span
+                  className="chat-catalog-count"
+                  title={`Найдено: ${catalogResults.length}`}
+                >
+                  {catalogResults.length}
+                </span>
+              )}
+            </div>
             <button
               type="button"
               className="chat-catalog-close"
@@ -566,17 +565,43 @@ export default function ChatPanel({
               ×
             </button>
           </div>
-          <input
-            type="text"
-            className="chat-catalog-search"
-            value={catalogQuery}
-            onChange={(e) => setCatalogQuery(e.target.value)}
-            placeholder="Название, ECO или ходы"
-            aria-label="Поиск дебюта"
-          />
+          <div className="chat-catalog-search-field">
+            <svg
+              className="chat-catalog-search-icon"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <circle
+                cx="10.5"
+                cy="10.5"
+                r="6.5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+              />
+              <path
+                d="m15.6 15.6 4.2 4.2"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+            </svg>
+            <input
+              type="text"
+              className="chat-catalog-search"
+              value={catalogQuery}
+              onChange={(e) => setCatalogQuery(e.target.value)}
+              placeholder="Название, ECO или ходы"
+              aria-label="Поиск дебюта"
+            />
+          </div>
           <div className="chat-catalog-list">
             {catalogLoading && (
-              <div className="chat-catalog-note">Загружаем каталог…</div>
+              <div className="chat-catalog-note chat-catalog-note--loading">
+                Загружаем каталог…
+              </div>
             )}
             {catalogError && (
               <div className="chat-catalog-note chat-catalog-note--error">
@@ -605,7 +630,13 @@ export default function ChatPanel({
         </div>
       )}
 
-      <div className="chat-messages" ref={messagesListRef}>
+      <div
+        className="chat-messages"
+        ref={messagesListRef}
+        role="log"
+        aria-live="polite"
+        aria-relevant="additions"
+      >
         {messages.map((msg, i) => (
           <div
             className={`chat-msg ${msg.role === "user" ? "user" : ""}`}
@@ -627,8 +658,13 @@ export default function ChatPanel({
                   width={230}
                   lastMove={msg.lastMove}
                   arrows={msg.arrows || (msg.arrow ? [msg.arrow] : null)}
+                  // Мини-доска подсказки развёрнута так же, как большая:
+                  // иначе та же стрелка Stockfish или Maia3 смотрит в другую
+                  // сторону и «не совпадает с подсказкой под доской».
+                  orientation={boardOrientation}
                 />
               )}
+              {msg.action && <button type="button" className="msg-action-btn" onClick={onOpenExplorer}>{msg.action}</button>}
             </div>
           </div>
         ))}

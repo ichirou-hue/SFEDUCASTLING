@@ -51,8 +51,10 @@
   background: linear-gradient(180deg, rgba(253, 250, 243, 0.97), rgba(247, 242, 232, 0.95));
   border-bottom-color: rgba(160, 124, 54, 0.26);
   box-shadow: 0 6px 24px rgba(48, 65, 52, 0.08);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  /* Без backdrop-filter: он создаёт containing block, и вложенная мобильная
+     навигация с position: fixed уезжает наверх шапки вместо низа экрана. */
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 /* Логотип уже нарисован тёмно-коричневым, фильтр тёмной темы не нужен. */
@@ -470,7 +472,6 @@
    ========================================================================= */
 
 :root[data-theme="light"] .user-profile-card,
-:root[data-theme="light"] .user-profile-rating-section,
 :root[data-theme="light"] .user-profile-progress-section,
 :root[data-theme="light"] .user-profile-section,
 :root[data-theme="light"] .admin-card,
@@ -554,37 +555,6 @@
     color: var(--lt-gold-strong);
     background: rgba(169, 133, 63, 0.14);
   }
-}
-
-/* =========================================================================
-   ЛЕГЕНДА СРАВНЕНИЯ ПОД ДОСКОЙ
-   -------------------------------------------------------------------------
-   Базовые стили уже светлые; здесь повторяем их через токены, чтобы
-   карточка жила в той же палитре, что и остальные панели.
-   ========================================================================= */
-
-:root[data-theme="light"] .compare-card {
-  background: var(--lt-surface);
-  box-shadow:
-    inset 0 0 0 1px var(--lt-line-gold),
-    var(--lt-shadow);
-  color: var(--lt-ink);
-}
-
-:root[data-theme="light"] .compare-card__label {
-  color: var(--lt-gold-strong);
-}
-
-:root[data-theme="light"] .compare-card__note {
-  color: var(--lt-muted);
-}
-
-:root[data-theme="light"] .compare-card__dot--stockfish {
-  background: var(--lt-green);
-}
-
-:root[data-theme="light"] .compare-card__dot--maia {
-  background: #b4661f;
 }
 
 /* =========================================================================
@@ -850,6 +820,42 @@
   box-shadow: 0 2px 6px rgba(48, 65, 52, 0.08);
 }
 
+:root[data-theme="light"] .chat-msg .msg-action-btn {
+  border-color: rgba(160, 124, 54, 0.4);
+  background: rgba(255, 253, 248, 0.9);
+  color: var(--lt-ink);
+}
+
+:root[data-theme="light"] .chat-msg .msg-action-btn:hover {
+  border-color: rgba(160, 124, 54, 0.7);
+  background: #fffdf8;
+  box-shadow: 0 2px 6px rgba(48, 65, 52, 0.08);
+}
+
+/* Каталог дебютов: тёплая бумага и зелёные чернила, как у остальных
+   карточек светлой темы. */
+:root[data-theme="light"] .chat-catalog {
+  --catalog-surface: linear-gradient(145deg, #fffdf8 0%, #f9f4e9 100%);
+  --catalog-border: rgba(160, 124, 54, 0.45);
+  --catalog-shadow:
+    var(--lt-shadow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --catalog-ink: var(--lt-ink);
+  --catalog-ink-strong: var(--lt-ink-strong);
+  --catalog-muted: var(--lt-muted-2);
+  --catalog-gold: var(--lt-gold-strong);
+  --catalog-gold-soft: var(--lt-gold-soft);
+  --catalog-line: var(--lt-line-gold);
+  --catalog-hairline: rgba(160, 124, 54, 0.32);
+  --catalog-input: var(--lt-input);
+  --catalog-hover: rgba(131, 183, 135, 0.18);
+  --catalog-hover-border: rgba(63, 122, 81, 0.3);
+  --catalog-focus-border: var(--lt-green);
+  --catalog-focus-ring: rgba(63, 122, 81, 0.16);
+  --catalog-scroll: rgba(63, 122, 81, 0.45);
+  --catalog-error: #9a3f38;
+}
+
 /* =========================================================================
    РАЗБОР ПАРТИЙ
    -------------------------------------------------------------------------
@@ -992,6 +998,14 @@
   color: var(--lt-ink);
 }
 
+:root[data-theme="light"] .review-grade--brilliant {
+  border-color: rgba(32, 140, 163, 0.42);
+  background: #e2f7fb;
+  color: #0d5f70;
+  box-shadow: 0 0 10px rgba(58, 217, 255, 0.18);
+  animation: review-grade-enter 0.48s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
 :root[data-theme="light"] .review-grade--best {
   border-color: rgba(73, 148, 94, 0.35);
   background: #e4f4e7;
@@ -1107,4 +1121,40 @@
 
 :root[data-theme="light"] .review-local-games span {
   color: var(--lt-muted);
+}
+
+/* График оценки партии: бумажная палитра вместо тёмной. */
+:root[data-theme="light"] .review-chart-current {
+  border-color: var(--lt-line-gold);
+  background: var(--lt-gold-soft);
+  color: var(--lt-gold-strong);
+}
+
+:root[data-theme="light"] .review-chart-grid {
+  stroke: rgba(63, 122, 81, 0.14);
+}
+
+:root[data-theme="light"] .review-chart-axis {
+  fill: #6c7a72;
+}
+
+:root[data-theme="light"] .review-chart-tick {
+  stroke: #9aa8a0;
+}
+
+:root[data-theme="light"] .review-chart-guide {
+  stroke: rgba(160, 124, 54, 0.45);
+}
+
+:root[data-theme="light"] .review-chart-point {
+  fill: var(--lt-gold);
+}
+
+:root[data-theme="light"] .review-chart-point.is-selected {
+  fill: var(--lt-gold-strong);
+  stroke: #fffdf8;
+}
+
+:root[data-theme="light"] .review-chart-empty {
+  fill: var(--lt-muted-2);
 }

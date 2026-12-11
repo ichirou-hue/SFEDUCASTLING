@@ -6,15 +6,17 @@
 и средним гармоническим по ходам этапа: одно грубое зедение не должно
 растворяться в длинном списке спокойных ходов.
 
-Ходы из уже решённых позиций не учитываются. Когда партия выиграна или
-проиграна, вероятность победы упирается в предел, и любой ход выглядит
-безупречным. Раньше из-за этого эндшпиль показывал 95-98 % даже в
-партиях, проигранных ещё в дебюте.
+В решённых позициях (порог - 15 % вероятности победы) падение шансов
+не видно: у предела любой ход выглядит безупречным. Поэтому такие ходы
+оцениваются по потере в сантипешках, а не по вероятности победы. Иначе
+эндшпиль выигранной партии показывал 95-98 %, а в проигранной партии
+этап вообще оставался без процента: живых ходов набиралось меньше трёх.
 
-Порог решённой позиции - 15 % вероятности победы. При пяти процентах на
-живых партиях в миттельшпиле оставались только ходы из безнадёжных
-позиций, и этап показывал 94 %, хотя всё было потеряно в дебюте: в
-проигранной позиции почти любой ход сохраняет и без того низкие шансы.
+Шкалы не смешиваются внутри хода: живой ход меряется вероятностью
+победы, ход в решённой позиции - сантипешками. В среднем по этапу обе
+шкалы дают проценты точности, поэтому этап получает оценку в любом
+случае, а ``moves_decided`` показывает, сколько ходов посчитано второй
+шкалой.
 """
 
 from __future__ import annotations
@@ -28,7 +30,9 @@ from sqlalchemy.orm import selectinload
 
 from backend.analysis.win_probability import (
     DECIDED_WIN_PERCENT,
+    accuracy_by_loss,
     classify,
+    classify_by_loss,
     is_decided,
     move_accuracy,
     player_win_percent,
@@ -89,8 +93,11 @@ def _phase_for_position(fen: str, move_no: int) -> str:
     return "middlegame"
 
 
-def _evaluation_pair(move) -> tuple[float, float] | None:
-    """Пара (вероятность до, вероятность после) для хода игрока.
+def _move_measure(move) -> tuple[float, str, bool] | None:
+    """Точность, класс и признак решённой позиции для хода игрока.
+
+    Живой ход меряется падением вероятности победы, ход в решённой
+    позиции - потерей в сантипешках: у предела шансов падение не видно.
 
     ``None`` - оценок нет или они записаны старой моделью.
     """
@@ -101,9 +108,20 @@ def _evaluation_pair(move) -> tuple[float, float] | None:
         return None
 
     turn = chess.WHITE if move.turn == "w" else chess.BLACK
+    ev_before = float(move.ev_before)
+    ev_after = float(move.ev_after)
+    win_before = player_win_percent(ev_before, turn)
+    win_after = player_win_percent(ev_after, turn)
+
+    if is_decided(win_before):
+        sign = 1.0 if turn == chess.WHITE else -1.0
+        loss_cp = max(0.0, (ev_before - ev_after) * sign)
+        return accuracy_by_loss(loss_cp), classify_by_loss(loss_cp), True
+
     return (
-        player_win_percent(float(move.ev_before), turn),
-        player_win_percent(float(move.ev_after), turn),
+        move_accuracy(win_before, win_after),
+        classify(win_before, win_after),
+        False,
     )
 
 
@@ -150,21 +168,18 @@ def build_phase_accuracy(games: Iterable) -> dict:
             row = counters[phase]
             row["moves_total"] += 1
 
-            pair = _evaluation_pair(move)
-            if pair is None:
+            measure = _move_measure(move)
+            if measure is None:
                 row["moves_without_eval"] += 1
                 continue
 
-            win_before, win_after = pair
+            accuracy, classification, decided = measure
             row["moves_evaluated"] += 1
-
-            if is_decided(win_before):
+            if decided:
                 row["moves_decided"] += 1
-                continue
 
-            classification = classify(win_before, win_after)
             row["quality"][classification] += 1
-            row["accuracies"].append(move_accuracy(win_before, win_after))
+            row["accuracies"].append(accuracy)
 
     phases = []
     for phase, label in PHASES:
@@ -190,9 +205,11 @@ def build_phase_accuracy(games: Iterable) -> dict:
             "accuracy": (
                 "Точность по падению вероятности победы (модель Lichess): "
                 "середина среднего и гармонического среднего по ходам этапа. "
-                "Ходы в решённых позициях (вероятность победы ниже 15 % или "
-                "выше 85 %) не учитываются - в них качество хода ни о чём не "
-                "говорит. Меньше трёх таких ходов на этап - процент не строится."
+                "В решённых позициях (вероятность победы ниже 15 % или выше "
+                "85 %) падение шансов не видно, поэтому там ход оценивается "
+                "потерей в сантипешках: ошибки в выигранной или проигранной "
+                "позиции видны, а спокойные ходы не завышают этап. Меньше трёх "
+                "ходов на этап - процент не строится."
             ),
             "opening_full_moves": 10,
             "endgame": "После 10-го хода, если ферзи сняты или осталось не более 13 очков фигур (без пешек и королей).",
@@ -205,7 +222,7 @@ async def load_user_phase_accuracy(db: AsyncSession, *, user_id: int) -> dict:
     games = await db.scalars(
         select(Game)
         .options(selectinload(Game.moves))
-        .where(Game.user_id == user_id, Game.result.in_(VALID_RESULTS))
+        .where(Game.user_id == user_id, Game.engine != "pvp", Game.result.in_(VALID_RESULTS))
         .order_by(Game.created_at, Game.id)
     )
     return build_phase_accuracy(games.all())

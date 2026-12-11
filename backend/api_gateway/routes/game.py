@@ -31,7 +31,11 @@ from backend.api_gateway.state import (
     stockfish_lock,
 )
 from backend.services.game_recorder import record_game
-from backend.services.game_review import EngineUnavailable, review_game
+from backend.services.game_review import (
+    EngineUnavailable,
+    review_both_sides,
+    review_game,
+)
 from backend.services.gigacoin_service import (
     MAIA_DRAW_COINS,
     MAIA_FAIR_GAP,
@@ -39,6 +43,8 @@ from backend.services.gigacoin_service import (
     MAIA_LOSS_COINS,
     award_gigacoins,
     charge_maia_loss,
+    maia_loss_penalty,
+    maia_win_reward,
 )
 from backend.models.game import Game
 from backend.models.user import User
@@ -556,7 +562,7 @@ def _verified_maia_result(req: FinishGameRequest) -> str | None:
 
 
 def _verified_maia_loss(req: FinishGameRequest) -> bool:
-    if req.engine != "maia3" or req.elo not in MAIA_LOSS_COINS:
+    if req.engine != "maia3" or maia_loss_penalty(req.elo) <= 0:
         return False
     expected = "0-1" if req.player_color == "w" else "1-0"
     if req.result != expected or req.status not in ("resigned", "checkmate"):
@@ -633,21 +639,42 @@ async def local_game_history(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Все сохранённые партии текущего пользователя против бота."""
+    """Сохранённые партии пользователя против бота и завершённые PvP-партии."""
+    is_pvp_participant = or_(
+        Game.meta["white_user_id"].as_integer() == user.id,
+        Game.meta["black_user_id"].as_integer() == user.id,
+    )
     games = (await db.scalars(
         select(Game)
         .options(selectinload(Game.moves))
-        .where(Game.user_id == user.id, Game.engine == "maia3")
+        .where(
+            or_(
+                and_(Game.user_id == user.id, Game.engine == "maia3"),
+                and_(Game.engine == "pvp", is_pvp_participant),
+            )
+        )
         .order_by(Game.id.desc())
     )).all()
-    return [{
-        "id": game.id,
-        "played_at": game.created_at,
-        "elo": game.elo,
-        "result": game.result,
-        "player_color": "w" if game.white == "player" else "b",
-        "moves": [move.uci for move in game.moves],
-    } for game in games]
+    history = []
+    for game in games:
+        meta = game.meta or {}
+        is_pvp = game.engine == "pvp"
+        player_color = (
+            "w" if meta.get("white_user_id") == user.id else "b"
+        ) if is_pvp else ("w" if game.white == "player" else "b")
+        history.append({
+            "id": game.id,
+            "played_at": game.created_at,
+            "elo": game.elo,
+            "result": game.result,
+            "player_color": player_color,
+            "engine": game.engine,
+            "opponent": (meta.get("black_name") if player_color == "w" else meta.get("white_name")) if is_pvp else None,
+            "white": meta.get("white_name", game.white),
+            "black": meta.get("black_name", game.black),
+            "moves": [move.uci for move in game.moves],
+        })
+    return history
 
 
 @router.post("/api/game/finish")
@@ -680,14 +707,20 @@ async def finish_game(
         player_drew = verified_result == "1/2-1/2"
         player_rating = int(user.elo or user.rating_estimate or 1000)
         fair_level = req.elo is not None and req.elo + MAIA_FAIR_GAP >= player_rating
-        requested_coins = MAIA_WIN_COINS.get(req.elo, 0) if player_won else MAIA_DRAW_COINS if player_drew else 0
+        requested_coins = (
+            maia_win_reward(req.elo)
+            if player_won
+            else MAIA_DRAW_COINS
+            if player_drew
+            else 0
+        )
         if requested_coins and fair_level:
             coins_earned += await award_gigacoins(db, user, "maia_game", ref, requested_coins)
         if verified_loss:
             loss_ref = hashlib.sha256(
                 f"{req.engine}:{req.elo}:{req.player_color}:{','.join(req.moves)}:{req.result}:{req.status}".encode("utf-8")
             ).hexdigest()
-            coins_earned -= await charge_maia_loss(db, user, loss_ref, MAIA_LOSS_COINS[req.elo])
+            coins_earned -= await charge_maia_loss(db, user, loss_ref, maia_loss_penalty(req.elo))
         if verified_result is not None or verified_loss:
             await db.commit()
 
@@ -823,14 +856,22 @@ def review_finished_game(req: GameReviewRequest):
     а точность и классификация считаются только по ходам игрока. Звёзды
     ограничены результатом: победа - до 3, ничья - до 2, поражение - до 1.
     Запрос синхронный, поэтому FastAPI выполняет его в пуле потоков: разбор
-    партии на 40 ходов занимает до 40 секунд, и фронтенд показывает
-    индикатор ожидания.
+    партии на 60 ходов занимает до 40 секунд, и фронтенд показывает
+    индикатор ожидания. С ``both_sides`` оба отчёта строятся за один
+    проход движка.
     """
     if not req.moves:
         raise HTTPException(status_code=400, detail="Нет ходов для разбора")
 
     try:
-        return review_game(req.moves, player_color=req.player_color)
+        if req.both_sides:
+            return review_both_sides(req.moves, start_fen=req.start_fen)
+
+        return review_game(
+            req.moves,
+            player_color=req.player_color,
+            start_fen=req.start_fen,
+        )
     except EngineUnavailable:
         raise HTTPException(
             status_code=503,

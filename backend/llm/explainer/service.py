@@ -55,10 +55,14 @@ def explain_move(
     fen_before = board.fen()
 
     # ========================================================
-    # ХОД ПОЛЬЗОВАТЕЛЯ - только для API-ответа
+    # ХОД, КОТОРЫЙ ОБЪЯСНЯЕМ
     # ========================================================
+    # Вызывающий может передать конкретный ход (стрелка подсказки на доске).
+    # Тогда объясняем именно его: два поиска разной глубины дают в одной
+    # позиции разные ходы, и текст подсказки расходился со стрелкой.
     actual_played_move = played_move or getattr(req, "move", None)
     played_move_info = None
+    played_chess_move = None
 
     if actual_played_move:
         try:
@@ -80,7 +84,7 @@ def explain_move(
         played_move_info = _move_info(board, played_chess_move)
 
     # ========================================================
-    # STOCKFISH - единственный источник объясняемого хода
+    # STOCKFISH - источник оценки и запасной лучший ход
     # ========================================================
     stockfish = _stockfish_analysis(board)
     if not stockfish.get("available"):
@@ -91,30 +95,33 @@ def explain_move(
             "stockfish": stockfish,
         }
 
-    stockfish_move_info = stockfish.get("best_move")
-    if not stockfish_move_info:
-        return {
-            "ok": False,
-            "error": "Stockfish не вернул лучший ход.",
-            "played_move": played_move_info,
-            "stockfish": stockfish,
-        }
+    if played_chess_move is not None:
+        explained_move = played_chess_move
+    else:
+        best_move_info = stockfish.get("best_move")
+        if not best_move_info:
+            return {
+                "ok": False,
+                "error": "Stockfish не вернул лучший ход.",
+                "played_move": played_move_info,
+                "stockfish": stockfish,
+            }
 
-    try:
-        stockfish_move = chess.Move.from_uci(stockfish_move_info["uci"])
-    except (ValueError, KeyError):
-        return {
-            "ok": False,
-            "error": "Stockfish вернул некорректный ход.",
-        }
+        try:
+            explained_move = chess.Move.from_uci(best_move_info["uci"])
+        except (ValueError, KeyError):
+            return {
+                "ok": False,
+                "error": "Stockfish вернул некорректный ход.",
+            }
 
-    if stockfish_move not in board.legal_moves:
+    if explained_move not in board.legal_moves:
         return {
             "ok": False,
             "error": "Ход Stockfish отсутствует среди легальных ходов.",
         }
 
-    stockfish_move_info = _move_info(board, stockfish_move)
+    stockfish_move_info = _move_info(board, explained_move)
     if stockfish_move_info is None:
         return {
             "ok": False,
@@ -125,23 +132,23 @@ def explain_move(
     # ПОЗИЦИЯ ПОСЛЕ ХОДА + ПРОВЕРЕННЫЕ ФАКТЫ
     # ========================================================
     board_after = board.copy()
-    board_after.push(stockfish_move)
+    board_after.push(explained_move)
     fen_after = board_after.fen()
 
     move_facts = _move_facts(
         board_before=board,
         board_after=board_after,
-        move=stockfish_move,
+        move=explained_move,
     )
     position_facts = _position_change_facts(
         board_before=board,
         board_after=board_after,
-        move=stockfish_move,
+        move=explained_move,
     )
     derived_facts = _build_derived_explanation_facts(
         board_before=board,
         board_after=board_after,
-        move=stockfish_move,
+        move=explained_move,
     )
 
     print("[ChessExplainer] === STOCKFISH MOVE ===")
@@ -166,13 +173,13 @@ def explain_move(
     }
     same_as_maia3 = (
         maia_move is not None
-        and maia_move == stockfish_move
+        and maia_move == explained_move
     )
 
     deterministic_explanation = _deterministic_explanation(
         board_before=board,
         board_after=board_after,
-        move=stockfish_move,
+        move=explained_move,
         facts=move_facts,
     )
 

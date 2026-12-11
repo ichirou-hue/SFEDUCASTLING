@@ -200,21 +200,21 @@
   color: var(--sf-muted);
 }
 
-/* Жетон игрока: слева свой зелёный тон, справа - нейтральный тёмный. */
+/* Жетон игрока: сверху соперник (нейтральный тёмный), снизу свой зелёный тон. */
 :root[data-theme="dark"] .player-info {
   background: linear-gradient(
-    90deg,
-    rgba(102, 180, 128, 0.22) 0%,
-    rgba(102, 180, 128, 0.08) 45%,
-    rgba(246, 244, 239, 0.05) 55%,
-    rgba(246, 244, 239, 0.05) 100%
+    180deg,
+    rgba(246, 244, 239, 0.05) 0%,
+    rgba(246, 244, 239, 0.05) 46%,
+    rgba(102, 180, 128, 0.08) 54%,
+    rgba(102, 180, 128, 0.22) 100%
   );
   border-color: var(--sf-line);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 :root[data-theme="dark"] .vs-text {
-  background: rgba(246, 244, 239, 0.07);
+  background: var(--sf-soft);
   border-color: var(--sf-line-strong);
   box-shadow: none;
   color: var(--sf-gold);
@@ -282,34 +282,6 @@
 :root[data-theme="dark"] .board-wrapper .player-name,
 :root[data-theme="dark"] .board-wrapper .bot-name {
   color: var(--sf-ink);
-}
-
-/* Легенда сравнения ходов под доской: та же тёмная поверхность и
-   золотая окантовка, что у истории ходов и карточки уровней Maia. */
-:root[data-theme="dark"] .compare-card {
-  background: var(--sf-surface-raised);
-  box-shadow:
-    inset 0 0 0 1px var(--sf-line-strong),
-    0 12px 30px rgba(0, 0, 0, 0.26);
-  color: var(--sf-ink);
-}
-
-:root[data-theme="dark"] .compare-card__label {
-  color: var(--sf-gold);
-}
-
-:root[data-theme="dark"] .compare-card__note {
-  color: var(--sf-muted);
-}
-
-:root[data-theme="dark"] .compare-card__dot--stockfish {
-  background: var(--sf-green);
-  box-shadow: 0 0 0 3px var(--sf-green-soft);
-}
-
-:root[data-theme="dark"] .compare-card__dot--maia {
-  background: #e8b07a;
-  box-shadow: 0 0 0 3px rgba(232, 176, 122, 0.14);
 }
 
 :root[data-theme="dark"] .board-wrapper .player-rating,
@@ -774,6 +746,43 @@
   box-shadow: none;
 }
 
+:root[data-theme="dark"] .chat-msg .msg-action-btn {
+  border-color: var(--sf-line);
+  background: var(--sf-soft);
+  color: var(--sf-gold);
+}
+
+:root[data-theme="dark"] .chat-msg .msg-action-btn:hover {
+  border-color: var(--sf-line-strong);
+  background: var(--sf-soft-2);
+  box-shadow: none;
+}
+
+/* Каталог дебютов: та же тёмная поверхность, что у панели чата, золотые
+   коды ECO и мятный акцент при наведении. Переопределяем только токены -
+   структура и геометрия живут в style.css. */
+:root[data-theme="dark"] .chat-catalog {
+  --catalog-surface: linear-gradient(145deg, #0a191c 0%, #071316 100%);
+  --catalog-border: var(--sf-line-strong);
+  --catalog-shadow:
+    0 22px 52px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(246, 244, 239, 0.05);
+  --catalog-ink: var(--sf-ink);
+  --catalog-ink-strong: var(--sf-ink-strong);
+  --catalog-muted: var(--sf-muted-2);
+  --catalog-gold: var(--sf-gold);
+  --catalog-gold-soft: var(--sf-gold-soft);
+  --catalog-line: var(--sf-line);
+  --catalog-hairline: rgba(213, 180, 118, 0.24);
+  --catalog-input: var(--sf-input);
+  --catalog-hover: var(--sf-green-soft);
+  --catalog-hover-border: rgba(141, 199, 155, 0.32);
+  --catalog-focus-border: var(--sf-gold);
+  --catalog-focus-ring: rgba(213, 180, 118, 0.16);
+  --catalog-scroll: rgba(155, 208, 166, 0.5);
+  --catalog-error: var(--sf-error);
+}
+
 /* =========================================================================
    ЗАДАЧИ
    ========================================================================= */
@@ -791,6 +800,35 @@
 :root[data-theme="dark"] .puzzle-nav-index,
 :root[data-theme="dark"] .puzzle-rating {
   color: var(--sf-muted-2);
+}
+
+:root[data-theme="dark"] .puzzle-daily-badge {
+  border-color: rgba(214, 178, 104, .5);
+  background: rgba(214, 178, 104, .14);
+  color: var(--sf-gold-bright);
+}
+
+:root[data-theme="dark"] .puzzle-daily-note {
+  border-color: rgba(214, 178, 104, .35);
+  background: rgba(214, 178, 104, .08);
+}
+
+:root[data-theme="dark"] .puzzle-daily-note-text {
+  color: var(--sf-muted-2);
+}
+
+:root[data-theme="dark"] .puzzle-daily-note-text b,
+:root[data-theme="dark"] .puzzle-daily-note-btn {
+  color: var(--sf-gold-bright);
+}
+
+:root[data-theme="dark"] .puzzle-daily-note-btn {
+  border-color: rgba(214, 178, 104, .5);
+}
+
+:root[data-theme="dark"] .puzzle-daily-note-btn:hover,
+:root[data-theme="dark"] .puzzle-daily-note-btn:focus-visible {
+  background: rgba(214, 178, 104, .16);
 }
 
 :root[data-theme="dark"] .puzzle-theme-name,
@@ -825,7 +863,6 @@
 }
 
 :root[data-theme="dark"] .puzzle-theme-label,
-:root[data-theme="dark"] .puzzle-quick-stat span,
 :root[data-theme="dark"] .puzzle-mode-card p,
 :root[data-theme="dark"] .puzzle-mode-level,
 :root[data-theme="dark"] .puzzle-mode-difficulty {
@@ -862,22 +899,25 @@
   box-shadow: 0 0 0 4px rgba(213, 180, 118, .24);
 }
 
-:root[data-theme="dark"] .puzzle-moves-summary,
-:root[data-theme="dark"] .puzzle-quick-stat {
+:root[data-theme="dark"] .puzzle-stat {
   border-color: var(--sf-line);
   background: var(--sf-soft-2);
   color: var(--sf-muted);
 }
 
-:root[data-theme="dark"] .puzzle-moves-left-count {
-  color: var(--sf-blue);
-}
-
-:root[data-theme="dark"] .puzzle-quick-stat strong {
+:root[data-theme="dark"] .puzzle-stat strong {
   color: var(--sf-ink-strong);
 }
 
-:root[data-theme="dark"] .puzzle-quick-stat strong.puzzle-streak-value--hot {
+:root[data-theme="dark"] .puzzle-stat strong.puzzle-moves-left-count {
+  color: var(--sf-blue);
+}
+
+:root[data-theme="dark"] .puzzle-stat span {
+  color: var(--sf-muted-2);
+}
+
+:root[data-theme="dark"] .puzzle-stat strong.puzzle-streak-value--hot {
   color: #ffbd74;
 }
 
@@ -917,22 +957,17 @@
   color: var(--sf-ink);
 }
 
-:root[data-theme="dark"] .puzzle-result--success {
-  border-color: rgba(141, 199, 155, 0.4);
-  background: rgba(102, 180, 128, 0.16);
-  color: var(--sf-green);
+/* Плашка «неверный ход»: на тёмном фоне красный текст должен светлеть. */
+:root[data-theme="dark"] .puzzle-move-error {
+  border-color: rgba(211, 112, 91, 0.6);
+  background: rgba(24, 10, 8, 0.96);
+  color: #f0b6a8;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55);
 }
 
-:root[data-theme="dark"] .puzzle-result--error {
-  border-color: rgba(190, 106, 88, 0.4);
-  background: var(--sf-error-soft);
-  color: var(--sf-error);
-}
-
-:root[data-theme="dark"] .puzzle-result--hint {
-  border-color: var(--sf-line);
-  background: var(--sf-gold-soft);
-  color: var(--sf-gold-bright);
+:root[data-theme="dark"] .puzzle-move-error-icon {
+  background: rgba(211, 112, 91, 0.9);
+  color: #1a0f0c;
 }
 
 :root[data-theme="dark"] .puzzles-loading,
@@ -1409,7 +1444,6 @@
 }
 
 :root[data-theme="dark"] .user-profile-card,
-:root[data-theme="dark"] .user-profile-rating-section,
 :root[data-theme="dark"] .user-profile-progress-section,
 :root[data-theme="dark"] .user-profile-section,
 :root[data-theme="dark"] .user-profile-empty {
@@ -1755,12 +1789,6 @@
   border-color: var(--sf-line);
   background: var(--sf-soft);
   color: var(--sf-gold);
-}
-
-:root[data-theme="dark"] .phase-accuracy__games {
-  border-color: rgba(246, 244, 239, 0.1);
-  background: var(--sf-soft);
-  color: var(--sf-muted);
 }
 
 :root[data-theme="dark"] .phase-accuracy__insight {
@@ -2547,4 +2575,107 @@ body::-webkit-scrollbar {
 
 :root[data-theme="dark"] .chess-accounts-section__error button:hover {
   background: var(--sf-error-soft);
+}
+
+/* --- Opening explorer (OpeningExplorer.jsx) --- */
+
+:root[data-theme="dark"] .opening-explorer-overlay {
+  background: rgba(0, 0, 0, 0.68);
+}
+
+:root[data-theme="dark"] .opening-explorer {
+  --oe-panel: #0b1a1d;
+  --oe-raised: #102326;
+  --oe-ink: #f6f4ef;
+  --oe-muted: rgba(246, 244, 239, 0.64);
+  --oe-line: rgba(213, 180, 118, 0.24);
+  --oe-line-strong: rgba(213, 180, 118, 0.46);
+  --oe-soft: rgba(246, 244, 239, 0.06);
+  --oe-hover: rgba(213, 180, 118, 0.12);
+  --oe-input: rgba(4, 11, 12, 0.55);
+  --oe-gold: #d5b476;
+  --oe-green: #9bd0a6;
+  --oe-error: #e8a094;
+  --oe-white-bar: #d8d2c4;
+  --oe-draw-bar: #7d7a70;
+  --oe-black-bar: #050b0c;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+}
+
+:root[data-theme="dark"] .opening-explorer-search input::placeholder {
+  color: rgba(246, 244, 239, 0.42);
+}
+
+/* --- Подтверждение отвязки аккаунта ---------------------------------- */
+
+:root[data-theme="dark"] .chess-unlink-backdrop {
+  background: rgba(2, 9, 11, 0.76);
+}
+
+:root[data-theme="dark"] .chess-unlink-dialog {
+  border-color: var(--sf-line-strong);
+  background: var(--sf-surface-raised);
+  color: var(--sf-ink);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme="dark"] .chess-unlink-dialog h2 {
+  color: var(--sf-ink-strong);
+}
+
+:root[data-theme="dark"] .chess-unlink-text {
+  color: var(--sf-muted);
+}
+
+:root[data-theme="dark"] .chess-unlink-account {
+  border-color: var(--sf-line);
+  background: var(--sf-soft);
+}
+
+:root[data-theme="dark"] .chess-unlink-account-icon {
+  background: var(--sf-soft-2);
+  color: var(--sf-green);
+}
+
+:root[data-theme="dark"] .chess-unlink-account-icon--chesscom {
+  background: var(--sf-gold-soft);
+  color: var(--sf-gold);
+}
+
+:root[data-theme="dark"] .chess-unlink-account-platform {
+  color: var(--sf-ink);
+}
+
+:root[data-theme="dark"] .chess-unlink-account strong {
+  color: var(--sf-ink-strong);
+}
+
+:root[data-theme="dark"] .chess-unlink-dialog__error {
+  border-color: rgba(190, 106, 88, 0.4);
+  background: var(--sf-error-soft);
+  color: var(--sf-error);
+}
+
+:root[data-theme="dark"] .chess-unlink-cancel {
+  border-color: var(--sf-gold-bright);
+  background: var(--sf-gold);
+  color: #141a16;
+}
+
+:root[data-theme="dark"] .chess-unlink-cancel:hover:not(:disabled) {
+  background: var(--sf-gold-bright);
+}
+
+:root[data-theme="dark"] .chess-unlink-confirm {
+  border-color: #b96c5e;
+  background: #853d36;
+  color: #fff8f1;
+}
+
+:root[data-theme="dark"] .chess-unlink-confirm:hover:not(:disabled) {
+  background: #a34a3f;
+}
+
+:root[data-theme="dark"] .chess-unlink-actions button:focus-visible {
+  outline-color: var(--sf-gold);
 }

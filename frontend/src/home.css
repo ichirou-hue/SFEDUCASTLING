@@ -15,6 +15,11 @@
 }
 .gigachess-logo {
   height:42px;
+  /* В SVG над словом есть корона, из-за неё прямоугольник картинки
+     выше букв. Центрируем именно надпись GIGACHESS по высоте шапки,
+     а не картинку целиком: сдвиг -11.5% равен смещению центра букв
+     внутри viewBox. */
+  transform: translateY(-11.5%);
   filter:brightness(0) saturate(100%) invert(77%) sepia(25%) saturate(575%) hue-rotate(2deg) brightness(88%) contrast(84%)
 }
 .top-nav {
@@ -199,6 +204,7 @@
 }
 .home-stats-guest__mark {
   display:grid;
+  position:relative;
   width:44px;
   height:44px;
   flex:0 0 44px;
@@ -208,6 +214,16 @@
   color:#d5b476;
   font-size:25px;
   background:rgba(213,180,118,.08)
+}
+.home-stats-guest__mark-glyph {
+  display:grid;
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  place-items:center;
+  line-height:1;
+  font-family:"Segoe UI Symbol","Noto Sans Symbols 2",sans-serif
 }
 .home-stats-guest .user-profile-kicker {
   color:#d5b476

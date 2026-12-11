@@ -1,5 +1,7 @@
 import { useId } from "react";
 import { Chessboard as ReactChessboard } from "react-chessboard";
+import useBoardAnnotations from "../useBoardAnnotations.js";
+import BoardAnnotationCircles from "./BoardAnnotationCircles.jsx";
 
 const PIECE_IMAGES = {
   wK: "/pieces/white_king.svg",
@@ -28,10 +30,14 @@ const MAIA_ORANGE = "rgba(220, 120, 20, 0.9)";
 
 export default function MiniBoard({
   fen,
+  // Пометки-кружки сбрасываются по смене позиции; для предпросмотра наведения
+  // доску можно перерисовывать, не теряя пометки (annotationsFen = позиция линии).
+  annotationsFen = fen,
   width = 220,
   lastMove = null,
   arrows = null,
   orientation = "white",
+  animationDuration = 0,
   arePiecesDraggable = false,
   onPieceDrop,
 }) {
@@ -41,6 +47,9 @@ export default function MiniBoard({
    * фигуру, которую перетаскивают на главной доске (см. Chessboard.jsx).
    */
   const boardId = useId();
+  const { circles, toggleCircle, handleBoardMouseDown } = useBoardAnnotations({
+    fen: annotationsFen,
+  });
 
   const customSquareStyles = {};
 
@@ -58,14 +67,15 @@ export default function MiniBoard({
     .map((a) => [a.from, a.to, a.color || (a.role === "maia" ? MAIA_ORANGE : STOCKFISH_GREEN)]);
 
   return (
-    <div className="chat-board">
+    <div className="chat-board" onMouseDown={handleBoardMouseDown}>
       <ReactChessboard
         id={boardId}
         position={fen}
         boardWidth={width}
         arePiecesDraggable={arePiecesDraggable}
         onPieceDrop={onPieceDrop}
-        animationDuration={0}
+        onSquareRightClick={toggleCircle}
+        animationDuration={animationDuration}
         boardOrientation={orientation}
         showBoardNotation={false}
         customNotationStyle={{
@@ -101,6 +111,11 @@ export default function MiniBoard({
           backgroundRepeat: "no-repeat",
           backgroundColor: "rgba(255, 255, 255, 0.75)",
         }}
+      />
+      <BoardAnnotationCircles
+        squares={circles}
+        boardWidth={width}
+        flipped={orientation === "black"}
       />
     </div>
   );

@@ -40,6 +40,7 @@ if exist maia3\pyproject.toml (
 rem 3. Configuration
 if not exist .env (
     >.env echo DATABASE_URL=sqlite+aiosqlite:///./backend.db
+    python -c "import secrets; print('JWT_SECRET_KEY=' + secrets.token_hex(32))" >> .env
     echo Created .env with the local SQLite database
 )
 

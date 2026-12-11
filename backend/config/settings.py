@@ -120,12 +120,11 @@ class DatabaseSettings(BaseSettings):
 
 
 class AuthSettings(BaseSettings):
-    """JWT и долговременные пользовательские сессии.
+    """JWT and per-role idle sessions.
 
-    Access-токен живёт 7 дней, refresh-токен - 90 дней. При успешном
-    refresh выдаётся новая пара токенов, поэтому активная сессия скользящая:
-    пока пользователь возвращается в приложение хотя бы раз в 90 дней,
-    повторный ввод пароля не требуется.
+    Токены могут иметь долгий технический TTL, но сессия прекращается
+    после 15/60 минут без подтверждённых действий в UI. Фоновое обновление
+    access/refresh не продлевает пользовательскую активность.
     """
 
     model_config = SettingsConfigDict(
@@ -138,6 +137,9 @@ class AuthSettings(BaseSettings):
     jwt_secret: str = Field("dev-key-change-me", alias="JWT_SECRET_KEY")
     access_token_ttl_min: int = Field(60 * 24 * 7, alias="ACCESS_TOKEN_TTL_MIN")  # 7 суток
     refresh_token_ttl_days: int = Field(90, alias="REFRESH_TOKEN_TTL_DAYS")
+    # Без реальных действий на сайте; refresh JWT и фоновые GET не продлевают сессию.
+    admin_idle_timeout_min: int = Field(15, alias="ADMIN_IDLE_TIMEOUT_MIN", ge=1)
+    learner_idle_timeout_min: int = Field(60, alias="LEARNER_IDLE_TIMEOUT_MIN", ge=1)
 
     # --- Защита входа от перебора пароля ---
     # Жёсткий предел частоты запросов к /api/auth/login (slowapi): после
@@ -229,6 +231,10 @@ class Settings(BaseSettings):
 
 env_path = BASE_DIR / ".env"
 settings = Settings()
+
+# Публично известный дефолт JWT-секрета. Сервер отказывается стартовать,
+# если подпись идёт этим значением (кроме явного ALLOW_INSECURE_JWT=1).
+INSECURE_JWT_SECRET = "dev-key-change-me"
 
 print("[Config] BASE_DIR:", BASE_DIR)
 print("[Config] .env exists:", (BASE_DIR / ".env").exists())

@@ -11,9 +11,10 @@ import {
   fetchTrainingProgress,
   fetchTrainingTask,
 } from "../api.js";
-import copyText from "../clipboard.js";
 import SiteFooter from "./SiteFooter.jsx";
 import RatingBandProgress from "./RatingBandProgress.jsx";
+import useBoardAnnotations from "../useBoardAnnotations.js";
+import BoardAnnotationCircles from "./BoardAnnotationCircles.jsx";
 import { getCheckState, getKingCheckStyle } from "../chessStatus.js";
 import { playMoveSound } from "../moveSound.js";
 import "./LearningCrossLinks.css";
@@ -102,6 +103,17 @@ function ProgressBar({ value, label }) {
   );
 }
 
+// Как ходит фигура - подсказка для заданий «отметьте все ходы», когда
+// в данных курса не задан собственный текст подсказки.
+const PIECE_HINTS = {
+  P: "Пешка ходит вперёд на одну клетку (из начальной позиции - сразу на две), а бьёт по диагонали вперёд.",
+  N: "Конь ходит буквой «Г»: две клетки в одном направлении и одна в перпендикулярном, и перепрыгивает фигуры.",
+  B: "Слон ходит по диагоналям на любое число клеток, не перепрыгивая фигуры.",
+  R: "Ладья ходит по вертикалям и горизонталям на любое число клеток.",
+  Q: "Ферзь ходит как ладья и слон вместе: по вертикали, горизонтали и диагонали.",
+  K: "Король ходит на одну клетку в любом направлении.",
+};
+
 function getTaskHint(task) {
   if (!task) return "";
 
@@ -111,7 +123,12 @@ function getTaskHint(task) {
   }
 
   if (task.task_type === "select_squares") {
+    const piece = task.payload?.piece;
+    const pieceRule = piece ? PIECE_HINTS[piece] : "";
     const source = task.source_square ? ` с клетки ${task.source_square}` : "";
+    if (pieceRule) {
+      return `${pieceRule} Перечислите клетки${source}, на которые фигура может пойти или взять.`;
+    }
     return `Начните${source}: вспомните форму хода фигуры и учитывайте препятствия и занятые клетки.`;
   }
 
@@ -182,8 +199,6 @@ export default function TrainingPage({ user, onRegister }) {
   // Какое задание уже открыто по deep link: защищает от повторного запуска
   // эффекта (StrictMode, обновление user/модулей) и зацикливания navigate.
   const openingTaskRef = useRef(null);
-  // Плашка «ссылка скопирована» под теорией урока.
-  const [shareNotice, setShareNotice] = useState(null);
   // Слаг модуля, который реально открыт сейчас. Нужен против гонки в
   // backToModules: navigate("/training") + setSelectedModule(null) могут
   // отрендериться раньше, чем обновится searchParams, и эффект автооткрытия
@@ -229,6 +244,9 @@ export default function TrainingPage({ user, onRegister }) {
 
   const currentTask = visibleTasks[taskIndex] || null;
   const boardPosition = boardFen || currentTask?.fen || null;
+  const { circles, toggleCircle, handleBoardMouseDown } = useBoardAnnotations({
+    fen: boardPosition,
+  });
   const checkState = useMemo(
     () => getCheckState(boardPosition),
     [boardPosition],
@@ -303,8 +321,9 @@ export default function TrainingPage({ user, onRegister }) {
       : null;
 
   // Конь-маршрутчик на тропинке модулей: сидит над первым непройденным
-  // модулем (изначально - над первым). Когда модуль закрывается, конь
-  // перепрыгивает на следующий. Всё пройдено - отдыхает над последним.
+  // доступным модулем. При нулевом прогрессе, в том числе до заполнения
+  // анкеты, конь остаётся у начала пути; если незавершённых доступных модулей
+  // нет после прогресса, он отдыхает у последнего.
   const currentModuleIndex = useMemo(() => {
     if (modules.length === 0) return -1;
     const index = modules.findIndex((module) => {
@@ -313,7 +332,12 @@ export default function TrainingPage({ user, onRegister }) {
       if (!moduleProgress || !moduleProgress.tasks_total) return true;
       return moduleProgress.tasks_solved < moduleProgress.tasks_total;
     });
-    return index === -1 ? modules.length - 1 : index;
+    if (index !== -1) return index;
+
+    const hasSolvedCourseTasks = modules.some((module) =>
+      Number(moduleProgressBySlug.get(module.slug)?.tasks_solved || 0) > 0,
+    );
+    return hasSolvedCourseTasks ? modules.length - 1 : 0;
   }, [modules, moduleProgressBySlug]);
 
   const modulesPathRef = useRef(null);
@@ -530,18 +554,32 @@ export default function TrainingPage({ user, onRegister }) {
   useEffect(() => {
     const updateSize = () => {
       const isMobile = window.matchMedia("(max-width: 760px)").matches;
+      const isDesktop = window.matchMedia("(min-width: 1101px)").matches;
       const boardColumn = document.querySelector(".training-board-column");
-      const availableWidth = isMobile
-        ? (boardColumn?.clientWidth || window.innerWidth - 24) - 30
-        : window.innerWidth - 720;
-      const availableHeight = Math.max(320, window.innerHeight - 180);
-      setBoardWidth(Math.max(isMobile ? 240 : 320, Math.min(540, availableWidth, availableHeight)));
+      const availableWidth = Math.max(
+        0,
+        (boardColumn?.clientWidth || window.innerWidth - 24) - 30,
+      );
+      const branchBanner = boardColumn?.querySelector(".training-branch-banner");
+      const boardColumnOverhead = branchBanner
+        ? branchBanner.offsetHeight + 54
+        : 42;
+      const availableHeight = isDesktop && boardColumn?.clientHeight
+        ? Math.max(320, boardColumn.clientHeight - boardColumnOverhead)
+        : Math.max(320, window.innerHeight - 180);
+      const maxBoardWidth = isMobile ? 540 : 690;
+      setBoardWidth(
+        Math.max(
+          isMobile ? 240 : 320,
+          Math.min(maxBoardWidth, availableWidth, availableHeight),
+        ),
+      );
     };
 
     updateSize();
     window.addEventListener("resize", updateSize);
     return () => window.removeEventListener("resize", updateSize);
-  }, [selectedModule?.slug, lesson?.id]);
+  }, [branchId, selectedModule?.slug, lesson?.id]);
 
   useEffect(() => {
     if (!currentTask) return;
@@ -572,19 +610,28 @@ export default function TrainingPage({ user, onRegister }) {
     return () => clearTimeout(timer);
   }, [taskResult?.correct, taskIndex, visibleTasks.length]);
 
-  // Подсказка для закрытого модуля. Без пройденного теста уровня рейтинга
-  // ещё нет, поэтому обещать «откроется при Elo N» неверно: сначала тест.
+  // Подсказка для закрытого модуля. Сначала проверяем анкету: до неё
+  // закрыты все модули, и обещать «откроется при Elo N» неверно. Без
+  // пройденного теста уровня рейтинга тоже ещё нет - сначала тест.
   const lockedModuleHint = useCallback(
-    (module) =>
-      user?.elo == null
+    (module) => {
+      if (user && user.onboarding_completed === false) {
+        return "Модуль откроется после заполнения анкеты";
+      }
+      return user?.elo == null
         ? `Модуль откроется после теста уровня: нужен Elo ${module.required_elo}+`
-        : `Откроется с Elo ${module.required_elo}+`,
-    [user?.elo],
+        : `Откроется с Elo ${module.required_elo}+`;
+    },
+    [user?.elo, user?.onboarding_completed],
   );
 
   const openModule = useCallback(async (module) => {
     if (!module.enabled) return;
     if (module.locked) {
+      if (user && user.onboarding_completed === false) {
+        setError("Обучение откроется после заполнения анкеты: она определяет стартовый уровень.");
+        return;
+      }
       setError(
         user?.elo == null
           ? `Модуль откроется после теста уровня: нужен рейтинг Elo ${module.required_elo} и выше.`
@@ -614,8 +661,8 @@ export default function TrainingPage({ user, onRegister }) {
     } finally {
       setLoading(false);
     }
-    // Текст ошибки зависит от наличия Elo, поэтому подписка на него.
-  }, [user?.elo]);
+    // Текст ошибки зависит от наличия Elo и анкеты, поэтому подписка на них.
+  }, [user?.elo, user?.onboarding_completed]);
 
   useEffect(() => {
     // При deep link на задание модуль открывает отдельный эффект ниже:
@@ -861,6 +908,12 @@ export default function TrainingPage({ user, onRegister }) {
   };
 
   const currentLessonIndex = lessons.findIndex((item) => item.id === lesson?.id);
+  const solvedLessonTaskCount = visibleTasks.filter((task) =>
+    solvedTaskIds.has(task.id),
+  ).length;
+  const lessonTaskProgress = visibleTasks.length
+    ? (solvedLessonTaskCount / visibleTasks.length) * 100
+    : 0;
   const navigateLesson = (delta) => {
     const target = lessons[currentLessonIndex + delta];
     if (target) openLesson(target.id);
@@ -999,17 +1052,6 @@ export default function TrainingPage({ user, onRegister }) {
     navigate(`/puzzles?topic=${encodeURIComponent(selectedModule.slug)}`);
   };
 
-  // Ссылка на текущее задание: открывает тот же урок и сразу нужный номер
-  // через deep link ?task=. id задания уникален, модуль и урок
-  // восстанавливаются на странице.
-  const handleCopyTaskLink = async () => {
-    if (!currentTask) return;
-    const url = `${window.location.origin}/training?task=${currentTask.id}`;
-    const copied = await copyText(url);
-    setShareNotice(copied ? "Ссылка скопирована" : "Не удалось скопировать");
-    window.setTimeout(() => setShareNotice(null), 2500);
-  };
-
   const submitMove = useCallback(
     (from, to) => {
       if (!currentTask || taskResult?.correct || checking) return;
@@ -1122,21 +1164,24 @@ export default function TrainingPage({ user, onRegister }) {
       }
       for (const square of legalMovesForSelected) {
         const targetPiece = game?.get(square);
-        styles[square] = targetPiece
+        const dotStyle = targetPiece
           ? {
               backgroundImage:
-                "radial-gradient(circle, transparent 48%, rgba(100,80,40,0.25) 50%, rgba(100,80,40,0.25) 80%, transparent 82%)",
+                "radial-gradient(circle, transparent 48%, rgba(20,50,33,0.4) 50%, rgba(20,50,33,0.4) 80%, transparent 82%)",
               backgroundPosition: "center",
               backgroundSize: "100% 100%",
               backgroundRepeat: "no-repeat",
             }
           : {
               backgroundImage:
-                "radial-gradient(circle, rgba(100,80,40,0.2) 15%, transparent 16%)",
+                "radial-gradient(circle, rgba(20,50,33,0.55) 15%, transparent 16%)",
               backgroundPosition: "center",
               backgroundSize: "100% 100%",
               backgroundRepeat: "no-repeat",
             };
+        // Не затираем подсветку клетки-источника/выбранных клеток:
+        // индикатор хода добавляется поверх неё.
+        styles[square] = { ...(styles[square] || {}), ...dotStyle };
       }
     }
 
@@ -1308,6 +1353,10 @@ export default function TrainingPage({ user, onRegister }) {
                       onClick={() => {
                         if (!module.enabled) return;
                         if (module.locked) {
+                          if (user && user.onboarding_completed === false) {
+                            setError("Обучение откроется после заполнения анкеты: она определяет стартовый уровень.");
+                            return;
+                          }
                           setError(
                             user?.elo == null
                               ? `Модуль откроется после теста уровня: нужен рейтинг Elo ${module.required_elo} и выше.`
@@ -1484,7 +1533,14 @@ export default function TrainingPage({ user, onRegister }) {
 
         <section className="training-module-header">
           <div className="training-module-header-icon">
-            {MODULE_ICONS[selectedModule.slug] || "♟"}
+            {MODULE_ICONS[selectedModule.slug] === "♘" ||
+            MODULE_ICONS[selectedModule.slug] === "♞" ? (
+              <span className="training-module-header-icon__glyph">
+                {MODULE_ICONS[selectedModule.slug]}
+              </span>
+            ) : (
+              MODULE_ICONS[selectedModule.slug] || "♟"
+            )}
           </div>
           <div>
             <div className="training-kicker">Учебный модуль</div>
@@ -1592,6 +1648,13 @@ export default function TrainingPage({ user, onRegister }) {
         <button type="button" className="training-back-btn" onClick={backToLessons}>
           ← Уроки модуля
         </button>
+        <button
+          type="button"
+          className="learning-crosslink"
+          onClick={openPuzzlesForCurrentTopic}
+        >
+          Проверить на пазлах этой темы
+        </button>
       </div>
 
       {error && <div className="training-global-error">{error}</div>}
@@ -1601,18 +1664,6 @@ export default function TrainingPage({ user, onRegister }) {
           <div className="training-kicker">{selectedModule.title}</div>
           <h2>{lesson.title}</h2>
           <p>{lesson.theory}</p>
-
-          <div className="training-share-row">
-            <button
-              type="button"
-              className="training-share-btn"
-              onClick={handleCopyTaskLink}
-              disabled={!currentTask}
-              title="Скопировать ссылку на текущее задание"
-            >
-              {shareNotice || "Скопировать ссылку на задание"}
-            </button>
-          </div>
 
           <div className="training-theory-navigation">
             <button
@@ -1747,16 +1798,29 @@ export default function TrainingPage({ user, onRegister }) {
               )}
             </div>
           )}
+
+          {visibleTasks.length > 0 && (
+            <div className="training-theory-summary">
+              <div className="training-theory-summary-head">
+                <span>Прогресс урока</span>
+                <strong>
+                  {solvedLessonTaskCount} / {visibleTasks.length}
+                </strong>
+              </div>
+              <ProgressBar
+                value={lessonTaskProgress}
+                label={`Выполнено заданий урока: ${solvedLessonTaskCount} из ${visibleTasks.length}`}
+              />
+              <p>
+                {solvedLessonTaskCount === visibleTasks.length
+                  ? "Все задания урока решены. Можно переходить дальше."
+                  : "Решайте задания на доске — верные ответы отмечаются в прогрессе."}
+              </p>
+            </div>
+          )}
         </aside>
 
         <main className="training-board-column">
-          <button
-            type="button"
-            className="learning-crosslink learning-crosslink--over-board"
-            onClick={openPuzzlesForCurrentTopic}
-          >
-            Проверить на пазлах этой темы
-          </button>
           {selectedVariation && (
             <div className="training-branch-banner">
               <span className="training-branch-banner-label">
@@ -1770,47 +1834,58 @@ export default function TrainingPage({ user, onRegister }) {
           )}
           {currentTask ? (
             <div className="training-board-wrapper" data-logo-anchor>
-              <ReactChessboard
-                id={boardId}
-                position={boardPosition || currentTask.fen}
-                onPieceDrop={handlePieceDrop}
-                onSquareClick={handleSquareClick}
-                boardWidth={boardWidth}
-                animationDuration={180}
-                boardOrientation="white"
-                showBoardNotation={true}
-                customNotationStyle={{
-                  fontSize: "12px",
-                  fontFamily: "var(--font-ui)",
-                  fontWeight: "500",
-                  color: "#4a3220",
-                }}
-                customPieces={customPieces}
-                customSquareStyles={customSquareStyles}
-                customBoardStyle={{
-                  borderRadius: "15px",
-                  backgroundImage:
-                    "linear-gradient(0deg, rgba(74, 178, 45, 0.43) 0%, rgba(74, 178, 45, 0.43) 100%), url(/textures/green-marble.png)",
-                  backgroundPosition: "-0.111px 0px",
-                  backgroundSize: "100.027% 100%",
-                  backgroundRepeat: "no-repeat",
-                  backgroundColor: "lightgray",
-                }}
-                customDarkSquareStyle={{
-                  boxShadow:
-                    "inset 1px 0 0 rgba(226, 213, 124, 0.5), inset 0 1px 0 rgba(226, 213, 124, 0.5)",
-                  backgroundColor: "rgba(223, 239, 252, 0.20)",
-                }}
-                customLightSquareStyle={{
-                  boxShadow:
-                    "inset 1px 0 0 rgba(226, 213, 124, 0.5), inset 0 1px 0 rgba(226, 213, 124, 0.5)",
-                  backgroundImage: "url(/textures/white-marble.png)",
-                  backgroundPosition: "50%",
-                  backgroundSize: "cover",
-                  backgroundRepeat: "no-repeat",
-                  backgroundColor: "rgba(255, 255, 255, 0.75)",
-                }}
-              />
+              <div
+                className="board-annotation-surface"
+                style={{ width: boardWidth, height: boardWidth }}
+                onMouseDown={handleBoardMouseDown}
+              >
+                <ReactChessboard
+                  id={boardId}
+                  position={boardPosition || currentTask.fen}
+                  onSquareRightClick={toggleCircle}
+                  onPieceDrop={handlePieceDrop}
+                  onSquareClick={handleSquareClick}
+                  boardWidth={boardWidth}
+                  animationDuration={180}
+                  boardOrientation="white"
+                  showBoardNotation={true}
+                  customNotationStyle={{
+                    fontSize: "12px",
+                    fontFamily: "var(--font-ui)",
+                    fontWeight: "500",
+                    color: "#4a3220",
+                  }}
+                  customPieces={customPieces}
+                  customSquareStyles={customSquareStyles}
+                  customBoardStyle={{
+                    borderRadius: "15px",
+                    backgroundImage:
+                      "linear-gradient(0deg, rgba(74, 178, 45, 0.43) 0%, rgba(74, 178, 45, 0.43) 100%), url(/textures/green-marble.png)",
+                    backgroundPosition: "-0.111px 0px",
+                    backgroundSize: "100.027% 100%",
+                    backgroundRepeat: "no-repeat",
+                    backgroundColor: "lightgray",
+                  }}
+                  customDarkSquareStyle={{
+                    boxShadow:
+                      "inset 1px 0 0 rgba(226, 213, 124, 0.5), inset 0 1px 0 rgba(226, 213, 124, 0.5)",
+                    backgroundColor: "rgba(223, 239, 252, 0.20)",
+                  }}
+                  customLightSquareStyle={{
+                    boxShadow:
+                      "inset 1px 0 0 rgba(226, 213, 124, 0.5), inset 0 1px 0 rgba(226, 213, 124, 0.5)",
+                    backgroundImage: "url(/textures/white-marble.png)",
+                    backgroundPosition: "50%",
+                    backgroundSize: "cover",
+                    backgroundRepeat: "no-repeat",
+                    backgroundColor: "rgba(255, 255, 255, 0.75)",
+                  }}
+                />
+                <BoardAnnotationCircles
+                  squares={circles}
+                  boardWidth={boardWidth}
+                />
+              </div>
             </div>
           ) : (
             <div className="training-empty">В этом уроке пока нет заданий.</div>

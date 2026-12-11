@@ -15,6 +15,7 @@ from sqlalchemy import delete, select
 from backend.app import app
 from backend.db.session import async_session_factory
 from backend.models.user import User
+from backend.models.user_chess_account import UserChessAccount, VERIFICATION_LINKED
 
 client = TestClient(app)
 
@@ -368,6 +369,56 @@ class TestOnboarding:
         assert user["rating_estimate"] == 800
         assert user["prior_band"] == 2
         assert "placement" not in user["onboarding"]
+
+    def test_shows_linked_account_before_oauth(self, cleanup):
+        """Привязанный аккаунт виден в анкете даже без подтверждения владения."""
+        login = cleanup(_unique("onb_linked"))
+        body = client.post(
+            "/api/auth/register", json={"login": login, "password": PASSWORD}
+        ).json()
+        token = body["access_token"]
+        user_id = body["user"]["id"]
+
+        async def _link():
+            async with async_session_factory() as db:
+                db.add(
+                    UserChessAccount(
+                        user_id=user_id,
+                        platform="chesscom",
+                        username="linked-user",
+                        rating_type="rapid",
+                        rating=1450,
+                        rating_scale="chesscom_rapid",
+                        games=120,
+                        rating_usable=True,
+                        verified=False,
+                        verification_status=VERIFICATION_LINKED,
+                    )
+                )
+                await db.commit()
+
+        asyncio.run(_link())
+        r = client.post(
+            "/api/auth/onboarding",
+            json=ONBOARDING,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert r.status_code == 200, r.text
+        payload = r.json()
+        assert payload["linked_account"] == {
+            "platform": "chesscom",
+            "username": "linked-user",
+            "rating": 1450,
+            "rating_type": "rapid",
+            "rating_scale": "chesscom_rapid",
+            "verified": False,
+            "verification_status": VERIFICATION_LINKED,
+        }
+        # Анкета хранит привязку для показа, но стартовая оценка по-прежнему
+        # из самооценки: неподтверждённый рейтинг её не заменяет.
+        assert payload["user"]["onboarding"]["linked_account"]["platform"] == "chesscom"
+        assert payload["user"]["rating_estimate"] == 800
+        assert payload["user"]["rating_scale"] == "self_report"
 
     def test_rejects_unknown_knows_rules_answer(self, cleanup):
         login = cleanup(_unique("onb_rules_bad"))

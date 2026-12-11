@@ -5,6 +5,8 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   askLLM,
   fetchAdaptivePuzzles,
+  fetchDailyPuzzles,
+  fetchLearningProgress,
   fetchPuzzles,
   getAccessToken,
   recordPuzzleAttempt,
@@ -13,8 +15,12 @@ import formatMarkdown from "../formatMarkdown.js";
 import useChatAutoScroll from "../useChatAutoScroll.js";
 import MiniBoard from "./MiniBoard.jsx";
 import ChatCollapsedStrip from "./ChatCollapsedStrip.jsx";
+import ChatCollapseIcon from "./ChatCollapseIcon.jsx";
 import PuzzleRegisterGate from "./PuzzleRegisterGate.jsx";
 import PuzzlePreviewGate from "./PuzzlePreviewGate.jsx";
+import PromotionDialog from "./PromotionDialog.jsx";
+import useBoardAnnotations from "../useBoardAnnotations.js";
+import BoardAnnotationCircles from "./BoardAnnotationCircles.jsx";
 import SiteFooter from "./SiteFooter.jsx";
 import { getCheckState, getKingCheckStyle } from "../chessStatus.js";
 import { playMoveSound } from "../moveSound.js";
@@ -163,6 +169,10 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
 
   const [puzzles, setPuzzles] = useState([]);
   const [adaptiveMeta, setAdaptiveMeta] = useState(null);
+  // Сколько задач дня осталось в наборе: по нему видно, есть ли что смотреть
+  // сегодня, даже если открыт персональный подбор (там задачи дня не мешаются
+  // с адаптивными, и без этой строки их вообще не найти).
+  const [dailyCount, setDailyCount] = useState(0);
   // Пробный режим до анкеты: сколько задач доступно и не исчерпан ли лимит.
   const [previewInfo, setPreviewInfo] = useState(null);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -171,6 +181,9 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
   const [boardWidth, setBoardWidth] = useState(520);
 
   const [fen, setFen] = useState("");
+  const { circles, toggleCircle, handleBoardMouseDown } = useBoardAnnotations({
+    fen,
+  });
   const [pendingPromotion, setPendingPromotion] = useState(null);
   const [lastMove, setLastMove] = useState(null);
   const [selectedSquare, setSelectedSquare] = useState(null);
@@ -183,7 +196,6 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
   const [dragFrom, setDragFrom] = useState(null);
   const [waitingForOpponent, setWaitingForOpponent] = useState(false);
   const [showSolution, setShowSolution] = useState(false);
-  const [resultMessage, setResultMessage] = useState(null);
   const [movesLeft, setMovesLeft] = useState(0);
   const [solvedCount, setSolvedCount] = useState(0);
   /*
@@ -220,6 +232,33 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
       // Если хранилище недоступно, серия живёт до ухода со страницы.
     }
   };
+
+  /*
+   * Плашка «неверный ход». Раньше отказ никак не комментировался: фигура
+   * молча возвращалась на место, и непонятно было, ошибся ты или просто
+   * промахнулся мышью. Плашка лежит поверх доски и гаснет сама.
+   */
+  const [moveError, setMoveError] = useState("");
+  const moveErrorTimerRef = useRef(0);
+  // Номер последней отправленной попытки: по нему отбрасываем устаревшие
+  // ответы сервера, которые иначе откатывали только что начисленную серию.
+  const streakSeqRef = useRef(0);
+
+  // Показать «неверный ход» и погасить плашку через пару секунд.
+  const showMoveError = useCallback(() => {
+    setMoveError("Неверный ход - попробуйте другой.");
+    window.clearTimeout(moveErrorTimerRef.current);
+    moveErrorTimerRef.current = window.setTimeout(() => setMoveError(""), 3000);
+  }, []);
+
+  // Снять плашку сразу: при смене задачи или верном ходе таймеру ждать нечего.
+  const clearMoveError = useCallback(() => {
+    window.clearTimeout(moveErrorTimerRef.current);
+    setMoveError("");
+  }, []);
+
+  useEffect(() => () => window.clearTimeout(moveErrorTimerRef.current), []);
+
   const [hintArrow, setHintArrow] = useState(null);
   const [boardArrows, setBoardArrows] = useState([]);
   const [boardOrientation, setBoardOrientation] = useState("white");
@@ -265,19 +304,21 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
     const layout = layoutRef.current;
     const boardSection = layout?.querySelector(".puzzle-board-section");
     const board = boardSection?.querySelector(".puzzle-board-wrapper");
-    const result = boardSection?.querySelector(".puzzle-result");
     const controls = boardSection?.querySelector(".puzzle-controls");
 
-    if (!layout || !boardSection || !board || !result || !controls) return undefined;
+    /*
+     * Плашки с сообщением над кнопками больше нет, поэтому высота
+     * строки доски складывается только из самой доски и кнопок.
+     */
+    if (!layout || !boardSection || !board || !controls) return undefined;
 
     const measureRow = () => {
       const boardHeight = board.getBoundingClientRect().height;
       const controlsHeight = controls.getBoundingClientRect().height;
-      const resultHeight = result.getBoundingClientRect().height;
       const gap = parseFloat(getComputedStyle(boardSection).rowGap) || 0;
       layout.style.setProperty(
         "--puzzle-board-row-height",
-        `${Math.ceil(boardHeight + resultHeight + controlsHeight + 2 * gap)}px`,
+        `${Math.ceil(boardHeight + controlsHeight + gap)}px`,
       );
     };
 
@@ -508,13 +549,13 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
       setDragFrom(null);
       setWaitingForOpponent(false);
       setShowSolution(false);
-      setResultMessage(null);
       setLastMove(null);
       setHintArrow(null);
       setBoardArrows([]);
       setPuzzleSolved(false);
       setRegGate(false);
       setPreviewGate(false);
+      clearMoveError();
 
       const turn = puzzle.fen.split(" ")[1];
       setBoardOrientation(turn === "b" ? "black" : "white");
@@ -526,7 +567,7 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
       solutionIndexRef.current = 0;
       setMovesLeft(countPlayerMoves(puzzle.moves));
     },
-    [countPlayerMoves],
+    [countPlayerMoves, clearMoveError],
   );
 
   useEffect(() => {
@@ -538,16 +579,41 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
     failedPuzzleIdsRef.current = new Set();
     setAdaptiveMeta(null);
     setPreviewInfo(null);
+    setDailyCount(0);
 
     const request = adaptiveMode
       ? fetchAdaptivePuzzles(20)
       : fetchPuzzles(20, requestedTopic?.slug || null, ratingMin);
+    // Ежедневный набор грузим параллельно и мягко: если он недоступен,
+    // практика работает как обычно, без плашки «Задача дня». Запрос идёт
+    // всегда, когда пользователь вошёл, - даже в персональном подборе
+    // счётчик показывает, что задачи дня есть, и даёт к ним перейти.
+    // В сам набор подбора задачи дня не подмешиваем: там подборка
+    // собрана под слабые места, и задачи дня её ломают.
+    const mergeDaily = !adaptiveMode && !requestedTopic;
+    const dailyRequest =
+      Boolean(user?.id) && Boolean(getAccessToken())
+        ? fetchDailyPuzzles().catch(() => null)
+        : Promise.resolve(null);
 
-    request
-      .then((data) => {
+    Promise.all([request, dailyRequest])
+      .then(([data, daily]) => {
         if (cancelled) return;
         const qs = data.puzzles || [];
         const preview = data.preview === true;
+        // Задачи дня идут первыми и помечаются для плашки. Уже решённые
+        // сегодня не повторяем: практика не должна начинаться с пройденного.
+        const dailyAll = (daily?.puzzles || []).map((puzzle) => ({ ...puzzle, daily: true }));
+        const dailyPuzzles = dailyAll.filter((puzzle) => !puzzle.solved_today);
+        setDailyCount(dailyAll.length);
+        const dailyIds = new Set(dailyAll.map((puzzle) => String(puzzle.id)));
+        const merged = mergeDaily
+          ? [
+              ...dailyPuzzles,
+              ...dailyAll.filter((puzzle) => puzzle.solved_today),
+              ...qs.filter((puzzle) => !dailyIds.has(String(puzzle.id))),
+            ]
+          : qs;
         setPreviewInfo(
           preview
             ? {
@@ -557,7 +623,7 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
               }
             : null,
         );
-        if (qs.length === 0) {
+        if (merged.length === 0) {
           puzzlesRef.current = [];
           setPuzzles([]);
           if (!(preview && data.preview_locked)) {
@@ -581,8 +647,8 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
             playerLevel: data.player_level || null,
           });
         }
-        puzzlesRef.current = qs;
-        setPuzzles(qs);
+        puzzlesRef.current = merged;
+        setPuzzles(merged);
         setCurrentIndex(0);
       })
       .catch((e) => {
@@ -595,13 +661,42 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
     return () => {
       cancelled = true;
     };
-  }, [adaptiveMode, ratingMin, requestedTopic?.slug, requestedTopic?.title]);
+  }, [adaptiveMode, ratingMin, requestedTopic?.slug, requestedTopic?.title, user?.id]);
 
   useEffect(() => {
     if (puzzles.length > 0 && puzzles[currentIndex]) {
       loadPuzzle(currentIndex);
     }
   }, [currentIndex, puzzles, loadPuzzle]);
+
+  /*
+   * Вошедшему пользователю серию ведёт сервер. При открытии страницы
+   * показываем его значение, а не sessionStorage: там мог остаться счёт
+   * с прошлого захода, и на первой же попытке число менялось «само» -
+   * серия «начислилась и сразу откатилась».
+   */
+  useEffect(() => {
+    if (!user || !getAccessToken()) return undefined;
+    let active = true;
+    fetchLearningProgress()
+      .then((data) => {
+        if (!active) return;
+        const serverStreak = Number(data?.puzzle_streak);
+        if (!Number.isFinite(serverStreak)) return;
+        setStreak(serverStreak);
+        setBestStreak((prev) => {
+          const nextBest = Math.max(prev, serverStreak);
+          persistPuzzleStreak(serverStreak, nextBest);
+          return nextBest;
+        });
+      })
+      .catch(() => {
+        // Без прогресса остаётся локальный счёт из sessionStorage.
+      });
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   const currentPuzzle = puzzles[currentIndex];
   const themeInfo = currentPuzzle
@@ -626,6 +721,32 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
     puzzles.length > 0 && currentIndex === puzzles.length - 1;
   const completionTopic = requestedTopic || relatedCourseTopic;
   const nextTopic = getNextCourseTopicMeta(completionTopic?.slug);
+
+  // Задачи дня живут в общем наборе первыми. В персональном подборе их нет,
+  // поэтому кнопка ведёт в общий набор: иначе до них не добраться.
+  const dailyIndexes = puzzles.reduce(
+    (acc, puzzle, index) => (puzzle.daily ? [...acc, index] : acc),
+    [],
+  );
+  const nextDailyIndex = dailyIndexes.find((index) => index > currentIndex);
+  const openDailyPuzzles = () => {
+    if (dailyIndexes.length) {
+      setCurrentIndex(nextDailyIndex ?? dailyIndexes[0]);
+      return;
+    }
+    navigate("/puzzles?mode=all");
+  };
+
+  // Счётчики в навигации раздельные: задачи дня не раздувают общий набор,
+  // иначе получается «1 / 23» вместо «1 / 20 + 3 задачи дня».
+  const dailyPosition = dailyIndexes.indexOf(currentIndex);
+  const regularBefore = dailyIndexes.filter((index) => index < currentIndex).length;
+  const regularTotal = Math.max(0, puzzles.length - dailyIndexes.length);
+  const navCounter = currentPuzzle?.daily
+    ? `Задача дня ${dailyPosition + 1} / ${dailyIndexes.length}`
+    : regularTotal > 0
+      ? `Задача ${currentIndex - regularBefore + 1} / ${regularTotal}`
+      : null;
 
   // Пробный доступ исчерпан: либо бэкенд уже вернул пусто (лимит на сегодня
   // выбран), либо на третьей решённой задаче открыт гейт анкеты.
@@ -661,6 +782,13 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
   const savePuzzleProgress = useCallback(
     (correct, usedHint = false) => {
       if (!currentPuzzle?.id || !getAccessToken()) return;
+      /*
+       * Попытки уходят параллельно, и ответы могут прийти не по порядку:
+       * ответ на неверный ход, отправленный раньше, приходил после ответа
+       * на верный - и обнулял только что полученную серию. Применяем
+       * только ответ на последнюю отправленную попытку.
+       */
+      const seq = (streakSeqRef.current += 1);
       recordPuzzleAttempt(
         currentPuzzle.id,
         correct,
@@ -669,10 +797,11 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
       )
         .then((data) => {
           window.dispatchEvent(new Event("sfedu-progress-updated"));
+          if (seq !== streakSeqRef.current) return;
           // Сервер - источник истины для серии: локальный счётчик
           // синхронизируем с его значением. Так повторное решение пазла
-          // с ошибкой (в том числе с прошлых заходов на страницу) не
-          // оставляет завышенный локальный стрик.
+          // (в том числе с прошлых заходов на страницу) не начисляет и не
+          // сбрасывает серию: он один знает, решалась ли задача раньше.
           const serverStreak = Number(data?.puzzle_streak);
           if (Number.isFinite(serverStreak)) {
             setStreak(serverStreak);
@@ -693,6 +822,15 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
   const handleMove = useCallback(
     (sourceSquare, targetSquare, promotionChoice = null) => {
       if (waitingForOpponent || showSolution || showRegGate || previewGate) return false;
+
+      /*
+       * Вошедшему пользователю серию считает сервер: только он знает,
+       * решалась ли задача раньше (в этой сессии, в прошлые заходы или
+       * в прошлые дни), и положен ли за неё прирост. Локальная
+       * арифметика на повторных решениях расходилась с сервером -
+       * отсюда «начислилось и сразу откатилось».
+       */
+      const syncedStreak = Boolean(getAccessToken());
 
       // Сейчас очередь хода соперника: его ответ ставит таймер на 400 мс.
       // Быстрый клик в это окно раньше попадал в ветку «неверный ход» и
@@ -720,6 +858,17 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
 
       const expectedMove = solutionMovesRef.current[solutionIndexRef.current];
       if (!expectedMove) return false;
+
+      /*
+       * Нелегальный для позиции ход - это промах мышью, а не ошибка решения.
+       * Раньше он попадал в ветку ниже: обнулял серию, отправлял на сервер
+       * попытку с correct=false и навсегда помечал задачу «проваленной»,
+       * поэтому даже верное решение потом не росло в серию.
+       */
+      const legalTargets = game
+        .moves({ square: sourceSquare, verbose: true })
+        .map((move) => move.to);
+      if (!legalTargets.includes(targetSquare)) return false;
 
       const expectedCore = expectedMove.substring(0, 4);
       const moveCore = sourceSquare + targetSquare;
@@ -763,32 +912,49 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
         setMovesLeft(Math.ceil(remaining / 2));
 
         if (solutionIndexRef.current >= totalMoves) {
-          setResultMessage({ type: "success", text: "Правильно! Задача решена!" });
           // Пазл, на котором в этой загрузке страницы уже была ошибка,
           // больше не может расти серию: его решение нейтрально.
           const isFailedRetry = failedPuzzleIdsRef.current.has(currentPuzzle?.id);
+          // Возврат к уже решённой в этой сессии задаче: сервер такие
+          // повторы считает нейтральными, локальный счётчик обязан вести
+          // себя так же, иначе серия «начисляется и сразу откатывается».
+          const isRepeatSolve = Boolean(
+            currentPuzzle?.id && solvedPuzzleIdsRef.current.has(currentPuzzle.id),
+          );
           if (currentPuzzle?.id) {
             solvedPuzzleIdsRef.current.add(currentPuzzle.id);
           }
           setSolvedCount(solvedPuzzleIdsRef.current.size);
+          clearMoveError();
           if (usedHintRef.current) {
             // Решение с подсказкой не растягивает серию, а обрывает её:
             // задача засчитана как решённая, стрик сбрасывается в 0.
-            persistPuzzleStreak(0, bestStreak);
-            setStreak(0);
+            // Вошедшему пользователю ноль присылает сервер (см. ниже).
+            if (!syncedStreak) {
+              persistPuzzleStreak(0, bestStreak);
+              setStreak(0);
+            }
             setPuzzleSolved(true);
             savePuzzleProgress(true, true);
             return true;
           }
-          if (isFailedRetry) {
-            // Серия не растёт за повторное решение пазла с ошибкой в прошлом,
-            // но и не обрывается (ошибка уже обнулила счётчик).
+          if (isFailedRetry || isRepeatSolve) {
+            // Серия не растёт за повторное решение пазла с ошибкой в прошлом
+            // и за возврат к уже решённой задаче, но и не обрывается.
             setPuzzleSolved(true);
             savePuzzleProgress(true);
             return true;
           }
-          // Серия растёт: задача решена без подсказок и неверных ставок
-          // (ошибка в ветке ниже уже обнулила счётчик).
+          if (syncedStreak) {
+            // Счёт серии ведёт сервер: он один знает, решалась ли задача
+            // раньше (в прошлых заходах на страницу или в прошлые дни) и
+            // положен ли прирост. Ответ с точным значением приходит в
+            // savePuzzleProgress и сам выставляет счётчик.
+            setPuzzleSolved(true);
+            savePuzzleProgress(true);
+            return true;
+          }
+          // Гость: сохранять статистику некуда, серию считаем локально.
           const nextStreak = streak + 1;
           const nextBestStreak = Math.max(bestStreak, nextStreak);
           persistPuzzleStreak(nextStreak, nextBestStreak);
@@ -839,37 +1005,19 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
         return true;
       }
 
-      // Ошибка рвёт серию: счётчик обнуляется, а если серия была,
-      // сообщаем об этом в сообщении над кнопками.
-      if (isPromotion && promotionChoice) {
-        const selectedName = {
-          q: "ферзь",
-          r: "ладья",
-          b: "слон",
-          n: "конь",
-        }[promotionChoice] || "выбранная фигура";
-        setResultMessage({
-          type: "error",
-          text: `Превращение в ${selectedName} не решает задачу. Попробуйте другой вариант.`,
-        });
-      } else if (streak > 0) {
-        setResultMessage({
-          type: "error",
-          text: `Неверный ход. Серия из ${streak} прервана.`,
-        });
-      } else {
-        setResultMessage({
-          type: "error",
-          text: "Неверный ход. Попробуйте ещё раз.",
-        });
+      // Ошибка рвёт серию: счётчик обнуляется.
+      // Вошедшему пользователю ноль присылает сервер - он же не трогает
+      // серию, если этот пазл уже решался раньше (см. backend).
+      if (!syncedStreak) {
+        persistPuzzleStreak(0, bestStreak);
+        setStreak(0);
       }
-      persistPuzzleStreak(0, bestStreak);
-      setStreak(0);
       if (currentPuzzle?.id) {
         // С этого момента пазл «пробован с ошибкой»: его повторное верное
         // решение в этой сессии не будет расти серию.
         failedPuzzleIdsRef.current.add(currentPuzzle.id);
       }
+      showMoveError();
       savePuzzleProgress(false);
       return false;
     },
@@ -884,6 +1032,8 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
       savePuzzleProgress,
       streak,
       bestStreak,
+      showMoveError,
+      clearMoveError,
     ],
   );
 
@@ -970,7 +1120,6 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
     const moves = solutionMovesRef.current;
 
     setShowSolution(true);
-    setResultMessage(null);
     setHintArrow(null);
 
     let i = 0;
@@ -1004,13 +1153,30 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
     usedHintRef.current = true;
     const from = nextUci.substring(0, 2);
     const to = nextUci.substring(2, 4);
+    const hintArrowColor = "rgba(0, 150, 50, 0.85)";
 
     setHintArrow({ from, to });
-    setBoardArrows([[from, to, "rgba(0, 150, 50, 0.85)"]]);
-    setResultMessage({
-      type: "hint",
-      text: `Подсказка: попробуйте ход с ${from} на ${to}`,
-    });
+    setBoardArrows([[from, to, hintArrowColor]]);
+    /*
+     * Текст подсказки уходит в чат, а не отдельной плашкой над кнопками:
+     * плашка появлялась в потоке и сдвигала доску. В чате сообщение
+     * живёт вместе с остальной перепиской и не меняет высоту доски;
+     * стрелка на доске остаётся как визуальный ключ.
+     *
+     * Мини-доска показывает ТЕКУЩУЮ позицию: подсказка относится к ходу
+     * из неё, а не из начальной позиции задачи (после пары ходов стрелка
+     * на старой диаграмме указывала бы в пустоту).
+     */
+    setChatMessages((prev) => [
+      ...prev,
+      {
+        role: "ai",
+        text: `💡 Подсказка: попробуйте ход с ${from} на ${to}.`,
+        fen,
+        lastMove: lastMove || null,
+        arrows: [{ from, to, color: hintArrowColor }],
+      },
+    ]);
   };
 
   const handleNextPuzzle = () => {
@@ -1112,14 +1278,14 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
     const dotStyle = targetPiece
       ? {
           backgroundImage:
-            "radial-gradient(circle, transparent 48%, rgba(100,80,40,0.25) 50%, rgba(100,80,40,0.25) 80%, transparent 82%)",
+            "radial-gradient(circle, transparent 48%, rgba(20,50,33,0.4) 50%, rgba(20,50,33,0.4) 80%, transparent 82%)",
           backgroundPosition: "center",
           backgroundSize: "100% 100%",
           backgroundRepeat: "no-repeat",
         }
       : {
           backgroundImage:
-            "radial-gradient(circle, rgba(100,80,40,0.2) 15%, transparent 16%)",
+            "radial-gradient(circle, rgba(20,50,33,0.55) 15%, transparent 16%)",
           backgroundPosition: "center",
           backgroundSize: "100% 100%",
           backgroundRepeat: "no-repeat",
@@ -1217,12 +1383,37 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
       <div className="puzzle-info-panel">
         <div className="puzzle-info-heading">
           <div className="puzzle-info-heading-copy">
+            {currentPuzzle?.daily && (
+              <span className="puzzle-daily-badge">Задача дня</span>
+            )}
             <span className="puzzle-theme-label">ТЕМА ЗАДАЧИ</span>
             <h2 className="puzzle-theme-name">{themeInfo.label}</h2>
           </div>
         </div>
 
         <div className="puzzle-instruction">Найдите лучший ход</div>
+
+        {dailyCount > 0 && (
+          <div className="puzzle-daily-note">
+            <span className="puzzle-daily-note-text">
+              <b>Задачи дня:</b> {dailyCount} на сегодня
+            </span>
+            <button
+              type="button"
+              className="puzzle-daily-note-btn"
+              onClick={openDailyPuzzles}
+              disabled={Boolean(currentPuzzle?.daily) && !nextDailyIndex}
+            >
+              {currentPuzzle?.daily
+                ? nextDailyIndex
+                  ? "Следующая задача дня"
+                  : "Это последняя"
+                : dailyIndexes.length
+                  ? "К задаче дня"
+                  : "Открыть набор"}
+            </button>
+          </div>
+        )}
 
         <div className="puzzle-nav-buttons" aria-label="Навигация по задачам">
           <button
@@ -1235,7 +1426,11 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
             ←
           </button>
           <span className="puzzle-nav-index">
-            {currentIndex + 1} <span>/</span> {puzzles.length}
+            {navCounter ?? (
+              <>
+                {currentIndex + 1} <span>/</span> {puzzles.length}
+              </>
+            )}
           </span>
           <button
             type="button"
@@ -1258,19 +1453,18 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
           </span>
         </div>
 
-        <div className="puzzle-moves-summary">
-          <span>Осталось ходов</span>
-          <strong className="puzzle-moves-left-count">{movesLeft}</strong>
-        </div>
-
-        <div className="puzzle-quick-stats">
+        <div className="puzzle-stats-strip">
+          <div className="puzzle-stat">
+            <span>Осталось ходов</span>
+            <strong className="puzzle-moves-left-count">{movesLeft}</strong>
+          </div>
           {currentPuzzle && (
-            <div className="puzzle-quick-stat">
+            <div className="puzzle-stat">
               <span>Рейтинг задачи</span>
               <strong>{currentPuzzle.rating}</strong>
             </div>
           )}
-          <div className="puzzle-quick-stat">
+          <div className="puzzle-stat">
             <span>Текущая серия</span>
             <strong className={streak > 0 ? "puzzle-streak-value--hot" : ""}>
               🔥 {streak}
@@ -1284,20 +1478,26 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
               <span>Режим</span>
               <strong>{adaptiveMode ? "Персональный подбор" : "Общий набор"}</strong>
             </div>
-            <p>
-              Персональный подбор учитывает уровень и результаты по темам.
-              Общий набор предлагает задачи без этой адаптации.
-            </p>
-            {adaptiveMode && adaptiveMeta?.playerLevel && (
-              <div className="puzzle-mode-level">
-                {adaptiveMeta.playerLevel.provisional ? "Предварительный уровень" : "Ваш уровень"}: {adaptiveMeta.playerLevel.title}
-              </div>
-            )}
-            {adaptiveMode && currentPuzzle?.adaptive_difficulty != null && (
-              <div className="puzzle-mode-difficulty">
-                Сложность {currentPuzzle.adaptive_difficulty} из 3
-              </div>
-            )}
+            <p>Подбор по вашему уровню и результатам по темам.</p>
+            {adaptiveMode &&
+              (adaptiveMeta?.playerLevel ||
+                currentPuzzle?.adaptive_difficulty != null) && (
+                <div className="puzzle-mode-meta">
+                  {adaptiveMeta?.playerLevel && (
+                    <span className="puzzle-mode-level">
+                      {adaptiveMeta.playerLevel.provisional
+                        ? "Предварительный уровень"
+                        : "Ваш уровень"}
+                      : {adaptiveMeta.playerLevel.title}
+                    </span>
+                  )}
+                  {currentPuzzle?.adaptive_difficulty != null && (
+                    <span className="puzzle-mode-difficulty">
+                      Сложность {currentPuzzle.adaptive_difficulty} из 3
+                    </span>
+                  )}
+                </div>
+              )}
             <button
               type="button"
               onClick={() => navigate(adaptiveMode ? "/puzzles?mode=all" : "/puzzles")}
@@ -1339,10 +1539,7 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
               )
             }
           >
-            Пройти урок по теме{" "}
-            <span className="learning-crosslink-arrow" aria-hidden="true">
-              →
-            </span>
+            Пройти урок по теме
           </button>
         )}
 
@@ -1350,7 +1547,10 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
 
       <div className="puzzle-board-section">
         <div className={`puzzle-board-wrapper ${puzzleSolved ? "puzzle-board-wrapper--solved" : ""}`} data-logo-anchor>
-          <div className="puzzle-board-surface">
+          <div
+            className="puzzle-board-surface"
+            onMouseDown={handleBoardMouseDown}
+          >
             <ReactChessboard
               id={boardId}
               position={fen}
@@ -1359,6 +1559,7 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
               onPieceDragEnd={handlePieceDragEnd}
               onPromotionCheck={() => false}
               onSquareClick={onSquareClick}
+              onSquareRightClick={toggleCircle}
               boardWidth={boardWidth}
               animationDuration={200}
               boardOrientation={boardOrientation}
@@ -1399,49 +1600,27 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
               }}
               customSquareStyles={customSquareStyles}
             />
+            <BoardAnnotationCircles
+              squares={circles}
+              boardWidth={boardWidth}
+              flipped={boardOrientation === "black"}
+            />
             {dragGhost}
+            {moveError && (
+              <div className="puzzle-move-error" role="alert">
+                <span className="puzzle-move-error-icon" aria-hidden="true">
+                  !
+                </span>
+                <span>{moveError}</span>
+              </div>
+            )}
           </div>
           {pendingPromotion && (
-            <div className="puzzle-promotion-overlay">
-              <section
-                className="puzzle-promotion-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="puzzle-promotion-title"
-              >
-                <h2 id="puzzle-promotion-title">Во что превратить пешку?</h2>
-                <p>Выберите фигуру, которой хотите продолжить решение.</p>
-                <div className="puzzle-promotion-options">
-                  {[
-                    ["q", "Ферзь"],
-                    ["r", "Ладья"],
-                    ["b", "Слон"],
-                    ["n", "Конь"],
-                  ].map(([piece, label]) => (
-                    <button
-                      type="button"
-                      key={piece}
-                      onClick={() => handlePromotionChoice(piece)}
-                      aria-label={`Превратить пешку в фигуру: ${label.toLowerCase()}`}
-                    >
-                      <img
-                        src={PIECE_IMAGES[`${pendingPromotion.color}${piece.toUpperCase()}`]}
-                        alt=""
-                        draggable={false}
-                      />
-                      <span>{label}</span>
-                    </button>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  className="puzzle-promotion-cancel"
-                  onClick={() => setPendingPromotion(null)}
-                >
-                  Отмена
-                </button>
-              </section>
-            </div>
+            <PromotionDialog
+              color={pendingPromotion.color}
+              onSelect={handlePromotionChoice}
+              onCancel={() => setPendingPromotion(null)}
+            />
           )}
           {puzzleSolved && (
             <div className="puzzle-solved-overlay">
@@ -1487,14 +1666,6 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
           )}
         </div>
 
-        <div
-          className={`puzzle-result${resultMessage ? ` puzzle-result--${resultMessage.type}` : " puzzle-result--empty"}`}
-          role="status"
-          aria-live="polite"
-        >
-          {resultMessage?.text || ""}
-        </div>
-
         <div className="puzzle-controls">
           <button
             className="puzzle-ctrl-btn puzzle-ctrl-btn--restart"
@@ -1529,7 +1700,7 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
         <div className="puzzle-chat-section" ref={chatPanelRef}>
           <div className="chat-header">
             <div className="chat-avatar">
-              <span className="chat-avatar-glyph" aria-hidden="true"><span>♘</span></span>
+              <span className="chat-avatar-glyph" aria-hidden="true">♘</span>
             </div>
             <div className="chat-title-block">
               <h2 className="chat-panel-title">Шахматный гуру</h2>
@@ -1542,11 +1713,17 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
               aria-label="Свернуть чат"
               aria-expanded={true}
             >
-              »
+              <ChatCollapseIcon />
             </button>
           </div>
 
-          <div className="chat-messages" ref={chatMessagesRef}>
+          <div
+            className="chat-messages"
+            ref={chatMessagesRef}
+            role="log"
+            aria-live="polite"
+            aria-relevant="additions"
+          >
             {chatMessages.map((msg, i) => (
               <div
                 className={`chat-msg ${msg.role === "user" ? "user" : ""}`}
@@ -1566,6 +1743,9 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
                       width={220}
                       lastMove={msg.lastMove}
                       arrows={msg.arrows || null}
+                      // Мини-доска в чате повторяет ориентацию большой доски:
+                      // иначе та же стрелка подсказки смотрит в другую сторону.
+                      orientation={boardOrientation}
                     />
                   )}
                 </div>

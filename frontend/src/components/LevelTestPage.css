@@ -7,7 +7,7 @@
 }
 
 .level-test-page h1 {
-  margin: 8px 0 10px;
+  margin: 6px 0 8px;
   color: #243023;
 }
 
@@ -59,17 +59,17 @@
   display: flex;
   justify-content: center;
   gap: 10px;
-  margin: 20px 0 10px;
+  margin: 12px 0 2px;
   flex-wrap: wrap;
 }
 
 .level-test-page {
   flex: 1;
   min-height: 0;
-  /* Футер растянут на всю ширину окна и срезается по краям (style.css),
-     поэтому горизонтальной прокрутки быть не должно: иначе она съедает
-     12px высоты и футер не дотягивается до низа. */
-  overflow-y: auto;
+  /* Вкладка статичная: содержимое подгоняется под высоту окна, а не
+     прокручивается. Футер растянут на всю ширину окна и срезается по
+     краям, поэтому горизонтальной прокрутки быть не должно. */
+  overflow: hidden;
   overflow-x: clip;
   padding: 26px 26px 0;
   /* Без собственного фона - как у остальных страниц: виден общий мрамор body. */
@@ -98,7 +98,7 @@
 .level-test-result-card,
 .level-test-loading-card {
   width: min(760px, 100%);
-  padding: 28px;
+  padding: clamp(18px, 2.6vh, 28px);
   border-radius: 20px;
   background: #fffef9;
   box-shadow: 0 16px 45px rgba(31, 42, 31, 0.12);
@@ -250,17 +250,20 @@
 
 .level-test-total-score {
   display: grid;
-  margin: 18px 0;
+  margin: 12px 0;
 }
 
 .level-test-total-score strong {
-  font-size: 36px;
+  font-size: 32px;
   color: #55794c;
 }
 
+/* Разбивка по уровням в две колонки: карточка результата становится
+   вдвое ниже и целиком помещается на вкладке без прокрутки. */
 .level-test-breakdown {
   display: grid;
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
   text-align: left;
 }
 
@@ -268,7 +271,7 @@
   display: flex;
   justify-content: space-between;
   gap: 15px;
-  padding: 12px 14px;
+  padding: 9px 12px;
   border-radius: 12px;
   background: #f1f4ee;
 }
@@ -287,9 +290,12 @@
 }
 
 .level-test-result-feedback {
-  margin: 18px 0;
+  display: grid;
+  gap: 4px;
+  margin: 12px 0;
   text-align: left;
-  line-height: 1.6;
+  font-size: 13.5px;
+  line-height: 1.45;
 }
 
 .level-test-promotion-modal {
@@ -313,4 +319,60 @@
 @media (max-width: 900px) {
   .level-test-content { grid-template-columns: 1fr; }
   .level-test-side-card { width: auto; }
+}
+
+/* На телефоне страница, как и остальные вкладки, прокручивается
+   документом: карточка результата выше экрана. */
+@media (max-width: 760px) {
+  .level-test-page {
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 560px) {
+  .level-test-breakdown-row {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .level-test-breakdown-row strong {
+    font-size: 13px;
+  }
+
+  .level-test-breakdown-row span {
+    font-size: 11px;
+  }
+}
+
+/* Низкое окно: сжимаем карточку результата, чтобы она оставалась
+   целиком видимой без прокрутки. */
+@media (max-height: 780px) {
+  .level-test-result-card {
+    padding-top: 16px;
+    padding-bottom: 16px;
+  }
+
+  .level-test-total-score {
+    margin: 8px 0;
+  }
+
+  .level-test-total-score strong {
+    font-size: 28px;
+  }
+
+  .level-test-result-feedback {
+    margin: 8px 0;
+  }
+
+  .level-test-result-actions {
+    margin-top: 8px;
+  }
+}
+
+/* Совсем низкое десктопное окно: контент физически не помещается,
+   поэтому оставляем страховочную прокрутку вместо обрезания. */
+@media (min-width: 761px) and (max-height: 600px) {
+  .level-test-page {
+    overflow-y: auto;
+  }
 }

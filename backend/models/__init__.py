@@ -4,6 +4,7 @@
 и переиспользования в сервисах.
 """
 
+from backend.models.admin_document import AdminDocument
 from backend.models.chat_message import ChatMessage
 from backend.models.dataset_move import DatasetMove
 from backend.models.game import Game, GameMove
@@ -22,6 +23,7 @@ from backend.models.user_chess_account import UserChessAccount
 from backend.models.user_theme_difficulty import UserThemeDifficulty
 
 __all__ = [
+    "AdminDocument",
     "ChatMessage",
     "DatasetMove",
     "Game",

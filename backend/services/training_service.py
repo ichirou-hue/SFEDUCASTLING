@@ -16,8 +16,8 @@ from backend.services.training_checker import TrainingCheckResult
 from backend.services.training_course_data import (
     LEVEL_LABELS,
     MODULES,
+    module_accessible,
     module_required_elo,
-    module_unlocked_for_elo,
 )
 
 # Публичный список курса определяется декларативными данными.
@@ -31,7 +31,7 @@ PUZZLES_PER_ACTIVE_DAY = 3
 
 
 async def list_modules(
-    db: AsyncSession, *, user_elo: int | None = None
+    db: AsyncSession, *, user_elo: int | None = None, onboarding_completed: bool = True
 ) -> list[dict]:
     """Список модулей с признаком доступности по Elo пользователя.
 
@@ -75,7 +75,7 @@ async def list_modules(
                 "enabled": module.enabled,
                 "level_label": LEVEL_LABELS.get(module.slug),
                 "required_elo": required_elo,
-                "locked": not module_unlocked_for_elo(module.slug, user_elo),
+                "locked": not module_accessible(module.slug, user_elo, onboarding_completed=onboarding_completed),
                 "lesson_count": int(lesson_count or 0),
                 "task_count": int(task_count or 0),
             }
@@ -219,7 +219,7 @@ def _current_streak(activity_dates: set, today=None) -> int:
 
 
 async def get_training_progress(
-    db: AsyncSession, user_id: int, *, user_elo: int | None = None
+    db: AsyncSession, user_id: int, *, user_elo: int | None = None, onboarding_completed: bool = True
 ) -> dict:
     """Агрегирует прогресс пользователя по учебному курсу.
 
@@ -260,7 +260,7 @@ async def get_training_progress(
     modules = [
         module
         for module in modules
-        if module_unlocked_for_elo(module.slug, user_elo)
+        if module_accessible(module.slug, user_elo, onboarding_completed=onboarding_completed)
     ]
 
     module_ids = [module.id for module in modules]
@@ -333,7 +333,7 @@ async def get_training_progress(
 
     total_attempts = 0
     total_correct = 0
-    for task_id, correct, created_at, module_id in attempt_rows:
+    for task_id, correct, created_at, _module_id in attempt_rows:
         total_attempts += 1
         if correct:
             total_correct += 1

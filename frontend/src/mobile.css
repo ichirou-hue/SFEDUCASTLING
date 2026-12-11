@@ -63,7 +63,7 @@
   .main-area > .move-history-panel {
     grid-area: history;
     width: 100%;
-    max-height: 290px;
+    max-height: min(560px, 70vh);
   }
 
   .main-area > .game-history-column {
@@ -76,7 +76,9 @@
 
   .main-area .game-history-column > .move-history-panel {
     height: auto;
-    max-height: 290px;
+    /* Хватает на заголовок, список, вертикальную карточку игроков,
+       навигацию и кнопку «Позиция». Прежние 290px оставляли списку 0px. */
+    max-height: min(560px, 70vh);
     min-height: 0;
     width: 100%;
     /* Не обрезаем поповер «Позиция» по правому краю колонки. */
@@ -84,8 +86,29 @@
   }
 
   .main-area .game-history-column .move-list {
+    min-height: 88px;
     max-height: 280px;
     overflow-y: auto;
+    /* На широкой stacked-панели (860px) ходы разъезжались на пол-экрана:
+       номера у левого края, ходы - через сотни пикселей. Держим список
+       той же ширины, что и карточка игроков, по центру панели. */
+    width: 100%;
+    max-width: 340px;
+    margin-inline: auto;
+  }
+
+  /* Пустая история остаётся компактной: резерв под список нужен только
+     когда в нём действительно есть ходы. */
+  .main-area .game-history-column .move-history-panel--empty .move-list {
+    min-height: 0;
+  }
+
+  /* На широкой одноколоночной раскладке карточка из узкой колонки 260px
+     не должна растягиваться на всю ширину панели. */
+  .main-area .game-history-column .player-info {
+    max-width: 340px;
+    margin-left: auto;
+    margin-right: auto;
   }
 
   /* На широкой колонке (планшетный stacked-лейаут) чипы не должны
@@ -131,6 +154,12 @@
   .board-stage { display: contents; }
   :root {
     -webkit-tap-highlight-color: transparent;
+    --mobile-topbar-height: max(58px, calc(50px + env(safe-area-inset-top, 0px)));
+    --mobile-bottom-nav-height: 66px;
+    --mobile-bottom-nav-offset: 8px;
+    --mobile-footer-clearance: calc(
+      var(--mobile-bottom-nav-height) + var(--mobile-bottom-nav-offset) + env(safe-area-inset-bottom, 0px)
+    );
   }
 
   html,
@@ -200,14 +229,14 @@
     position: fixed;
     z-index: 100;
     right: 10px;
-    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(var(--mobile-bottom-nav-offset) + env(safe-area-inset-bottom, 0px));
     left: 10px;
     display: flex;
     align-items: stretch;
     justify-content: space-around;
     gap: 2px;
     width: auto;
-    min-height: 66px;
+    min-height: var(--mobile-bottom-nav-height);
     padding: 5px;
     border: 1px solid rgba(213, 180, 118, 0.36);
     border-radius: 20px;
@@ -300,11 +329,12 @@
   }
 
   .top-bar .onb-badge {
-    max-width: 21vw;
-    overflow: hidden;
-    padding: 7px 8px;
-    font-size: 10px;
-    text-overflow: ellipsis;
+    flex: 0 0 auto;
+    width: max-content;
+    max-width: none;
+    overflow: visible;
+    padding: 6px 7px;
+    font-size: 9px;
     white-space: nowrap;
   }
 
@@ -341,16 +371,22 @@
     padding: 0 10px;
   }
 
+  /* На узком экране текст «Выйти» не помещается рядом с бейджем анкеты:
+     оставляем иконку, доступное имя - в aria-label (см. ниже). */
+
   .main-page-scroll,
   .home-page,
   .training-page,
   .user-profile-page,
   .admin-page,
-  .level-test-page {
-    min-height: calc(100dvh - 58px);
+  .level-test-page,
+  .gigacoin-shop-page,
+  .puzzles-page,
+  .puzzles-page-shell {
+    min-height: calc(100dvh - var(--mobile-topbar-height));
     flex: 1 0 auto;
-    padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
-    scroll-padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: var(--mobile-footer-clearance);
+    scroll-padding-bottom: var(--mobile-footer-clearance);
     overscroll-behavior-y: contain;
   }
 
@@ -362,7 +398,7 @@
   .user-profile-page,
   .admin-page,
   .level-test-page {
-    min-height: calc(100dvh - 58px);
+    min-height: calc(100dvh - var(--mobile-topbar-height));
     overflow: visible;
   }
 
@@ -384,7 +420,10 @@
   .training-page,
   .user-profile-page,
   .admin-page,
-  .level-test-page {
+  .level-test-page,
+  .gigacoin-shop-page,
+  .puzzles-page,
+  .puzzles-page-shell {
     background-attachment: scroll;
   }
 
@@ -394,7 +433,8 @@
     left: 50%;
     width: 100vw;
     max-width: 100vw;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    justify-content: space-between;
     flex-shrink: 0;
     gap: 4px 12px;
     padding: 6px 12px;
@@ -408,34 +448,38 @@
     margin-bottom: 0 !important;
   }
 
-  .main-page-scroll { padding-bottom: 0; }
-  .main-page-scroll > .site-footer {
-    margin-top: auto;
-    padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
-  }
-
-  .site-footer-docs {
-    width: 100%;
-    gap: 4px 12px;
-  }
-
+  .main-page-scroll > .site-footer,
+  .home-page > .site-footer,
   .training-page > .site-footer,
   .admin-page > .site-footer,
   .user-profile-page > .site-footer,
   .level-test-page > .site-footer,
-  .puzzles-layout > .site-footer {
-    /* На мобилке футер растягивается через 100vw, поэтому компенсация
-       боковых отступов страницы не нужна. */
-    margin-right: 0;
-    margin-left: 0;
-    margin-bottom: 0;
-  }
-
-  .user-profile-page > .site-footer {
-    display: flex;
+  .gigacoin-shop-page > .site-footer,
+  .puzzles-page > .site-footer,
+  .puzzles-page-shell > .site-footer {
+    align-self: stretch;
+    flex: 0 0 auto;
     width: 100vw;
     max-width: 100vw;
+    margin: auto 0 0;
   }
+
+  .main-page-scroll {
+    padding-bottom: var(--mobile-footer-clearance);
+  }
+  .main-page-scroll > .site-footer {
+    margin-top: auto;
+    padding-bottom: 6px;
+  }
+
+  .site-footer-docs {
+    display: none;
+  }
+  .site-footer-mobile-docs { display: block; position: relative; flex: 0 0 auto; z-index: 2; }
+  .site-footer-mobile-docs summary { color: #d5b476; cursor: pointer; font-weight: 700; list-style: none; }
+  .site-footer-mobile-docs summary::-webkit-details-marker { display: none; }
+  .site-footer-mobile-docs nav { position: absolute; right: 0; bottom: calc(100% + 10px); display: grid; gap: 8px; width: min(310px, calc(100vw - 24px)); padding: 14px; border: 1px solid rgba(213, 180, 118, .55); border-radius: 14px; background: #091816; box-shadow: 0 10px 30px #0008; text-align: left; }
+  .site-footer-mobile-docs nav a { color: #e6cf9c; font-size: 12px; line-height: 1.35; }
 
   /* Landing page */
   .home-page {
@@ -557,15 +601,6 @@
     border-radius: 18px;
   }
 
-  /* Легенда сравнения на телефоне: компактнее, чтобы вместе с доской
-     помещаться по высоте. */
-  .main-area .board-wrapper .compare-card {
-    padding: 8px 10px;
-    border-radius: 12px;
-    font-size: 13px;
-    line-height: 1.4;
-  }
-
   /* Кнопки под доской - той же сеткой, что и на вкладке «Задачи»:
      три равные колонки, а при появлении четвёртой кнопки («Разобрать
      партию») - две колонки в два ряда. */
@@ -668,13 +703,15 @@
   .main-area .move-list {
     flex: 0 1 auto;
     max-height: 160px;
-    padding-right: 3px;
+    padding-right: 0;
   }
 
   .main-area .move-pair {
     height: 32px;
     grid-template-columns: 26px minmax(0, 1fr) minmax(0, 1fr);
-    padding: 2px 0;
+    /* Симметричный отступ справа, чтобы колонки ходов не уезжали влево
+       относительно ромба заголовка (номер занимает 24px слева). */
+    padding: 2px 24px 2px 0;
     font-size: 15px;
   }
 
@@ -714,10 +751,12 @@
   }
 
   .main-area .btn-position {
-    width: min(100%, 132px);
-    height: 32px;
+    width: auto;
+    min-width: 104px;
+    height: 28px;
+    padding: 0 12px;
     gap: 6px;
-    font-size: 14px;
+    font-size: 13px;
   }
 
   .main-area .btn-position__chevron {
@@ -803,6 +842,12 @@
   .main-area > .game-history-column,
   .main-area > .chat-section {
     display: none;
+  }
+
+  /* Нижняя навигация фиксирована; оставляем под панелью запас, чтобы
+     кнопка «Позиция» после ходов оставалась выше неё. */
+  .main-area--mobile-history {
+    padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
   }
 
   .main-area--mobile-history > .game-history-column {
@@ -911,16 +956,21 @@
 
   /* Puzzles: compact context card, board, controls, then coach. */
   .puzzles-page-shell {
-    display: block;
-    min-height: 0;
+    display: flex;
+    min-height: calc(100dvh - var(--mobile-topbar-height));
+    flex-direction: column;
+    padding-bottom: var(--mobile-footer-clearance);
     overflow: visible;
   }
 
   .puzzles-page {
-    display: block;
-    min-height: calc(100dvh - 58px);
+    display: flex;
+    align-items: stretch;
+    flex-direction: column;
+    justify-content: flex-start;
+    min-height: calc(100dvh - var(--mobile-topbar-height));
     overflow: visible;
-    padding: 0 0 calc(92px + env(safe-area-inset-bottom, 0px));
+    padding: 12px 0 var(--mobile-footer-clearance);
   }
 
   .puzzles-layout,
@@ -980,8 +1030,7 @@
 
   .puzzle-nav-buttons,
   .puzzle-turn-indicator,
-  .puzzle-moves-summary,
-  .puzzle-quick-stats,
+  .puzzle-stats-strip,
   .puzzle-mode-card,
   .learning-topic-filter,
   .learning-crosslink {
@@ -1088,19 +1137,19 @@
 
   /* Training path and lesson flow */
   .training-page {
-    height: calc(100dvh - 58px - env(safe-area-inset-top, 0px));
-    min-height: calc(100dvh - 58px - env(safe-area-inset-top, 0px));
-    max-height: calc(100dvh - 58px - env(safe-area-inset-top, 0px));
+    height: calc(100dvh - var(--mobile-topbar-height));
+    min-height: calc(100dvh - var(--mobile-topbar-height));
+    max-height: calc(100dvh - var(--mobile-topbar-height));
     flex: 0 0 auto;
     overflow-y: auto;
     overscroll-behavior-y: contain;
     -webkit-overflow-scrolling: touch;
     touch-action: pan-y;
-    padding: 16px 12px calc(92px + env(safe-area-inset-bottom, 0px));
+    padding: 16px 12px var(--mobile-footer-clearance);
   }
 
   .training-page--course {
-    padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: var(--mobile-footer-clearance);
   }
 
   .training-course-layout {
@@ -1209,6 +1258,11 @@
     text-align: left;
   }
 
+  .training-theory-panel p {
+    text-align: justify;
+    text-align-last: center;
+  }
+
   .training-board-column {
     width: 100%;
     min-width: 0;
@@ -1257,7 +1311,21 @@
   .level-test-page {
     width: 100%;
     margin: 0;
-    padding: 16px 12px calc(92px + env(safe-area-inset-bottom, 0px));
+    padding: 16px 12px var(--mobile-footer-clearance);
+  }
+
+  .user-profile-page {
+    min-height: calc(100dvh - var(--mobile-topbar-height) - 16px);
+    margin-top: 16px;
+  }
+
+  .user-profile-page > .site-footer {
+    margin-top: auto;
+  }
+
+  .admin-page > .site-footer,
+  .level-test-page > .site-footer {
+    margin-top: auto;
   }
 
   .user-profile-card,
@@ -1295,6 +1363,23 @@
   .admin-panel,
   .user-profile-section {
     overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 430px) {
+  .top-bar-logout-compact {
+    width: 36px;
+    min-width: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .top-bar-logout-label {
+    display: none;
+  }
+
+  .top-bar-logout-icon {
+    display: block;
   }
 }
 
@@ -1375,8 +1460,13 @@
 @media (max-width: 760px) {
   .auth-overlay {
     align-items: flex-start;
-    padding: calc(env(safe-area-inset-top, 0px) + 12px) 12px
-      calc(env(safe-area-inset-bottom, 0px) + 24px);
+    padding: calc(env(safe-area-inset-top, 0px) + 8px) 12px
+      calc(env(safe-area-inset-bottom, 0px) + 10px);
+    scrollbar-width: none;
+  }
+
+  .auth-overlay::-webkit-scrollbar {
+    display: none;
   }
 
   .auth-card {
@@ -1386,6 +1476,16 @@
     min-height: 0;
     margin: auto;
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Вход на телефоне: та же компактная карточка, но с меньшими полями,
+     чтобы форма не прижималась к краям экрана. */
+  .auth-card--login {
+    max-width: 440px;
+  }
+
+  .auth-card--login .auth-side--form {
+    padding: 38px 24px 30px;
   }
 
   .auth-card--link {
@@ -1406,13 +1506,53 @@
     padding: 24px 18px;
   }
 
-  .auth-side--brand { padding: 18px 16px 14px; }
+  .auth-side--brand { padding: 12px 14px 10px; }
   .auth-side--brand .auth-title { font-size: 28px; margin-bottom: 6px; }
   .auth-side--brand .auth-subtitle { font-size: 13px; line-height: 1.35; margin-bottom: 0; }
-  .auth-side--brand .auth-section { margin-top: 12px; padding: 12px; }
-  .auth-side--brand .auth-section-head { margin-bottom: 8px; }
+  .auth-side--brand .auth-section { margin-top: 8px; padding: 10px; }
+  .auth-side--brand .auth-section-head { margin-bottom: 4px; }
   .auth-side--brand .auth-provider { padding: 7px 6px; }
-  .auth-side--brand .auth-import-row { margin-top: 8px; }
+  .auth-side--brand .auth-import-row { margin-top: 6px; }
+
+  .auth-side--brand .auth-section-label {
+    align-self: center;
+    text-align: center;
+  }
+
+  .auth-side--brand .auth-optional {
+    align-self: flex-end;
+  }
+
+  .auth-card:not(.auth-card--login) .auth-side--form {
+    padding: 14px 16px 12px;
+  }
+
+  .auth-card:not(.auth-card--login) .auth-label {
+    margin-bottom: 10px;
+  }
+
+  .auth-card:not(.auth-card--login) .auth-label-text {
+    margin-bottom: 4px;
+  }
+
+  .auth-card:not(.auth-card--login) .auth-input {
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+
+  .auth-card:not(.auth-card--login) .auth-consent {
+    margin: 8px 0;
+    padding: 8px 10px;
+  }
+
+  .auth-card:not(.auth-card--login) .auth-submit {
+    padding-top: 11px;
+    padding-bottom: 11px;
+  }
+
+  .auth-card:not(.auth-card--login) .auth-footer {
+    margin-top: 10px;
+  }
 
   .auth-section,
   .auth-fields,
@@ -1430,6 +1570,7 @@
   .auth-providers {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
+    margin-bottom: 8px;
   }
 
   .auth-provider {
@@ -1517,5 +1658,61 @@
 
   .side-pick-name {
     font-size: 16px;
+  }
+}
+
+/* Низкие телефоны: карточка задачи должна занимать меньше высоты, чтобы
+   её содержимое было видно целиком без прокрутки самого блока. */
+@media (max-width: 760px) and (max-height: 720px) {
+  .puzzle-info-panel {
+    gap: 8px;
+    padding: 14px 16px;
+  }
+
+  .puzzle-info-panel .puzzle-instruction,
+  .puzzle-mode-card p {
+    display: none;
+  }
+
+  .puzzle-stat strong.puzzle-moves-left-count {
+    font-size: 24px;
+  }
+}
+
+
+/* GigaChess horizontal Stockfish evaluation labels (fix v1.1) */
+.eval-bar-horizontal-label {
+  display: none;
+}
+
+/* Mobile and intermediate layouts place the evaluation bar above the board. */
+@media (max-width: 1450px) {
+  .main-area .eval-bar {
+    height: 24px !important;
+    min-height: 24px;
+  }
+
+  .main-area .eval-bar .eval-bar-horizontal-label {
+    display: inline-flex;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 2;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    min-height: 18px;
+    padding: 1px 7px;
+    border: 1px solid rgba(180, 135, 44, 0.8);
+    border-radius: 999px;
+    background: rgba(255, 253, 247, 0.97);
+    color: #2f5c36;
+    font-family: var(--font-ui, sans-serif);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 14px;
+    white-space: nowrap;
+    pointer-events: none;
   }
 }

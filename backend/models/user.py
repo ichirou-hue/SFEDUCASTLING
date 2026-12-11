@@ -12,6 +12,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.db.base import Base, JsonType
 from backend.services.nickname import nickname_change_price
+from backend.services.auth_sessions import idle_timeout_seconds
 
 ROLE_LEARNER = "learner"
 ROLE_ADMIN = "admin"
@@ -82,10 +83,25 @@ class User(Base):
     refresh_tokens: Mapped[list["RefreshToken"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    auth_sessions: Mapped[list["AuthSession"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
     @property
     def effective_role(self) -> str:
         return self.role or ROLE_LEARNER
+
+    @property
+    def onboarding_completed(self) -> bool:
+        """Анкета заполнена: до этого доступ к обучению закрыт.
+
+        Анкета считается пройденной только после отправки: ``submitted_at``
+        пишется при сохранении ответов (см. /api/onboarding). Одного
+        непустого ``onboarding`` недостаточно - черновик её не закрывает.
+        """
+        return isinstance(self.onboarding, dict) and bool(
+            self.onboarding.get("submitted_at")
+        )
 
     def set_role(self, role: str) -> None:
         if role not in VALID_USER_ROLES:
@@ -119,17 +135,38 @@ class User(Base):
             "prior_band": self.prior_band,
             "rating_estimate": self.rating_estimate,
             "rating_scale": self.rating_scale,
-            "onboarding_completed": bool(
-                isinstance(self.onboarding, dict) and self.onboarding.get("submitted_at")
-            ),
+            "onboarding_completed": self.onboarding_completed,
             "assessment_completed": self.assessment_completed_at is not None,
             "role": role,
             "is_admin": role == ROLE_ADMIN,
+            "idle_timeout_seconds": idle_timeout_seconds(role),
             "nickname_changed_at": (
                 self.nickname_changed_at.isoformat() if self.nickname_changed_at else None
             ),
             "created_at": self.created_at.isoformat() if self.created_at else None,
         }
+
+
+class AuthSession(Base):
+    """Independent login session, shared by rotating refresh tokens."""
+
+    __tablename__ = "auth_sessions"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    last_activity_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    revoked: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+
+    user: Mapped[User] = relationship(back_populates="auth_sessions")
 
 
 class RefreshToken(Base):
@@ -140,6 +177,11 @@ class RefreshToken(Base):
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    # NULL for pre-migration tokens, which must sign in again.
+    session_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("auth_sessions.id", ondelete="CASCADE"),
+        index=True, nullable=True
+    )
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), nullable=False)

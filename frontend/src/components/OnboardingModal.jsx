@@ -63,6 +63,11 @@ const Q8 = [
   ["school", "Школа"],
 ];
 
+const PLATFORM_LABELS = {
+  lichess: "Lichess",
+  chesscom: "Chess.com",
+};
+
 const INITIAL = {
   q1: null,
   knowsRules: null,
@@ -100,18 +105,32 @@ export default function OnboardingModal({ isOpen, onClose, onDone }) {
   const [a, setA] = useState(INITIAL);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  // Привязанный аккаунт: показываем его всегда, даже без OAuth-подтверждения.
+  // Раньше брали только ``rating_usable``, поэтому ученик с уже привязанным
+  // Lichess/Chess.com видел пустой вопрос и заполнял его руками заново.
   const [linkedAccount, setLinkedAccount] = useState(null);
+  // Рейтинг из неподтверждённого аккаунта в стартовую оценку не попадает.
+  const [linkedTrusted, setLinkedTrusted] = useState(null);
 
   // Анкета использует уже привязанный профиль без повторного запроса привязки.
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
     setLinkedAccount(null);
+    setLinkedTrusted(null);
     fetchLinkedChessAccounts()
       .then((accounts) => {
-        if (!cancelled) setLinkedAccount(accounts?.items?.find((item) => item.rating_usable) || null);
+        if (cancelled) return;
+        const items = accounts?.items || [];
+        const trusted = items.find((item) => item.rating_usable && item.rating != null) || null;
+        setLinkedTrusted(trusted);
+        setLinkedAccount(trusted || items[0] || null);
       })
-      .catch(() => { if (!cancelled) setLinkedAccount(null); });
+      .catch(() => {
+        if (cancelled) return;
+        setLinkedAccount(null);
+        setLinkedTrusted(null);
+      });
     return () => { cancelled = true; };
   }, [isOpen]);
 
@@ -226,7 +245,7 @@ export default function OnboardingModal({ isOpen, onClose, onDone }) {
       // Q2 собирается только из проверенной привязки: логин - канонический
       // с платформы, рейтинг и тип контроля - из профиля. Руками рейтинг
       // не вводится. Нет рейтинга в профиле - шлём null, бэкенд откатится к Q1.
-      const account = linkedAccount || {};
+      const account = linkedTrusted || {};
       const verifiedTimeControl = ["blitz", "rapid", "bullet"].includes(
         account.rating_type,
       )
@@ -235,7 +254,7 @@ export default function OnboardingModal({ isOpen, onClose, onDone }) {
       const payload = {
         q1: a.q1,
         knows_rules: a.knowsRules,
-        q2: linkedAccount
+        q2: linkedTrusted
           ? {
               platform: account.platform,
               login: account.username,
@@ -297,6 +316,29 @@ export default function OnboardingModal({ isOpen, onClose, onDone }) {
         </div>
 
         <div className="onb-body">
+          {linkedAccount && (
+            <section className="onb-q onb-linked">
+              <h3 className="onb-q-title">Привязанный аккаунт</h3>
+              <div className="onb-linked-card">
+                <span className="onb-linked-platform">
+                  {PLATFORM_LABELS[linkedAccount.platform] || linkedAccount.platform}
+                </span>
+                <span className="onb-linked-name">{linkedAccount.username}</span>
+                {linkedAccount.rating != null && (
+                  <span className="onb-linked-rating">
+                    {linkedAccount.rating}
+                    {linkedAccount.rating_type ? ` · ${linkedAccount.rating_type}` : ""}
+                  </span>
+                )}
+              </div>
+              <p className="onb-question-note">
+                {linkedTrusted
+                  ? "Рейтинг из этого аккаунта станет стартовой оценкой уровня."
+                  : "Аккаунт привязан, но владение ещё не подтверждено: стартовый уровень пока определим по ответам. Рейтинг начнёт учитываться после подтверждения."}
+              </p>
+            </section>
+          )}
+
           <section className="onb-q">
             <h3 className="onb-q-title">
               1. Играли ли вы в шахматы раньше?

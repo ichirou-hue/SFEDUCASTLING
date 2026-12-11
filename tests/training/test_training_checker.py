@@ -52,15 +52,20 @@ def test_knight_capture_mode():
     assert result.correct is True
 
 
-def test_make_move_any_legal():
+def test_make_move_rejects_any_legal_move():
+    """make_move не должен принимать «любой ход»: это бессмысленная проверка."""
+    import pytest
+
+    from backend.services.training_checker import TrainingCheckError
+
     task = make_task(
         task_type="make_move",
         fen="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
         source_square="g1",
         payload={"mode": "any_legal_move"},
     )
-    result = check_training_task(task, {"move": "g1f3"})
-    assert result.correct is True
+    with pytest.raises(TrainingCheckError):
+        check_training_task(task, {"move": "g1f3"})
 
 
 def test_make_move_accepted_moves_rejects_other_legal_move():

@@ -277,21 +277,25 @@ class TestGameAccuracy:
         assert accuracy is not None
         assert accuracy < 90.0
 
-    def test_decided_positions_are_not_scored(self):
-        # У игрока белыми живой только первый ход, дальше партия решена:
-        # ходы в безнадёжной позиции не должны тянуть точность вверх.
+    def test_decided_positions_are_included_in_accuracy(self, monkeypatch):
+        # Каждый ход игрока учитывается, даже когда позиция уже решена.
         values = [50.0, 30.0, 10.0, 8.0, 5.0, 3.0]
+        original = game_review.move_accuracy
+        scored = []
+
+        def track_move_accuracy(before, after):
+            scored.append((before, after))
+            return original(before, after)
+
+        monkeypatch.setattr(game_review, "move_accuracy", track_move_accuracy)
 
         accuracy = game_review.game_accuracy(values, chess.WHITE)
 
-        assert accuracy == pytest.approx(
-            game_review.move_accuracy(50.0, 30.0), abs=0.1
-        )
+        assert accuracy is not None
+        assert scored == [(50.0, 30.0), (10.0, 8.0), (5.0, 3.0)]
 
-    def test_all_decided_positions_give_no_accuracy(self):
-        # Игрок получил безнадёжную позицию с самого начала: оценивать
-        # его ходы бессмысленно, честнее показать прочерк.
-        assert game_review.game_accuracy([5.0, 5.0, 3.0, 2.0], chess.WHITE) is None
+    def test_all_decided_positions_still_have_accuracy(self):
+        assert game_review.game_accuracy([5.0, 5.0, 3.0, 2.0], chess.WHITE) is not None
 
 
 # --- веса позиций ---
@@ -356,6 +360,19 @@ FORCED_LOSS = ("f2f3", "e7e5", "g2g4", "d8h4")  # мат чёрных после
 
 
 class TestReviewGame:
+    def test_default_analysis_scores_every_move_past_old_limits(self, monkeypatch):
+        engine = FakeEngine()
+        monkeypatch.setattr(game_review, "ensure_stockfish", lambda: engine)
+        cycle = ["g1f3", "g8f6", "f3g1", "f6g8"]
+        moves = cycle * 20 + cycle[:2]
+
+        result = game_review.review_game(moves, player_color="w", search_time_ms=1)
+
+        assert result["moves_analyzed"] == 41
+        assert result["moves_scored"] == 41
+        assert all(ply["eval_cp"] is not None for ply in result["plies"])
+        assert result["truncated"] is False
+
     def test_engine_unavailable(self, monkeypatch):
         monkeypatch.setattr(game_review, "ensure_stockfish", lambda: None)
 
@@ -459,9 +476,8 @@ class TestReviewGame:
         assert move["loss_cp"] == pytest.approx(400.0)
         assert move["classification"] == "mistake"
 
-    def test_moves_in_decided_position_are_not_scored(self, monkeypatch):
-        # Игрок чёрными: соперник ушёл на +8 пешек, дальше чёрные просто
-        # ходят. Такие ходы не должны получать 100 % и вытягивать итог.
+    def test_moves_in_decided_position_are_scored(self, monkeypatch):
+        # Оставшиеся ходы игрока учитываются, даже если позиция решена.
         engine = FakeEngine([-50, 800, 800, 800])
         monkeypatch.setattr(game_review, "ensure_stockfish", lambda: engine)
 
@@ -470,7 +486,7 @@ class TestReviewGame:
         )
 
         assert result["moves_analyzed"] == 2
-        assert result["moves_scored"] == 1
+        assert result["moves_scored"] == 2
         assert result["moves_decided"] == 1
         assert result["accuracy"] is not None and result["accuracy"] < 50.0
 
@@ -567,3 +583,229 @@ class TestReviewGame:
         assert result["moves_analyzed"] == 0
         assert result["accuracy"] is None
         assert result["stars"] == 0
+
+
+# --- review_both_sides ---
+
+class TestReviewBothSides:
+    def test_both_sides_share_one_engine_pass(self, monkeypatch):
+        moves = ["e2e4", "e7e5", "g1f3", "b8c6"]
+        evals = [20, -30, 10, -10, 40]  # старт + четыре полухода
+
+        both_engine = FakeEngine(evals)
+        monkeypatch.setattr(game_review, "ensure_stockfish", lambda: both_engine)
+        both = game_review.review_both_sides(moves, search_time_ms=1)
+
+        # Один поиск стартовой позиции и по одному на каждый полуход.
+        assert len(both_engine.searched_fens) == 1 + len(moves)
+
+        white_engine = FakeEngine(evals)
+        monkeypatch.setattr(game_review, "ensure_stockfish", lambda: white_engine)
+        white = game_review.review_game(moves, "w", search_time_ms=1)
+
+        # В одиночном разборе за чёрных стартовая позиция не ищется:
+        # в общем проходе её оценка - первая в очереди движка.
+        black_engine = FakeEngine(evals[1:])
+        monkeypatch.setattr(game_review, "ensure_stockfish", lambda: black_engine)
+        black = game_review.review_game(moves, "b", search_time_ms=1)
+
+        assert both["white"] == white
+        assert both["black"] == black
+        for key in ("accuracy", "counts", "stars"):
+            assert both["white"][key] == white[key]
+            assert both["black"][key] == black[key]
+        assert both["white"]["player_color"] == "w"
+        assert both["black"]["player_color"] == "b"
+
+        # Класс хода выставлен только ходам своей стороны.
+        for index, entry in enumerate(both["white"]["plies"]):
+            if index % 2 == 0:
+                assert entry["classification"] is not None
+            else:
+                assert entry["classification"] is None
+
+        for index, entry in enumerate(both["black"]["plies"]):
+            if index % 2 == 1:
+                assert entry["classification"] is not None
+            else:
+                assert entry["classification"] is None
+
+
+# --- brilliant ---
+
+def _legal_sacrifice_plies():
+    """Позиции вокруг 5.Nxe5! Bxd1 из мата Легаля."""
+    board = chess.Board()
+    for token in (
+        "e2e4", "e7e5", "g1f3", "b8c6",
+        "f1c4", "d7d6", "b1c3", "c8g4",
+    ):
+        board.push(chess.Move.from_uci(token))
+
+    fen_before = board.fen()
+    board.push(chess.Move.from_uci("f3e5"))
+    fen_after = board.fen()
+    board.push(chess.Move.from_uci("g4d1"))
+    fen_reply = board.fen()
+
+    return [
+        {
+            "by_player": True,
+            "classification": "best",
+            "decided": False,
+            "eval_cp": 0.0,
+            "fen": fen_before,
+            "fen_after": fen_after,
+        },
+        {
+            "by_player": False,
+            "classification": None,
+            "decided": False,
+            "eval_cp": 0.0,
+            "fen": fen_after,
+            "fen_after": fen_reply,
+        },
+    ]
+
+
+class TestBrilliantSacrifice:
+    def test_accepted_queen_sacrifice_is_brilliant(self):
+        plies = _legal_sacrifice_plies()
+        assert game_review._is_brilliant_sacrifice(
+            plies, 0, [50.0, 50.0, 50.0], chess.WHITE
+        )
+
+    def test_equal_exchange_is_not_brilliant(self):
+        # 4.Bxc6 dxc6: белые забрали коня и отдали слона. Размен равный,
+        # поэтому «жертвы» нет, хотя свой слон с доски исчез.
+        board = chess.Board()
+        for token in ("e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6"):
+            board.push(chess.Move.from_uci(token))
+
+        fen_before = board.fen()
+        board.push(chess.Move.from_uci("b5c6"))
+        fen_after = board.fen()
+        board.push(chess.Move.from_uci("d7c6"))
+        fen_reply = board.fen()
+
+        plies = [
+            {
+                "by_player": True,
+                "classification": "best",
+                "decided": False,
+                "eval_cp": 0.0,
+                "fen": fen_before,
+                "fen_after": fen_after,
+            },
+            {
+                "by_player": False,
+                "classification": None,
+                "decided": False,
+                "eval_cp": 0.0,
+                "fen": fen_after,
+                "fen_after": fen_reply,
+            },
+        ]
+
+        assert not game_review._is_brilliant_sacrifice(
+            plies, 0, [50.0, 50.0, 50.0], chess.WHITE
+        )
+
+    def test_ordinary_capture_without_material_loss_is_not_brilliant(self):
+        plies = _legal_sacrifice_plies()
+        # Ответ без взятия: Nxe5 просто выиграла пешку, материального
+        # минуса нет.
+        plies[1]["fen_after"] = plies[0]["fen_after"]
+        assert not game_review._is_brilliant_sacrifice(
+            plies, 0, [50.0, 50.0, 50.0], chess.WHITE
+        )
+
+    def test_non_best_move_is_not_brilliant(self):
+        plies = _legal_sacrifice_plies()
+        plies[0]["classification"] = "good"
+        assert not game_review._is_brilliant_sacrifice(
+            plies, 0, [50.0, 50.0, 50.0], chess.WHITE
+        )
+
+    def test_decided_position_is_not_brilliant(self):
+        plies = _legal_sacrifice_plies()
+        plies[0]["decided"] = True
+        assert not game_review._is_brilliant_sacrifice(
+            plies, 0, [50.0, 50.0, 50.0], chess.WHITE
+        )
+
+    def test_missing_reply_is_not_brilliant(self):
+        plies = _legal_sacrifice_plies()[:1]
+        assert not game_review._is_brilliant_sacrifice(
+            plies, 0, [50.0, 50.0], chess.WHITE
+        )
+
+    def test_missing_eval_after_reply_is_not_brilliant(self):
+        plies = _legal_sacrifice_plies()
+        plies[1]["eval_cp"] = None
+        assert not game_review._is_brilliant_sacrifice(
+            plies, 0, [50.0, 50.0, 50.0], chess.WHITE
+        )
+
+    def test_big_eval_drop_after_sacrifice_is_not_brilliant(self):
+        plies = _legal_sacrifice_plies()
+        assert not game_review._is_brilliant_sacrifice(
+            plies, 0, [50.0, 50.0, 0.0], chess.WHITE
+        )
+
+    def test_black_sacrifice_uses_black_perspective(self):
+        # Чёрный ферзь стоит под боем и снимается ответом белых.
+        before = "4k3/8/8/8/8/8/8/4K2q b - - 0 1"
+        after_reply = "4k3/8/8/8/8/8/8/4K3 w - - 0 1"
+        plies = [
+            {
+                "by_player": False,
+                "classification": None,
+                "decided": False,
+                "eval_cp": 0.0,
+                "fen": before,
+                "fen_after": before,
+            },
+            {
+                "by_player": True,
+                "classification": "best",
+                "decided": False,
+                "eval_cp": 0.0,
+                "fen": before,
+                "fen_after": before,
+            },
+            {
+                "by_player": False,
+                "classification": None,
+                "decided": False,
+                "eval_cp": 0.0,
+                "fen": before,
+                "fen_after": after_reply,
+            },
+        ]
+        # Для чёрных 50% вероятности победы белых - это 50% для них,
+        # а 45% - 55%: просадки на 5 пунктов ещё допустимы.
+        assert game_review._is_brilliant_sacrifice(
+            plies, 1, [50.0, 50.0, 50.0, 45.0], chess.BLACK
+        )
+
+
+class TestReviewGameBrilliant:
+    def test_brilliant_move_is_counted(self, monkeypatch):
+        engine = FakeEngine()  # все оценки 0 - каждый ход «лучший»
+        monkeypatch.setattr(game_review, "ensure_stockfish", lambda: engine)
+
+        result = game_review.review_game(
+            [
+                "e2e4", "e7e5", "g1f3", "b8c6",
+                "f1c4", "d7d6", "b1c3", "c8g4",
+                "f3e5", "g4d1",
+            ],
+            player_color="w",
+            search_time_ms=1,
+        )
+
+        sacrificed = next(move for move in result["moves"] if move["san"] == "Nxe5")
+        assert sacrificed["classification"] == "brilliant"
+        assert result["counts"]["brilliant"] == 1
+        assert result["counts"]["best"] == result["moves_scored"] - 1

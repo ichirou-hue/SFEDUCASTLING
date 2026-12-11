@@ -5,6 +5,10 @@
 """
 
 import os
+from backend.api_gateway.upload_security import UploadBodyLimitMiddleware
+from backend.api_gateway.log_redaction import install_safe_log_redaction
+install_safe_log_redaction()  # Avoid leaking secrets during engine setup
+from backend.api_gateway.security_headers import SecurityHeadersMiddleware
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -16,6 +20,7 @@ from starlette.requests import Request
 
 from backend.api_gateway import windows_accept
 from backend.api_gateway.rate_limit import limiter
+from backend.config.settings import INSECURE_JWT_SECRET, settings
 
 # Windows: клиент, оборвавший соединение во время accept (закрытая
 # вкладка, отменённый запрос), на Python 3.14 закрывал слушающий сокет,
@@ -35,6 +40,7 @@ from backend.api_gateway.state import (
 
 from backend.api_gateway.routes.game import router as game_router
 from backend.api_gateway.routes.analysis import router as analysis_router
+from backend.api_gateway.routes.mate_in import router as mate_in_router
 from backend.api_gateway.routes.knowledge import router as knowledge_router
 from backend.api_gateway.routes.data import router as data_router
 from backend.api_gateway.routes.chat import router as chat_router
@@ -46,11 +52,16 @@ from backend.api_gateway.routes.auth import router as auth_router
 from backend.api_gateway.routes.chess_oauth import router as chess_oauth_router
 from backend.api_gateway.routes.learning import router as learning_router
 from backend.api_gateway.routes.training import router as training_router
+from backend.api_gateway.routes.admin_documents import router as admin_documents_router
+from backend.api_gateway.routes.admin_analytics import router as admin_analytics_router
 from backend.api_gateway.routes.admin import router as admin_router
 from backend.api_gateway.routes.health import router as health_router
 from backend.api_gateway.routes.gigacoins import router as gigacoins_router
+from backend.api_gateway.routes.pvp import router as pvp_router
 
 app = FastAPI(title="SFEDUCASTLING API")
+# Early multipart body guard: before FastAPI parses UploadFile.
+app.add_middleware(UploadBodyLimitMiddleware)
 
 # slowapi: жёсткий лимит частоты запросов (см. backend/api_gateway/rate_limit.py).
 # Ключ — IP клиента; 429 уже содержит Retry-After благодаря headers_enabled.
@@ -90,20 +101,25 @@ async def _rate_limit_handler(request: Request, exc: RateLimitExceeded):
     )
 
 
-# Разрешаем запросы с любых источников (для разработки)
+# CORS из настроек (по умолчанию "*" для разработки; в проде задайте
+# ALLOWED_ORIGINS списком конкретных доменов).
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=settings.cors.allowed_origins,
+    allow_methods=settings.cors.allow_methods,
+    allow_headers=settings.cors.allow_headers,
     # Без этого браузер скрывает Retry-After от JS на другом origin,
     # и форма входа не сможет показать обратный отсчёт.
     expose_headers=["Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining"],
 )
 
+# Apply to every HTTP response (including CORS preflight and SPA files).
+app.add_middleware(SecurityHeadersMiddleware)
+
 # Подключаем маршруты, разбитые по доменам
 app.include_router(game_router)
 app.include_router(analysis_router)
+app.include_router(mate_in_router)
 app.include_router(knowledge_router)
 app.include_router(data_router)
 app.include_router(chat_router)
@@ -116,8 +132,11 @@ app.include_router(chess_oauth_router)
 app.include_router(learning_router)
 app.include_router(training_router)
 app.include_router(admin_router)
+app.include_router(admin_analytics_router)
+app.include_router(admin_documents_router)
 app.include_router(health_router)
 app.include_router(gigacoins_router)
+app.include_router(pvp_router)
 
 class SPAStaticFiles(StaticFiles):
     """StaticFiles с SPA-fallback: при 404 отдаёт index.html.
@@ -162,6 +181,16 @@ load_llava()
 
 @app.on_event("startup")
 async def startup_event():
+    if (
+        settings.auth.jwt_secret == INSECURE_JWT_SECRET
+        and os.getenv("ALLOW_INSECURE_JWT", "").strip() != "1"
+    ):
+        raise RuntimeError(
+            "JWT_SECRET_KEY не задан или равен небезопасному дефолту "
+            f"({INSECURE_JWT_SECRET!r}). Задайте случайный JWT_SECRET_KEY в .env. "
+            "Для локальной разработки можно временно разрешить ALLOW_INSECURE_JWT=1."
+        )
+
     # Глушим трейсбеки от оборванных клиентов (WinError 64 при accept).
     windows_accept.quiet_loop_noise()
 

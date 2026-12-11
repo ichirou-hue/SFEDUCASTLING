@@ -18,9 +18,55 @@ TRAINING_FIRST_CORRECT = 3
 TRAINING_REPEAT = 1
 ONBOARDING_REWARD = 5
 LEVEL_TEST_REWARD = 10
-MAIA_WIN_COINS = {1100: 2, 1300: 3, 1500: 4, 1700: 5, 1900: 7, 2200: 10, 2600: 14}
+# Уровни Maia3, которые предлагает интерфейс: 800, 900, ..., 2600
+# (frontend/src/components/MaiaLevelProgress.jsx, MAIA_LEVELS). Таблицы
+# наград и штрафов должны покрывать ВСЕ эти уровни: раньше в них были
+# только значения от 1100 до 2600 с шагом 200, поэтому победа на 800, 900,
+# 1000, 1200, 1400, 1600, 1800, 2000, 2100, 2300, 2400 и 2500 не приносила
+# ничего, а поражение на этих уровнях не списывало монеты.
+MAIA_WIN_COINS = {
+    800: 1,
+    900: 1,
+    1000: 2,
+    1100: 2,
+    1200: 3,
+    1300: 3,
+    1400: 4,
+    1500: 4,
+    1600: 5,
+    1700: 5,
+    1800: 6,
+    1900: 7,
+    2000: 8,
+    2100: 9,
+    2200: 10,
+    2300: 11,
+    2400: 12,
+    2500: 13,
+    2600: 14,
+}
 MAIA_DRAW_COINS = 1
-MAIA_LOSS_COINS = {1100: 3, 1300: 3, 1500: 2, 1700: 2, 1900: 1, 2200: 1, 2600: 1}
+MAIA_LOSS_COINS = {
+    800: 4,
+    900: 4,
+    1000: 3,
+    1100: 3,
+    1200: 3,
+    1300: 3,
+    1400: 2,
+    1500: 2,
+    1600: 2,
+    1700: 2,
+    1800: 1,
+    1900: 1,
+    2000: 1,
+    2100: 1,
+    2200: 1,
+    2300: 1,
+    2400: 1,
+    2500: 1,
+    2600: 1,
+}
 MAIA_DAILY_LOSS_CAP = 10
 MAIA_FAIR_GAP = 100
 ACTIVE_STREAK_BONUS = 10
@@ -40,6 +86,35 @@ def puzzle_reward(rating: int | None) -> int:
 def maia_win_reward(rating: int | None) -> int:
     """Reward for a configured Maia level; Stockfish's 3600 is excluded."""
     return MAIA_WIN_COINS.get(int(rating or 0), 0)
+
+
+def maia_loss_penalty(rating: int | None) -> int:
+    """Сколько монет списывается за поражение на уровне Maia.
+
+    Ноль означает, что уровень не из набора Maia: такой результат не
+    наказывается (и не награждается).
+    """
+    return MAIA_LOSS_COINS.get(int(rating or 0), 0)
+
+
+def training_solve_reward(
+    solved_dates: list[date] | tuple[date, ...],
+    today: date,
+) -> tuple[str, int] | None:
+    """Причина и сумма награды за верное решение задания курса.
+
+    Первое решение задачи даёт ``TRAINING_FIRST_CORRECT``. Возврат к уже
+    решённой задаче оплачивается только если прошлое решение было в другой
+    день: иначе достаточно решить задачу, уйти на следующую и вернуться,
+    чтобы получать монеты повторно (``TRAINING_REPEAT`` раз в день).
+
+    ``None`` - награда не положена.
+    """
+    if not solved_dates:
+        return "training_first", TRAINING_FIRST_CORRECT
+    if max(solved_dates) < today:
+        return "training_repeat", TRAINING_REPEAT
+    return None
 
 
 def moscow_today(now: datetime | None = None) -> date:

@@ -1,0 +1,598 @@
+/* Панель дебютов: дерево линий как в Opening Explorer Lichess. */
+
+.opening-explorer-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: rgba(8, 20, 18, 0.55);
+  backdrop-filter: blur(3px);
+}
+
+.opening-explorer {
+  --oe-panel: #f7f6f0;
+  --oe-raised: #fffdf7;
+  --oe-ink: #20332d;
+  --oe-muted: #6b7a72;
+  --oe-line: rgba(180, 135, 44, 0.38);
+  --oe-line-strong: rgba(180, 135, 44, 0.62);
+  --oe-soft: rgba(32, 51, 45, 0.06);
+  --oe-hover: #eef3ea;
+  --oe-input: #ffffff;
+  --oe-gold: #a8792f;
+  --oe-green: #4f8a5b;
+  --oe-error: #a4453a;
+  --oe-white-bar: #efe9db;
+  --oe-draw-bar: #b8b2a4;
+  --oe-black-bar: #3a4a43;
+
+  width: min(1560px, 100%);
+  max-height: calc(100vh - 24px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--oe-line-strong);
+  border-radius: 22px;
+  background: var(--oe-panel);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.35);
+  color: var(--oe-ink);
+  font-family: var(--font-ui);
+}
+
+.opening-explorer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 18px 8px;
+  border-bottom: 1px solid var(--oe-line);
+}
+
+.opening-explorer-heading {
+  min-width: 0;
+}
+
+.opening-explorer-kicker {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--oe-gold);
+}
+
+/* Название дебюта и ECO в одну строку: шапка не должна съедать высоту доски. */
+.opening-explorer-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.opening-explorer-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(20px, 2.2vw, 26px);
+  font-weight: 400;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.opening-explorer-eco {
+  flex: 0 0 auto;
+  margin-top: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--oe-soft);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--oe-muted);
+}
+
+.opening-explorer-close {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--oe-line);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--oe-muted);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.opening-explorer-close:hover,
+.opening-explorer-close:focus-visible {
+  color: var(--oe-ink);
+  border-color: var(--oe-line-strong);
+}
+
+.opening-explorer-search {
+  position: relative;
+  padding: 8px 18px;
+  border-bottom: 1px solid var(--oe-line);
+}
+
+.opening-explorer-search input {
+  width: 100%;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--oe-line);
+  border-radius: 10px;
+  background: var(--oe-input);
+  color: var(--oe-ink);
+  font-size: 14px;
+  outline: none;
+}
+
+.opening-explorer-search input:focus {
+  border-color: var(--oe-line-strong);
+  box-shadow: 0 0 0 3px rgba(180, 135, 44, 0.14);
+}
+
+.opening-explorer-search-note {
+  position: absolute;
+  top: 18px;
+  right: 32px;
+  font-size: 12px;
+  color: var(--oe-muted);
+}
+
+.opening-explorer-results {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 18px;
+  right: 18px;
+  z-index: 4;
+  max-height: 300px;
+  overflow-y: auto;
+  border: 1px solid var(--oe-line);
+  border-radius: 14px;
+  background: var(--oe-raised);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.28);
+}
+
+.opening-explorer-result {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 2px 10px;
+  width: 100%;
+  padding: 10px 14px;
+  border: none;
+  border-bottom: 1px solid var(--oe-line);
+  background: transparent;
+  color: var(--oe-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.opening-explorer-result:last-child {
+  border-bottom: none;
+}
+
+.opening-explorer-result:hover,
+.opening-explorer-result:focus-visible {
+  background: var(--oe-hover);
+}
+
+.opening-result-eco {
+  grid-row: span 2;
+  align-self: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--oe-gold);
+}
+
+.opening-result-name {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.opening-result-name em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--oe-muted);
+}
+
+.opening-result-line {
+  font-size: 12px;
+  color: var(--oe-muted);
+}
+
+.opening-explorer-empty {
+  padding: 14px;
+  font-size: 13px;
+  color: var(--oe-muted);
+}
+
+.opening-explorer-body {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 20px;
+  padding: 10px 18px 12px;
+  overflow-y: auto;
+}
+
+.opening-explorer-board {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  /* Ширину задаёт JS (--oe-board), чтобы доска росла под окно. */
+  width: var(--oe-board, 380px);
+  max-width: 100%;
+}
+
+.opening-explorer-board .chat-board {
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 14px;
+}
+
+.opening-explorer-notation {
+  padding: 4px 10px;
+  border: 1px solid var(--oe-line);
+  border-radius: 8px;
+  background: var(--oe-raised);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--oe-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition:
+    border-color 160ms ease,
+    color 160ms ease,
+    background-color 160ms ease;
+}
+
+/* Предпросмотр хода с наведения: подпись показывает линию целиком. */
+.opening-explorer-notation.is-preview {
+  border-color: var(--oe-line-strong);
+  color: var(--oe-ink);
+}
+
+/* Навигация и «Играть» в одну строку: так под доской остаётся ~32px вместо 100. */
+.opening-explorer-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.opening-explorer-nav {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 6px;
+}
+
+.opening-explorer-nav button {
+  flex: 0 0 auto;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--oe-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--oe-ink);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.opening-explorer-nav button:hover:not(:disabled),
+.opening-explorer-nav button:focus-visible {
+  border-color: var(--oe-line-strong);
+  background: var(--oe-hover);
+}
+
+.opening-explorer-nav button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.opening-explorer-play {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  border: 1px solid var(--oe-line-strong);
+  border-radius: 999px;
+  background: var(--oe-green);
+  color: #10231a;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.opening-explorer-play:hover,
+.opening-explorer-play:focus-visible {
+  filter: brightness(1.06);
+}
+
+.opening-explorer-moves {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 12px;
+}
+
+.opening-explorer-breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 74px;
+  overflow-y: auto;
+}
+
+.opening-explorer-breadcrumb button {
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--oe-soft);
+  color: var(--oe-ink);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.opening-explorer-breadcrumb button:hover,
+.opening-explorer-breadcrumb button:focus-visible {
+  border-color: var(--oe-line);
+  background: var(--oe-hover);
+}
+
+.opening-explorer-lead {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--oe-muted);
+}
+
+.opening-explorer-state {
+  padding: 18px;
+  border: 1px dashed var(--oe-line);
+  border-radius: 14px;
+  font-size: 14px;
+  color: var(--oe-muted);
+}
+
+.opening-explorer-state--error {
+  border-color: rgba(164, 69, 58, 0.4);
+  color: var(--oe-error);
+}
+
+.opening-move-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Подписи колонок: ход, линия, статистика. */
+.opening-move-head {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 0 12px 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--oe-muted);
+  opacity: 0.85;
+}
+
+.opening-move-head span:last-child {
+  text-align: right;
+}
+
+.opening-move-eco {
+  margin-right: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--oe-gold);
+}
+
+.opening-explorer-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--oe-muted);
+}
+
+.opening-explorer-legend b {
+  font-weight: 700;
+  color: var(--oe-ink);
+  opacity: 0.85;
+}
+
+.opening-result-head {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 2px 10px;
+  padding: 8px 14px 4px;
+  border-bottom: 1px solid var(--oe-line);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--oe-muted);
+  opacity: 0.85;
+}
+
+.opening-move-row {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--oe-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.opening-move-row:hover,
+.opening-move-row:focus-visible,
+.opening-move-row.is-preview {
+  border-color: var(--oe-line);
+  background: var(--oe-hover);
+}
+
+.opening-move-row.is-preview {
+  border-color: var(--oe-line-strong);
+}
+
+.opening-move-san {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.opening-move-name {
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--oe-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.opening-move-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.opening-move-games {
+  min-width: 48px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--oe-muted);
+  text-align: right;
+}
+
+.opening-move-bar {
+  display: flex;
+  width: 72px;
+  height: 8px;
+  overflow: hidden;
+  border: 1px solid var(--oe-line);
+  border-radius: 999px;
+}
+
+.opening-move-bar-white {
+  background: var(--oe-white-bar);
+}
+
+.opening-move-bar-draw {
+  background: var(--oe-draw-bar);
+}
+
+.opening-move-bar-black {
+  background: var(--oe-black-bar);
+}
+
+.opening-move-rating {
+  min-width: 34px;
+  font-size: 11px;
+  color: var(--oe-muted);
+  text-align: right;
+}
+
+.opening-move-note {
+  font-size: 11px;
+  color: var(--oe-muted);
+  white-space: nowrap;
+}
+
+.opening-explorer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 18px;
+  border-top: 1px solid var(--oe-line);
+  font-size: 12px;
+  color: var(--oe-muted);
+}
+
+.opening-explorer-hint {
+  flex: 0 0 auto;
+  opacity: 0.7;
+}
+
+@media (max-width: 760px), (max-height: 520px) {
+  .opening-explorer-overlay {
+    padding: 8px;
+  }
+
+  .opening-explorer {
+    max-height: calc(100vh - 16px);
+    border-radius: 18px;
+  }
+
+  .opening-explorer-head,
+  .opening-explorer-search {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .opening-explorer-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    padding: 12px 16px;
+  }
+
+  /* В одну колонку доска центрируется по ширине панели. */
+  .opening-explorer-board {
+    margin-inline: auto;
+  }
+
+  /* На узком экране кнопка «Играть» уезжает на свою строку. */
+  .opening-explorer-controls {
+    flex-wrap: wrap;
+  }
+
+  .opening-explorer-play {
+    flex: 1 1 100%;
+  }
+
+  .opening-move-row {
+    grid-template-columns: 52px minmax(0, 1fr);
+  }
+
+  .opening-move-head {
+    display: none;
+  }
+
+  .opening-move-stats {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+    padding-left: 52px;
+  }
+
+  .opening-explorer-foot {
+    padding: 8px 16px;
+  }
+
+  .opening-explorer-hint {
+    display: none;
+  }
+}

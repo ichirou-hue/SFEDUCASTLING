@@ -4,17 +4,37 @@ import os
 import json
 import sys
 import io
+from types import SimpleNamespace
 from unittest.mock import patch, MagicMock, PropertyMock
 import pytest
 import chess
 from fastapi.testclient import TestClient
 from backend.app import app
 from backend.api_gateway import state as st
+from backend.api_gateway.dependecies import get_current_user
 from backend.api_gateway.routes.game import make_move, ai_move
 from backend.api_gateway.models import MoveRequest, FenRequest
 
 client = TestClient(app)
 START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+
+
+@pytest.fixture()
+def auth_override():
+    """Подменяет get_current_user анонимным пользователем (без обращения к БД)."""
+    fake = SimpleNamespace(id=1, token_version=0, effective_role="learner")
+    app.dependency_overrides[get_current_user] = lambda: fake
+    yield fake
+    app.dependency_overrides.pop(get_current_user, None)
+
+
+@pytest.fixture()
+def admin_override():
+    """Подменяет get_current_user админом: analyze-image требует роль admin."""
+    fake = SimpleNamespace(id=1, token_version=0, effective_role="admin")
+    app.dependency_overrides[get_current_user] = lambda: fake
+    yield fake
+    app.dependency_overrides.pop(get_current_user, None)
 
 
 # ============================
@@ -202,7 +222,7 @@ class TestKnowledgeLoaded:
 class TestDataSaveSuccess:
     """Покрываем success-путь save_move_to_dataset и PGN error handler."""
 
-    def test_save_move_success(self):
+    def test_save_move_success(self, auth_override):
         """Stockfish загружен, сохраняем ход в БД."""
         mock_sf = MagicMock()
         mock_sf.get_best_move_time.return_value = "e2e4"
@@ -218,7 +238,7 @@ class TestDataSaveSuccess:
         assert data["status"] == "saved"
         assert data["dataset_size"] >= 1
 
-    def test_save_move_exception(self):
+    def test_save_move_exception(self, auth_override):
         """Stockfish загружен, set_fen_position падает."""
         mock_sf = MagicMock()
         mock_sf.set_fen_position.side_effect = ValueError("bad fen")
@@ -234,16 +254,15 @@ class TestDataSaveSuccess:
                            json={"pgn": "1. e4 e5 2. " * 1000})
         assert resp.status_code in (200, 422)
 
-    def test_pgn_binary_decode(self):
-        """parse-pgn с latin-1 содержимым."""
-        binary_content = bytes(range(128, 256))  # latin-1
+    def test_pgn_binary_decode(self, auth_override):
+        """parse-pgn с cp1251-содержимым: срабатывает latin-1 fallback."""
+        pgn_text = '[White "Иванов"]\n\n1. e4 e5 *'
         resp = client.post(
             "/api/parse-pgn",
-            files={"file": ("game.pgn", binary_content, "text/plain")}
+            files={"file": ("game.pgn", pgn_text.encode("cp1251"), "text/plain")},
         )
         assert resp.status_code == 200
-        data = resp.json()
-        assert "error" in data or "games_count" in data
+        assert resp.json()["games_count"] == 1
 
 
 # ============================
@@ -253,39 +272,44 @@ class TestDataSaveSuccess:
 class TestVisionSuccess:
     """Покрываем success-путь analyze-image."""
 
-    def test_analyze_image_with_llava(self):
+    def test_analyze_image_with_llava(self, admin_override):
         """LLaVA загружена, изображение распознано."""
-        with patch("backend.api_gateway.routes.vision.load_llava", return_value=True):
-            with patch("backend.api_gateway.routes.vision.extract_fen_from_image",
-                       return_value=START_FEN):
-                resp = client.post(
-                    "/api/analyze-image",
-                    files={"file": ("board.png", b"fake-png-data", "image/png")}
-                )
+        with patch("backend.api_gateway.routes.vision.validate_image_file", return_value=".png"):
+            with patch("backend.api_gateway.state.load_llava", return_value=True):
+                with patch("backend.api_gateway.state.extract_fen_from_image",
+                           return_value=START_FEN):
+                    resp = client.post(
+                        "/api/analyze-image",
+                        files={"file": ("board.png", b"fake-png-data", "image/png")}
+                    )
         assert resp.status_code == 200
         assert resp.json()["fen"] == START_FEN
 
-    def test_analyze_image_error(self):
+    def test_analyze_image_error(self, admin_override):
         """LLaVA загружена, распознавание вернуло ошибку."""
-        with patch("backend.api_gateway.routes.vision.load_llava", return_value=True):
-            with patch("backend.api_gateway.routes.vision.extract_fen_from_image",
-                       return_value="ERROR: cannot read board"):
-                resp = client.post(
-                    "/api/analyze-image",
-                    files={"file": ("board.jpg", b"fake-data", "image/jpeg")}
-                )
+        with patch("backend.api_gateway.routes.vision.validate_image_file", return_value=".png"):
+            with patch("backend.api_gateway.state.load_llava", return_value=True):
+                with patch("backend.api_gateway.state.extract_fen_from_image",
+                           return_value="ERROR: cannot read board"):
+                    resp = client.post(
+                        "/api/analyze-image",
+                        files={"file": ("board.jpg", b"fake-data", "image/jpeg")}
+                    )
         assert resp.status_code == 200
         assert resp.json()["error"] == "cannot read board"
 
-    def test_analyze_image_exception(self):
-        """LLaVA загружена, исключение при обработке."""
-        with patch("backend.api_gateway.routes.vision.load_llava", return_value=True):
-            resp = client.post(
-                "/api/analyze-image",
-                files={"file": ("board.png", b"", "image/png")}
-            )
-        assert resp.status_code == 200
-        assert "error" in resp.json()
+    def test_analyze_image_exception(self, admin_override):
+        """Исключение из модели наружу не уходит: SecurityHeadersMiddleware отдаёт 500."""
+        with patch("backend.api_gateway.routes.vision.validate_image_file", return_value=".png"):
+            with patch("backend.api_gateway.state.load_llava", return_value=True):
+                with patch("backend.api_gateway.state.extract_fen_from_image",
+                           side_effect=ValueError("boom")):
+                    resp = client.post(
+                        "/api/analyze-image",
+                        files={"file": ("board.png", b"fake-png-data", "image/png")}
+                    )
+        assert resp.status_code == 500
+        assert resp.json()["detail"] == "Внутренняя ошибка сервера"
 
 
 # ============================

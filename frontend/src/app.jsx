@@ -1,11 +1,15 @@
 import { useState, useRef, useEffect } from "react";
-import { Routes, Route, Navigate, Link, useNavigate } from "react-router-dom";
+import useSessionIdle from "./useSessionIdle.js";
+import SessionIdleWarning from "./components/SessionIdleWarning.jsx";
+import { Routes, Route, Navigate, Link, useNavigate, useLocation } from "react-router-dom";
 import TopBar from "./components/TopBar.jsx";
 import SiteFooter from "./components/SiteFooter.jsx";
 import ChessboardComponent from "./components/Chessboard.jsx";
+import { isPlayRoute, shouldKeepPlayMounted, playOwnerKey } from "./routeKeepAlive.js";
 import MoveHistory from "./components/MoveHistory.jsx";
 import MaiaLevelProgress from "./components/MaiaLevelProgress.jsx";
 import ChatPanel from "./components/ChatPanel.jsx";
+import OpeningExplorer from "./components/OpeningExplorer.jsx";
 import EvalBar from "./components/EvalBar.jsx";
 import RegisterModal from "./components/RegisterModal.jsx";
 import OnboardingModal from "./components/OnboardingModal.jsx";
@@ -16,6 +20,8 @@ import UserProfilePage from "./components/UserProfilePage.jsx";
 import GigacoinShopPage from "./components/GigacoinShopPage.jsx";
 import AdminPage from "./components/AdminPage.jsx";
 import LevelTestPage from "./components/LevelTestPage.jsx";
+import PvpPage from "./components/PvpPage.jsx";
+import PlayModeSwitcher, { getPlayMode } from "./components/PlayModeSwitcher.jsx";
 import UserRecordsWidget from "./components/UserRecordsWidget.jsx";
 import "./home.css";
 import "./mobile.css";
@@ -64,7 +70,7 @@ function OAuthCallbackPage({ onSuccess }) {
   );
 }
 
-function MainPage({ user }) {
+function MainPage({ user, active = true }) {
   const boardRef = useRef(null);
   const [boardState, setBoardState] = useState({
     fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
@@ -92,12 +98,54 @@ function MainPage({ user }) {
     const nextPanel = mobileGamePanel === panel ? null : panel;
     setMobileGamePanel(nextPanel);
     setChatCollapsed(nextPanel !== "chat");
+    if (nextPanel === "history") {
+      // Панель истории живёт ниже доски; при открытии «Ходов» сразу
+      // показываем её, иначе кнопка «Позиция» остаётся под нижней навигацией.
+      requestAnimationFrame(() => {
+        document
+          .querySelector(".main-area--mobile-history > .game-history-column")
+          ?.scrollIntoView({ block: "start", behavior: "smooth" });
+      });
+    }
   };
+
+  // Если история открыта и ходы добавляются, её нижние кнопки могут уехать
+  // под фиксированную навигацию. Поднимаем страницу ровно на перекрытие.
+  useEffect(() => {
+    if (mobileGamePanel !== "history") return undefined;
+    const frame = requestAnimationFrame(() => {
+      const actions = document.querySelector(
+        ".main-area--mobile-history .action-buttons",
+      );
+      if (!actions) return;
+      const rect = actions.getBoundingClientRect();
+      const nav = document.querySelector(".top-nav")?.getBoundingClientRect();
+      const navTop = nav ? nav.top : window.innerHeight;
+      if (rect.top >= window.innerHeight) return;
+      const overlap = rect.bottom - (navTop - 16);
+      if (overlap > 0) {
+        window.scrollBy({ top: overlap, behavior: "smooth" });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [boardState.moveHistory.length, mobileGamePanel]);
+
+  // После возврата из скрытого состояния видимые размеры колонок
+  // отличаются от нулевых размеров скрытого DOM. Сообщаем измерителям
+  // доски и чата, что снова можно считать геометрию.
+  useEffect(() => {
+    if (!active) return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [active]);
 
   return (
     // Своя скролл-колонка: футер в потоке контента (внизу при проскролле),
     // а не зафиксированной полосой поверх страницы.
     <div className="main-page-scroll">
+      <PlayModeSwitcher />
       <div
         className={`main-area${mobileGamePanel ? ` main-area--mobile-${mobileGamePanel}` : ""}`}
       >
@@ -135,18 +183,33 @@ function MainPage({ user }) {
             ref={boardRef}
             onStateChange={setBoardState}
             chatCollapsed={chatCollapsed}
+            active={active}
           />
         </div>
         <ChatPanel
+          active={active}
           hintMessage={boardState.hintMessage}
           currentFen={boardState.fen}
           currentMoves={boardState.moveHistory}
           isComparing={boardState.isComparing}
+          // Мини-доска подсказки разворачивается вместе с главной доской:
+          // иначе стрелка в чате показывает ход «наоборот».
+          boardOrientation={boardState.boardFlipped ? "black" : "white"}
           onAnalyze={() => boardRef.current?.requestBestMove?.()}
+          onOpenExplorer={() => setBoardState((prev) => ({ ...prev, openingExplorerOpen: true }))}
           collapsed={chatCollapsed}
           onToggleCollapsed={() => {
             setChatCollapsed((collapsed) => !collapsed);
             setMobileGamePanel(null);
+          }}
+        />
+        <OpeningExplorer
+          open={Boolean(boardState.openingExplorerOpen)}
+          fen={boardState.fen}
+          onClose={() => setBoardState((prev) => ({ ...prev, openingExplorerOpen: false }))}
+          onPlayLine={(lineFen) => {
+            boardRef.current?.loadFen?.(lineFen);
+            setBoardState((prev) => ({ ...prev, openingExplorerOpen: false }));
           }}
         />
         <div className="mobile-game-dock" role="group" aria-label="Панели игры">
@@ -238,7 +301,9 @@ function HomePage({ user, onRegister, onOpenOnboarding }) {
             <UserRecordsWidget variant="home" />
           ) : (
             <section className="home-stats-guest">
-              <span className="home-stats-guest__mark" aria-hidden="true">♞</span>
+              <span className="home-stats-guest__mark" aria-hidden="true">
+                <span className="home-stats-guest__mark-glyph">♞</span>
+              </span>
               <div>
                 <div className="user-profile-kicker">Твой прогресс</div>
                 <h2>Твои партии и рекорды в одном месте</h2>
@@ -259,6 +324,17 @@ function HomePage({ user, onRegister, onOpenOnboarding }) {
 
 export default function App() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const playActive = isPlayRoute(location.pathname);
+  const playMode = getPlayMode(location);
+  const robotModeActive = playActive && playMode === "robot";
+  const humanModeActive = playActive && playMode === "human";
+  // Lazy keep-alive: don't mount a game before the user first opens /play.
+  // After first visit, hide it instead of unmounting on internal navigation.
+  const [playWasOpened, setPlayWasOpened] = useState(playActive);
+  useEffect(() => {
+    if (playActive) setPlayWasOpened(true);
+  }, [playActive]);
   const [showRegister, setShowRegister] = useState(false);
   const [authMode, setAuthMode] = useState("register");
   const [authNotice, setAuthNotice] = useState("");
@@ -278,6 +354,7 @@ export default function App() {
   };
 
   const isAdmin = user?.is_admin === true || user?.role === "admin";
+  const { warningSeconds, markActive } = useSessionIdle(user);
 
   const openRegister = () => {
     setAuthMode("register");
@@ -365,6 +442,7 @@ export default function App() {
 
   return (
     <>
+      <SessionIdleWarning seconds={warningSeconds} onContinue={markActive} />
       <TopBar
         user={user}
         theme={theme}
@@ -424,7 +502,11 @@ export default function App() {
             />
           }
         />
-        <Route path="/play" element={<MainPage user={user} />} />
+        <Route path="/play" element={null} />
+        <Route
+          path="/pvp"
+          element={<Navigate to={`/play?mode=human${location.hash}`} replace />}
+        />
         <Route path="/review" element={<GameReviewPage />} />
         <Route path="/review/game/:gameId" element={<GameReviewPage />} />
         <Route
@@ -467,7 +549,13 @@ export default function App() {
         />
         <Route
           path="/profile"
-          element={<UserProfilePage user={user} onUserChange={setUser} />}
+          element={
+            <UserProfilePage
+              user={user}
+              onUserChange={setUser}
+              onOpenOnboarding={() => setShowOnboarding(true)}
+            />
+          }
         />
         <Route
           path="/gigacoins"
@@ -526,6 +614,32 @@ export default function App() {
           }
         />
       </Routes>
+      {shouldKeepPlayMounted(playActive, playWasOpened) && (
+        // Keep both opponent modes mounted so switching tabs preserves boards,
+        // move history, chat, PvP room state and its live connection. Changing
+        // the account forces fresh game trees to prevent cross-account leakage.
+        <div
+          data-gigachess-retained-play=""
+          aria-hidden={!playActive}
+          inert={!playActive}
+          style={{ display: playActive ? "contents" : "none" }}
+        >
+          <div
+            aria-hidden={!robotModeActive}
+            inert={!robotModeActive}
+            style={{ display: robotModeActive ? "contents" : "none" }}
+          >
+            <MainPage key={playOwnerKey(user)} user={user} active={robotModeActive} />
+          </div>
+          <div
+            aria-hidden={!humanModeActive}
+            inert={!humanModeActive}
+            style={{ display: humanModeActive ? "contents" : "none" }}
+          >
+            <PvpPage key={playOwnerKey(user)} user={user} onRegister={openRegister} active={humanModeActive} />
+          </div>
+        </div>
+      )}
       <RegisterModal
         isOpen={showRegister}
         initialMode={authMode}
