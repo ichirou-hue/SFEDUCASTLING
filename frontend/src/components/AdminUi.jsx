@@ -6,10 +6,10 @@ import { createPortal } from "react-dom";
  * Используются всеми тремя секциями (/admin, /admin/documents, /admin/analytics).
  */
 
-export function StatCard({ label, value, hint, lg = false, accent = false, action = null }) {
+export function StatCard({ label, value, hint, lg = false, hero = false, accent = false, action = null }) {
   const classes = [
     "admin-stat",
-    lg ? "admin-stat--lg" : "",
+    hero ? "admin-stat--hero" : lg ? "admin-stat--lg" : "",
     accent ? "admin-stat--accent" : "",
   ].filter(Boolean).join(" ");
   return (
@@ -102,49 +102,44 @@ export function Skeleton({ h = 14, w = "100%", mb = 0 }) {
   );
 }
 
-/* Скелетон всей секции пользователей: сводка + список + пустые детали. */
+/* Скелетон всей секции пользователей: сводка + таблица. */
 export function UsersSkeleton() {
   return (
     <>
       <section className="admin-summary" aria-hidden="true">
-        {Array.from({ length: 6 }, (_, index) => (
-          <div key={index} className="admin-stat admin-stat--lg admin-stat--accent">
-            <Skeleton h={11} w="55%" />
-            <Skeleton h={30} w="38%" />
+        <div className="admin-summary-heroes">
+          {Array.from({ length: 2 }, (_, index) => (
+            <div key={`hero-${index}`} className="admin-stat admin-stat--hero admin-stat--accent">
+              <Skeleton h={12} w="45%" />
+              <Skeleton h={40} w="32%" />
+            </div>
+          ))}
+        </div>
+        <div className="admin-summary-secondary">
+          {Array.from({ length: 4 }, (_, index) => (
+            <div key={`stat-${index}`} className="admin-stat">
+              <Skeleton h={10} w="55%" mb={6} />
+              <Skeleton h={14} w="42%" />
+            </div>
+          ))}
+        </div>
+      </section>
+      <section className="admin-table-panel" aria-hidden="true">
+        <div className="admin-toolbar">
+          <Skeleton h={38} w="36%" />
+          <Skeleton h={38} w="16%" />
+          <Skeleton h={38} w="28%" />
+        </div>
+        {Array.from({ length: 8 }, (_, rowIndex) => (
+          <div key={rowIndex} className="admin-skeleton-row">
+            <Skeleton h={14} w="4%" />
+            <Skeleton h={14} w="24%" />
+            <Skeleton h={14} w="12%" />
+            <Skeleton h={14} w="17%" />
+            <Skeleton h={14} w="15%" />
           </div>
         ))}
       </section>
-      <div className="admin-layout" aria-hidden="true">
-        <aside className="admin-users-panel">
-          {Array.from({ length: 8 }, (_, index) => (
-            <div key={index} className="admin-skeleton-row">
-              <span className="admin-skeleton-row__avatar"><Skeleton h={14} w={14} /></span>
-              <span style={{ flex: 1, minWidth: 0 }}>
-                <Skeleton h={13} w="70%" mb={6} />
-                <Skeleton h={9} w="38%" />
-              </span>
-            </div>
-          ))}
-        </aside>
-        <div className="admin-detail">
-          <section className="admin-card">
-            <div className="admin-user-profile-head">
-              <span className="admin-user-profile-avatar"><Skeleton h={22} w={22} /></span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <Skeleton h={17} w="40%" mb={14} />
-                <div className="admin-stats" style={{ margin: 0 }}>
-                  {Array.from({ length: 3 }, (_, index) => (
-                    <div key={index} className="admin-stat">
-                      <Skeleton h={10} w="52%" mb={6} />
-                      <Skeleton h={13} w="68%" />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </section>
-        </div>
-      </div>
     </>
   );
 }

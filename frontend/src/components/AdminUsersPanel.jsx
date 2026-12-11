@@ -19,6 +19,9 @@ import {
  * Раздел «Пользователи и статистика» админки (роут /admin, index).
  * Выбранный пользователь живёт в query (?user=<id>): deep-link, F5 и
  * кнопки «назад/вперёд» браузера работают без дополнительного стейта.
+ *
+ * Структура: сводка (2 hero-карточки + компактная строка) -> сортируемая
+ * таблица пользователей на всю ширину -> детали выбранного под таблицей.
  */
 
 function formatDate(value) {
@@ -30,6 +33,19 @@ function formatDate(value) {
     month: "long",
     year: "numeric",
   }).format(date);
+}
+
+const RU_DATE_SHORT = new Intl.DateTimeFormat("ru-RU", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+});
+
+function formatDateShort(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return RU_DATE_SHORT.format(date);
 }
 
 function roleLabel(role) {
@@ -109,12 +125,40 @@ const ExternalIcon = (
 // Тихое обновление при возврате фокуса на окно не чаще, чем раз в минуту.
 const SILENT_REFRESH_MS = 60 * 1000;
 
+// Колонки таблицы; asc - направление сортировки по первому клику на шапку.
+const TABLE_COLUMNS = [
+  { field: "login", label: "Логин", asc: true },
+  { field: "role", label: "Роль", asc: true },
+  { field: "elo", label: "Рейтинг", asc: false },
+  { field: "skill", label: "Уровень", asc: false },
+  { field: "created", label: "Регистрация", asc: false },
+];
+
+function compareUsers(a, b, field) {
+  switch (field) {
+    case "login":
+      return a.login.localeCompare(b.login, "ru");
+    case "role":
+      return String(a.role).localeCompare(String(b.role), "ru");
+    case "elo":
+      return (a.elo ?? -1) - (b.elo ?? -1);
+    case "skill":
+      // Уровень навыка, при равенстве - выше рейтинг теста.
+      return (a.skill_band ?? 0) - (b.skill_band ?? 0) || (a.elo ?? -1) - (b.elo ?? -1);
+    case "created":
+      return String(a.created_at || "").localeCompare(String(b.created_at || ""));
+    default:
+      return a.id - b.id;
+  }
+}
+
 export default function AdminUsersPanel({ user, onUserChange }) {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
-  const [sortBy, setSortBy] = useState("id");
+  // Сортировка кликом по шапке: { field, dir }, третий клик - сброс на ID.
+  const [sort, setSort] = useState({ field: "id", dir: "asc" });
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
@@ -122,6 +166,8 @@ export default function AdminUsersPanel({ user, onUserChange }) {
   const [confirmRoleId, setConfirmRoleId] = useState(null);
   // Время последней успешной загрузки списка - для тихого обновления.
   const lastLoadedAt = useRef(0);
+  // Скролл к выбранной строке нужен только при первом входе (deep-link).
+  const didInitialScroll = useRef(false);
 
   const { toasts, push: pushToast, dismiss: dismissToast } = useAdminToasts();
 
@@ -199,22 +245,24 @@ export default function AdminUsersPanel({ user, onUserChange }) {
     }
     const sorted = [...list];
     sorted.sort((a, b) => {
-      switch (sortBy) {
-        case "login":
-          return a.login.localeCompare(b.login, "ru");
-        case "created_desc":
-          return String(b.created_at || "").localeCompare(String(a.created_at || ""));
-        case "elo_desc":
-          return (b.elo ?? -1) - (a.elo ?? -1);
-        case "skill_desc":
-          // Уровень навыка, при равенстве - выше рейтинг теста.
-          return (b.skill_band ?? 0) - (a.skill_band ?? 0) || (b.elo ?? -1) - (a.elo ?? -1);
-        default:
-          return a.id - b.id;
-      }
+      const result = compareUsers(a, b, sort.field);
+      return sort.dir === "desc" ? -result : result;
     });
     return sorted;
-  }, [users, search, roleFilter, sortBy]);
+  }, [users, search, roleFilter, sort]);
+
+  const toggleSort = (column) => {
+    setSort((prev) => {
+      const defaultDir = column.asc ? "asc" : "desc";
+      // Первый клик - столбец с его направлением, второй - обратное,
+      // третий - возврат к сортировке по ID.
+      if (prev.field !== column.field) return { field: column.field, dir: defaultDir };
+      if (prev.dir === defaultDir) {
+        return { field: column.field, dir: defaultDir === "asc" ? "desc" : "asc" };
+      }
+      return { field: "id", dir: "asc" };
+    });
+  };
 
   // Номер последнего запроса деталей: быстрая навигация стрелками
   // запускает запросы подряд, устаревшие ответы не должны затирать свежие.
@@ -262,6 +310,17 @@ export default function AdminUsersPanel({ user, onUserChange }) {
     }
   }, [hasSelection, selectedId, loadDetail]);
 
+  // Deep-link: после первой загрузки списка показываем выбранную строку
+  // в центре вьюпорта (обычный клик по строке в скролле не нуждается).
+  useEffect(() => {
+    if (loading || didInitialScroll.current) return;
+    didInitialScroll.current = true;
+    if (!hasSelection) return;
+    document
+      .querySelector(`tr[data-admin-user="${selectedId}"]`)
+      ?.scrollIntoView({ block: "center" });
+  }, [loading, hasSelection, selectedId]);
+
   const selectUser = (userId) => {
     setConfirmRoleId(null);
     const next = new URLSearchParams(searchParams);
@@ -269,14 +328,24 @@ export default function AdminUsersPanel({ user, onUserChange }) {
     setSearchParams(next);
   };
 
-  // Стрелки/Home/End по списку пользователей, когда фокус на строке
-  // (roving tabindex). В поле поиска стрелки работают как обычно.
-  const onListKeyDown = (event) => {
+  // Клавиатура по таблице: Enter/Space выбирают строку, стрелки и
+  // Home/End перемещаются (roving tabindex). В поле поиска стрелки
+  // работают как обычно - оно вне таблицы.
+  const onTableKeyDown = (event) => {
     const target = event.target;
-    if (!(target instanceof Element) || !target.closest(".admin-user")) return;
-    const keys = ["ArrowDown", "ArrowUp", "Home", "End"];
-    if (!keys.includes(event.key)) return;
+    if (!(target instanceof Element)) return;
+    const row = target.closest(".admin-table__row");
+    if (!row) return;
+
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      const rowUserId = Number(row.dataset.adminUser);
+      if (Number.isFinite(rowUserId)) selectUser(rowUserId);
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
+
     const count = visibleUsers.length;
     if (count === 0) return;
     const currentIndex = hasSelection
@@ -292,7 +361,7 @@ export default function AdminUsersPanel({ user, onUserChange }) {
     if (!nextUser) return;
     selectUser(nextUser.id);
     window.requestAnimationFrame(() => {
-      document.querySelector(`button[data-admin-user="${nextUser.id}"]`)?.focus();
+      document.querySelector(`tr[data-admin-user="${nextUser.id}"]`)?.focus();
     });
   };
 
@@ -377,11 +446,12 @@ export default function AdminUsersPanel({ user, onUserChange }) {
   return (
     <>
       <section className="admin-heading">
-        <div>
-          <div className="admin-kicker">Администрирование</div>
-          <h1>Пользователи и прогресс обучения</h1>
-          <p>Аккаунты, роли, учебный курс и тактика каждого ученика платформы.</p>
-        </div>
+        <h1>Пользователи и прогресс обучения</h1>
+        {!loading && users.length > 0 && (
+          <span className="admin-heading-count">
+            {users.length} {usersPlural(users.length)}
+          </span>
+        )}
       </section>
 
       <AdminToastStack toasts={toasts} dismiss={dismissToast} />
@@ -391,24 +461,26 @@ export default function AdminUsersPanel({ user, onUserChange }) {
       ) : (
         <>
           <section className="admin-summary" aria-label="Сводка по пользователям">
-            <StatCard lg accent label="Всего пользователей" value={dashboard.total} />
-            <StatCard lg accent label="Администраторы" value={dashboard.admins} />
-            <StatCard lg accent label="Ученики" value={dashboard.learners} />
-            <StatCard lg accent label="Новых за 7 дней" value={dashboard.new7} />
-            <StatCard lg accent label="Новых за 30 дней" value={dashboard.new30} />
-            <StatCard
-              lg
-              accent
-              label="Средний Elo"
-              value={dashboard.avgElo != null ? dashboard.avgElo : 0}
-            />
+            <div className="admin-summary-heroes">
+              <StatCard hero accent label="Всего пользователей" value={dashboard.total} />
+              <StatCard hero accent label="Новых за 30 дней" value={dashboard.new30} />
+            </div>
+            <div className="admin-summary-secondary">
+              <StatCard label="Администраторы" value={dashboard.admins} />
+              <StatCard label="Ученики" value={dashboard.learners} />
+              <StatCard label="Новых за 7 дней" value={dashboard.new7} />
+              <StatCard
+                label="Средний Elo"
+                value={dashboard.avgElo != null ? dashboard.avgElo : 0}
+              />
+            </div>
           </section>
 
           {users.length === 0 ? (
             <section className="admin-empty">Пользователей пока нет.</section>
           ) : (
-            <div className="admin-layout">
-              <aside className="admin-users-panel" onKeyDown={onListKeyDown}>
+            <>
+              <section className="admin-table-panel" aria-label="Список пользователей">
                 <div className="admin-toolbar">
                   <input
                     className="admin-search"
@@ -428,320 +500,363 @@ export default function AdminUsersPanel({ user, onUserChange }) {
                     <option value="admin">Администраторы</option>
                     <option value="learner">Ученики</option>
                   </select>
-                  <select
-                    className="admin-select"
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value)}
-                    aria-label="Сортировка"
-                  >
-                    <option value="id">По ID</option>
-                    <option value="login">По логину</option>
-                    <option value="created_desc">Сначала новые</option>
-                    <option value="elo_desc">По рейтингу теста</option>
-                    <option value="skill_desc">По уровню навыка</option>
-                  </select>
-                  <button
-                    type="button"
-                    className="admin-btn"
-                    onClick={() => loadUsers()}
-                    disabled={loading}
-                  >
-                    Обновить
-                  </button>
-                  <button
-                    type="button"
-                    className="admin-btn"
-                    onClick={exportCsv}
-                    disabled={visibleUsers.length === 0}
-                    title="Сохранить отображаемых пользователей в CSV"
-                  >
-                    Экспорт CSV
-                  </button>
-                </div>
-
-                <div className="admin-count">
-                  Показано {visibleUsers.length} из {users.length}
-                </div>
-
-                {visibleUsers.length === 0 ? (
-                  <p className="admin-muted admin-panel-hint">
-                    Ничего не найдено - измените поиск или фильтр.
-                  </p>
-                ) : (
-                  visibleUsers.map((u, index) => (
+                  <div className="admin-toolbar-actions">
                     <button
-                      key={u.id}
                       type="button"
-                      data-admin-user={u.id}
-                      // Roving tabindex: Tab заходит в список один раз -
-                      // на выбранный (или первый) пользователя, дальше стрелки.
-                      tabIndex={
-                        hasSelection && selectedId === u.id
-                          ? 0
-                          : !hasSelection && index === 0
-                            ? 0
-                            : -1
-                      }
-                      className={`admin-user ${
-                        hasSelection && selectedId === u.id ? "admin-user--active" : ""
-                      }`}
-                      onClick={() => selectUser(u.id)}
+                      className="admin-btn"
+                      onClick={() => loadUsers()}
+                      disabled={loading}
                     >
-                      <span className="admin-user__avatar" aria-hidden="true">
-                        {u.is_admin || u.role === "admin" ? "♛" : "♟"}
-                      </span>
-                      <span className="admin-user__main">
-                        <strong>{u.login}</strong>
-                        <span className="admin-user__sub">{roleLabel(u.role)}</span>
-                      </span>
-                      <span className="admin-user__meta">
-                        <span title={compactRatings(u.chess_accounts) || "Нет привязанных рейтингов"}>
-                          {compactRatings(u.chess_accounts) || "нет рейтинга"}
-                        </span>
-                        <span title="Elo на платформе"> · {u.elo ?? 0}</span>
-                      </span>
+                      Обновить
                     </button>
-                  ))
-                )}
-              </aside>
+                    <button
+                      type="button"
+                      className="admin-btn"
+                      onClick={exportCsv}
+                      disabled={visibleUsers.length === 0}
+                      title="Сохранить отображаемых пользователей в CSV"
+                    >
+                      Экспорт CSV
+                    </button>
+                  </div>
+                </div>
 
-              <div className="admin-detail">
+                <div className="admin-table-wrap">
+                  <table className="admin-table">
+                    <thead>
+                      <tr>
+                        {TABLE_COLUMNS.map((column) => {
+                          const active = sort.field === column.field;
+                          const direction = active
+                            ? sort.dir === "asc"
+                              ? "admin-table__sort--asc"
+                              : "admin-table__sort--desc"
+                            : "";
+                          return (
+                            <th
+                              key={column.field}
+                              data-col={column.field}
+                              aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
+                            >
+                              <button
+                                type="button"
+                                className={`admin-table__sort ${direction}`}
+                                onClick={() => toggleSort(column)}
+                              >
+                                {column.label}
+                              </button>
+                            </th>
+                          );
+                        })}
+                      </tr>
+                    </thead>
+                    <tbody onKeyDown={onTableKeyDown}>
+                      {visibleUsers.length === 0 ? (
+                        <tr className="admin-table__row admin-table__row-empty">
+                          <td colSpan={TABLE_COLUMNS.length}>
+                            Ничего не найдено - измените поиск или фильтр.
+                          </td>
+                        </tr>
+                      ) : (
+                        visibleUsers.map((u, index) => {
+                          const isSelected = hasSelection && selectedId === u.id;
+                          return (
+                            <tr
+                              key={u.id}
+                              data-admin-user={u.id}
+                              // Roving tabindex: Tab заходит в таблицу один раз -
+                              // на выбранную (или первую) строку, дальше стрелки.
+                              tabIndex={
+                                isSelected ? 0 : !hasSelection && index === 0 ? 0 : -1
+                              }
+                              className={`admin-table__row ${isSelected ? "admin-table__row--active" : ""}`}
+                              aria-current={isSelected ? "true" : undefined}
+                              onClick={() => selectUser(u.id)}
+                            >
+                              <td className="admin-table__cell-login">
+                                <span className="admin-user__avatar" aria-hidden="true">
+                                  {u.is_admin || u.role === "admin" ? "♛" : "♟"}
+                                </span>
+                                <strong>{u.login}</strong>
+                              </td>
+                              <td>
+                                <span
+                                  className={`admin-role-badge ${u.role === "admin" ? "admin-role-badge--admin" : ""}`}
+                                >
+                                  {roleLabel(u.role)}
+                                </span>
+                              </td>
+                              <td
+                                className="admin-table__cell-muted"
+                                title={compactRatings(u.chess_accounts) || "Нет привязанных рейтингов"}
+                              >
+                                {compactRatings(u.chess_accounts) || "—"}
+                                {u.elo != null ? ` · ${u.elo}` : ""}
+                              </td>
+                              <td className="admin-table__cell-skill">
+                                {SKILL_LEVEL_LABELS[u.skill_band] || "Не определён"}
+                              </td>
+                              <td className="admin-table__cell-date">
+                                {formatDateShort(u.created_at)}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <div className="admin-count">
+                Показано {visibleUsers.length} из {users.length}
+              </div>
+
+              <div className="admin-detail-zone">
                 {detailLoading && <DetailSkeleton />}
                 {detailError && <div className="admin-warning">{detailError}</div>}
 
                 {!detailLoading && !detail && !detailError && (
                   <section className="admin-empty">
-                    Выберите пользователя слева, чтобы увидеть профиль и статистику.
+                    Выберите пользователя в таблице, чтобы увидеть профиль и статистику.
                   </section>
                 )}
 
                 {!detailLoading && detailUser && !detailError && (
-                  <>
-                    <section className="admin-card">
-                      <div className="admin-user-profile-head">
-                        <div className="admin-user-profile-avatar" aria-hidden="true">
-                          {detailUser.role === "admin" ? "♛" : "♟"}
-                        </div>
-                        <div className="admin-user-profile-main">
-                          <div className="admin-user-profile-heading">
-                            <div>
-                              <div className="admin-kicker">Профиль пользователя</div>
-                              <h2>{detailUser.login}</h2>
+                  <div className="admin-detail-grid">
+                    <div className="admin-detail-col">
+                      <section className="admin-card">
+                        <div className="admin-user-profile-head">
+                          <div className="admin-user-profile-avatar" aria-hidden="true">
+                            {detailUser.role === "admin" ? "♛" : "♟"}
+                          </div>
+                          <div className="admin-user-profile-main">
+                            <div className="admin-user-profile-heading">
+                              <div>
+                                <div className="admin-kicker">Профиль пользователя</div>
+                                <h2>{detailUser.login}</h2>
+                              </div>
+                              {detailUser.role === "admin" && (
+                                <span className="admin-badge">Администратор</span>
+                              )}
                             </div>
-                            {detailUser.role === "admin" && (
-                              <span className="admin-badge">Администратор</span>
-                            )}
-                          </div>
-                          <div className="admin-stats">
-                            <StatCard label="Роль" value={roleLabel(detailUser.role)} />
-                            <StatCard
-                              label="Текущий уровень навыка"
-                              value={SKILL_LEVEL_LABELS[detailUser.skill_band] || "Не определён"}
-                            />
-                            <StatCard
-                              label="Email"
-                              value={detailUser.email}
-                              action={
-                                detailUser.email ? (
-                                  <StatIconAction
-                                    label="Скопировать email"
-                                    onClick={async () => {
-                                      const ok = await copyText(detailUser.email);
-                                      pushToast(
-                                        ok ? "success" : "error",
-                                        ok
-                                          ? "Email скопирован в буфер обмена."
-                                          : "Не удалось скопировать email.",
-                                      );
-                                    }}
-                                  >
-                                    {CopyIcon}
-                                  </StatIconAction>
-                                ) : null
-                              }
-                            />
-                            <StatCard label="В системе с" value={formatDate(detailUser.created_at)} />
-                            {(detailUser.chess_accounts || []).map((account) => {
-                              const profileUrl = chessProfileUrl(account);
-                              return (
-                                <StatCard
-                                  key={account.platform}
-                                  label={`${platformLabel(account.platform)}${account.rating_type ? ` · ${account.rating_type}` : ""}`}
-                                  value={account.username || account.rating || "Нет данных"}
-                                  action={
-                                    profileUrl ? (
-                                      <StatIconAction
-                                        href={profileUrl}
-                                        label={`Открыть профиль на ${platformLabel(account.platform)}`}
-                                      >
-                                        {ExternalIcon}
-                                      </StatIconAction>
-                                    ) : null
-                                  }
-                                />
-                              );
-                            })}
+                            <div className="admin-stats">
+                              <StatCard label="Роль" value={roleLabel(detailUser.role)} />
+                              <StatCard
+                                label="Текущий уровень навыка"
+                                value={SKILL_LEVEL_LABELS[detailUser.skill_band] || "Не определён"}
+                              />
+                              <StatCard
+                                label="Email"
+                                value={detailUser.email}
+                                action={
+                                  detailUser.email ? (
+                                    <StatIconAction
+                                      label="Скопировать email"
+                                      onClick={async () => {
+                                        const ok = await copyText(detailUser.email);
+                                        pushToast(
+                                          ok ? "success" : "error",
+                                          ok
+                                            ? "Email скопирован в буфер обмена."
+                                            : "Не удалось скопировать email.",
+                                        );
+                                      }}
+                                    >
+                                      {CopyIcon}
+                                    </StatIconAction>
+                                  ) : null
+                                }
+                              />
+                              <StatCard
+                                label="В системе с"
+                                value={formatDate(detailUser.created_at)}
+                              />
+                              {(detailUser.chess_accounts || []).map((account) => {
+                                const profileUrl = chessProfileUrl(account);
+                                return (
+                                  <StatCard
+                                    key={account.platform}
+                                    label={`${platformLabel(account.platform)}${account.rating_type ? ` · ${account.rating_type}` : ""}`}
+                                    value={account.username || account.rating || "Нет данных"}
+                                    action={
+                                      profileUrl ? (
+                                        <StatIconAction
+                                          href={profileUrl}
+                                          label={`Открыть профиль на ${platformLabel(account.platform)}`}
+                                        >
+                                          {ExternalIcon}
+                                        </StatIconAction>
+                                      ) : null
+                                    }
+                                  />
+                                );
+                              })}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    </section>
+                      </section>
 
-                    <section className="admin-card">
-                      <h3>Управление ролью</h3>
-                      {detailIsSelf ? (
-                        <p className="admin-muted">
-                          Это ваш аккаунт: снять роль администратора у самого себя нельзя.
-                        </p>
-                      ) : (
-                        <div className="admin-role-row">
+                      <section className="admin-card">
+                        <h3>Управление ролью</h3>
+                        {detailIsSelf ? (
                           <p className="admin-muted">
-                            Текущая роль: <strong>{roleLabel(detailUser.role)}</strong>
+                            Это ваш аккаунт: снять роль администратора у самого себя нельзя.
                           </p>
-                          <div className="admin-role-actions">
-                            {detailUser.role === "admin" ? (
-                              confirmRoleId === detailUser.id ? (
-                                <>
-                                  <span className="admin-muted">
-                                    Снять роль администратора?
-                                  </span>
+                        ) : (
+                          <div className="admin-role-row">
+                            <p className="admin-muted">
+                              Текущая роль: <strong>{roleLabel(detailUser.role)}</strong>
+                            </p>
+                            <div className="admin-role-actions">
+                              {detailUser.role === "admin" ? (
+                                confirmRoleId === detailUser.id ? (
+                                  <>
+                                    <span className="admin-muted">
+                                      Снять роль администратора?
+                                    </span>
+                                    <button
+                                      type="button"
+                                      className="admin-btn admin-btn--danger"
+                                      disabled={roleSaving}
+                                      onClick={() => changeRole(detailUser, "learner")}
+                                    >
+                                      {roleSaving ? "Сохраняем…" : "Да, снять"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="admin-btn"
+                                      disabled={roleSaving}
+                                      onClick={() => setConfirmRoleId(null)}
+                                    >
+                                      Отмена
+                                    </button>
+                                  </>
+                                ) : (
                                   <button
                                     type="button"
                                     className="admin-btn admin-btn--danger"
-                                    disabled={roleSaving}
-                                    onClick={() => changeRole(detailUser, "learner")}
+                                    onClick={() => setConfirmRoleId(detailUser.id)}
                                   >
-                                    {roleSaving ? "Сохраняем…" : "Да, снять"}
+                                    Снять администратора
                                   </button>
-                                  <button
-                                    type="button"
-                                    className="admin-btn"
-                                    disabled={roleSaving}
-                                    onClick={() => setConfirmRoleId(null)}
-                                  >
-                                    Отмена
-                                  </button>
-                                </>
+                                )
                               ) : (
                                 <button
                                   type="button"
-                                  className="admin-btn admin-btn--danger"
-                                  onClick={() => setConfirmRoleId(detailUser.id)}
+                                  className="admin-btn admin-btn--primary"
+                                  disabled={roleSaving}
+                                  onClick={() => changeRole(detailUser, "admin")}
                                 >
-                                  Снять администратора
+                                  {roleSaving ? "Сохраняем…" : "Сделать администратором"}
                                 </button>
-                              )
-                            ) : (
-                              <button
-                                type="button"
-                                className="admin-btn admin-btn--primary"
-                                disabled={roleSaving}
-                                onClick={() => changeRole(detailUser, "admin")}
-                              >
-                                {roleSaving ? "Сохраняем…" : "Сделать администратором"}
-                              </button>
-                            )}
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      )}
-                    </section>
-
-                    <div className="admin-tracks">
-                      <section className="admin-card">
-                        <h3>Учебный курс</h3>
-                        <div className="admin-stats">
-                          <StatCard
-                            label="Завершено модулей"
-                            value={`${training?.modules?.completed ?? 0} / ${training?.modules?.total ?? 0}`}
-                          />
-                          <StatCard label="Прогресс" value={`${training?.modules?.percent ?? 0}%`} />
-                          <StatCard
-                            label="Точность"
-                            value={
-                              training?.attempts?.accuracy != null
-                                ? `${training.attempts.accuracy}%`
-                                : "0%"
-                            }
-                          />
-                          <StatCard label="Попыток" value={training?.attempts?.total ?? 0} />
-                          <StatCard label="Верных" value={training?.attempts?.correct ?? 0} />
-                          <StatCard label="Серия дней" value={training?.streak ?? 0} />
-                        </div>
-                      </section>
-
-                      <section className="admin-card">
-                        <h3>Тактические паззлы</h3>
-                        <div className="admin-stats">
-                          <StatCard label="Паззлов взято" value={learning?.attempted ?? 0} />
-                          <StatCard label="Паззлов решено" value={learning?.solved ?? 0} />
-                          <StatCard
-                            label="Точность"
-                            value={
-                              learning?.accuracy != null ? `${learning.accuracy}%` : "0%"
-                            }
-                          />
-                          <StatCard label="Попыток" value={learning?.attempts ?? 0} />
-                          <StatCard label="Верных" value={learning?.correct_attempts ?? 0} />
-                        </div>
+                        )}
                       </section>
                     </div>
 
-                    {weaknesses && (
-                      <section className="admin-card">
-                        <h3>Сильные и слабые темы</h3>
-                        {(() => {
-                          // Показываем только настоящие темы - подтверждённые
-                          // попытками. Без истории бэкенд присылает фабрикат
-                          // (см. rank_topic_profile), его прячем.
-                          const observed = (t) => t.observed || (t.attempts || 0) > 0;
-                          const weak = (weaknesses.weak_topics || []).filter(observed);
-                          const strong = (weaknesses.strong_topics || []).filter(observed);
-                          if (!weak.length && !strong.length) {
+                    <div className="admin-detail-col">
+                      <div className="admin-tracks">
+                        <section className="admin-card">
+                          <h3>Учебный курс</h3>
+                          <div className="admin-stats">
+                            <StatCard
+                              label="Завершено модулей"
+                              value={`${training?.modules?.completed ?? 0} / ${training?.modules?.total ?? 0}`}
+                            />
+                            <StatCard
+                              label="Прогресс"
+                              value={`${training?.modules?.percent ?? 0}%`}
+                            />
+                            <StatCard
+                              label="Точность"
+                              value={
+                                training?.attempts?.accuracy != null
+                                  ? `${training.attempts.accuracy}%`
+                                  : "0%"
+                              }
+                            />
+                            <StatCard label="Попыток" value={training?.attempts?.total ?? 0} />
+                            <StatCard label="Верных" value={training?.attempts?.correct ?? 0} />
+                            <StatCard label="Серия дней" value={training?.streak ?? 0} />
+                          </div>
+                        </section>
+
+                        <section className="admin-card">
+                          <h3>Тактические паззлы</h3>
+                          <div className="admin-stats">
+                            <StatCard label="Паззлов взято" value={learning?.attempted ?? 0} />
+                            <StatCard label="Паззлов решено" value={learning?.solved ?? 0} />
+                            <StatCard
+                              label="Точность"
+                              value={learning?.accuracy != null ? `${learning.accuracy}%` : "0%"}
+                            />
+                            <StatCard label="Попыток" value={learning?.attempts ?? 0} />
+                            <StatCard label="Верных" value={learning?.correct_attempts ?? 0} />
+                          </div>
+                        </section>
+                      </div>
+
+                      {weaknesses && (
+                        <section className="admin-card">
+                          <h3>Сильные и слабые темы</h3>
+                          {(() => {
+                            // Показываем только настоящие темы - подтверждённые
+                            // попытками. Без истории бэкенд присылает фабрикат
+                            // (см. rank_topic_profile), его прячем.
+                            const observed = (t) => t.observed || (t.attempts || 0) > 0;
+                            const weak = (weaknesses.weak_topics || []).filter(observed);
+                            const strong = (weaknesses.strong_topics || []).filter(observed);
+                            if (!weak.length && !strong.length) {
+                              return (
+                                <p className="admin-muted">
+                                  Пока недостаточно попыток для оценки тем.
+                                </p>
+                              );
+                            }
                             return (
-                              <p className="admin-muted">
-                                Пока недостаточно попыток для оценки тем.
-                              </p>
+                              <div className="admin-topics">
+                                {weak.length > 0 && (
+                                  <div className="admin-topics-group">
+                                    <span className="admin-topics-title admin-topics-title--weak">
+                                      Слабые
+                                    </span>
+                                    <div className="admin-topic-chips">
+                                      {weak.map((t) => (
+                                        <span
+                                          key={t.slug}
+                                          className="admin-topic-chip admin-topic-chip--weak"
+                                        >
+                                          {t.title}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+                                {strong.length > 0 && (
+                                  <div className="admin-topics-group">
+                                    <span className="admin-topics-title">Сильные</span>
+                                    <div className="admin-topic-chips">
+                                      {strong.map((t) => (
+                                        <span key={t.slug} className="admin-topic-chip">
+                                          {t.title}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
                             );
-                          }
-                          return (
-                            <div className="admin-topics">
-                              {weak.length > 0 && (
-                                <div className="admin-topics-group">
-                                  <span className="admin-topics-title admin-topics-title--weak">
-                                    Слабые
-                                  </span>
-                                  <div className="admin-topic-chips">
-                                    {weak.map((t) => (
-                                      <span
-                                        key={t.slug}
-                                        className="admin-topic-chip admin-topic-chip--weak"
-                                      >
-                                        {t.title}
-                                      </span>
-                                    ))}
-                                  </div>
-                                </div>
-                              )}
-                              {strong.length > 0 && (
-                                <div className="admin-topics-group">
-                                  <span className="admin-topics-title">Сильные</span>
-                                  <div className="admin-topic-chips">
-                                    {strong.map((t) => (
-                                      <span key={t.slug} className="admin-topic-chip">
-                                        {t.title}
-                                      </span>
-                                    ))}
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })()}
-                      </section>
-                    )}
-                  </>
+                          })()}
+                        </section>
+                      )}
+                    </div>
+                  </div>
                 )}
               </div>
-            </div>
+            </>
           )}
         </>
       )}

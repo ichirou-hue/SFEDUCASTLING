@@ -10,6 +10,7 @@
 .admin-page {
   --adm-surface: linear-gradient(145deg, rgba(252, 251, 247, .97), rgba(245, 248, 242, .95));
   --adm-surface-secondary: rgba(245, 248, 243, .96);
+  --adm-solid: #f2f6ef;
   --adm-border: rgba(62, 104, 79, .24);
   --adm-border-strong: rgba(62, 104, 79, .39);
   --adm-ink: #20372e;
@@ -51,6 +52,7 @@
 :root[data-theme="dark"] .admin-page {
   --adm-surface: var(--sf-surface);
   --adm-surface-secondary: var(--sf-surface-raised);
+  --adm-solid: #102b28;
   --adm-border: var(--sf-line);
   --adm-border-strong: var(--sf-line-strong);
   --adm-ink: var(--sf-ink);
@@ -96,6 +98,11 @@
   background: #5d9364;
 }
 
+/* Небольшой отступ между последним контейнером секции и футером сайта. */
+.admin-page > .site-footer {
+  margin-top: 18px;
+}
+
 /* ===== Табы секций (общие для всех разделов админки) ===== */
 
 .admin-page .admin-section-nav {
@@ -117,6 +124,8 @@
   font-size: 13px;
   font-weight: 650;
   line-height: 1.35;
+  /* NavLink - это <a>: гасим дефолтное подчёркивание ссылки. */
+  text-decoration: none;
   cursor: pointer;
   transition: background .16s ease, border-color .16s ease, transform .16s ease;
 }
@@ -137,22 +146,30 @@
 /* ===== Заголовок раздела ===== */
 
 .admin-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
   margin-bottom: 18px;
 }
 
 .admin-heading h1 {
-  margin: 5px 0 9px;
+  margin: 0 0 12px;
   font-size: clamp(24px, 3vw, 29px);
   line-height: 1.15;
   color: var(--adm-ink);
 }
 
-.admin-heading p {
-  margin: 0;
-  max-width: 720px;
+.admin-heading-count {
+  flex: none;
+  padding: 7px 13px;
+  border: 1px solid var(--adm-border);
+  border-radius: 999px;
+  background: var(--adm-soft);
   color: var(--adm-muted);
-  font-size: 14px;
-  line-height: 1.6;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
 }
 
 .admin-kicker {
@@ -216,9 +233,13 @@
   background: color-mix(in srgb, var(--adm-danger) 18%, transparent);
 }
 
-.admin-page :where(.admin-section-tab, .admin-btn, .admin-search, .admin-select, .admin-user):focus-visible {
+.admin-page :where(.admin-section-tab, .admin-btn, .admin-search, .admin-select, .admin-table__row, .admin-table__sort):focus-visible {
   outline: 3px solid var(--adm-focus);
   outline-offset: 3px;
+}
+
+.admin-table__row:focus-visible {
+  outline-offset: -3px;
 }
 
 /* ===== Карточка показателя (сводка, детали, аналитика) ===== */
@@ -242,38 +263,6 @@
   color: var(--adm-muted);
 }
 
-.admin-stat--lg .admin-stat__label {
-  margin: 0;
-  font-size: 12px;
-}
-
-/* Иконка-действие в углу карточки: копирование email, ссылка на профиль. */
-.admin-stat__icon-btn {
-  display: inline-grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  flex: none;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--adm-muted);
-  cursor: pointer;
-  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
-}
-
-.admin-stat__icon-btn:hover {
-  color: var(--adm-accent);
-  background: var(--adm-soft);
-  border-color: var(--adm-border);
-}
-
-.admin-stat__icon-btn:focus-visible {
-  outline: 2px solid var(--adm-focus);
-  outline-offset: 2px;
-}
-
 .admin-stat__value {
   display: block;
   overflow: hidden;
@@ -292,6 +281,35 @@
   color: var(--adm-muted);
 }
 
+/* Иконка-действие в углу карточки: копирование email, ссылка на профиль. */
+.admin-stat__icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--adm-muted);
+  /* Внешние профили - это <a>: гасим дефолтное подчёркивание ссылки. */
+  text-decoration: none;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.admin-stat__icon-btn:hover {
+  color: var(--adm-accent);
+  background: var(--adm-soft);
+  border-color: var(--adm-border);
+}
+
+.admin-stat__icon-btn:focus-visible {
+  outline: 2px solid var(--adm-focus);
+  outline-offset: 2px;
+}
+
 /* Большие карточки дашборда: как в аналитике. */
 .admin-stat--lg {
   display: flex;
@@ -303,8 +321,9 @@
   box-shadow: var(--adm-shadow);
 }
 
-.admin-stat--accent {
-  border-top: 2px solid rgba(218, 180, 112, .65);
+.admin-stat--lg .admin-stat__label {
+  margin: 0;
+  font-size: 12px;
 }
 
 .admin-stat--lg .admin-stat__value {
@@ -318,61 +337,78 @@
   margin: 0;
 }
 
-/* ===== Сводка по пользователям ===== */
+/* Hero-карточки сводки: два главных числа раздела. */
+.admin-stat--hero {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 15px 18px;
+  border-radius: 18px;
+  background: var(--adm-surface);
+  box-shadow: var(--adm-shadow);
+}
+
+.admin-stat--hero .admin-stat__label {
+  margin: 0;
+  font-size: 12px;
+}
+
+.admin-stat--hero .admin-stat__value {
+  font-size: clamp(24px, 2.6vw, 34px);
+  font-weight: 750;
+  line-height: 1.08;
+  white-space: normal;
+}
+
+.admin-stat--accent {
+  border-top: 2px solid rgba(218, 180, 112, .65);
+}
+
+/* ===== Сводка по пользователям: иерархия hero + компакт ===== */
 
 .admin-summary {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   margin-bottom: 18px;
 }
 
-/* ===== Панель со списком пользователей ===== */
+.admin-summary-heroes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 13px;
+}
 
-.admin-users-panel {
-  padding: 12px;
-  overflow-y: auto;
-  max-height: calc(100vh - 190px);
+.admin-summary-secondary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* ===== Панель таблицы пользователей ===== */
+
+.admin-table-panel {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
+  padding: 14px;
   border: 1px solid var(--adm-border);
   border-radius: 20px;
   background: var(--adm-surface);
   box-shadow: var(--adm-shadow);
-  /* Тот же тонкий скроллбар, что у страницы */
-  scrollbar-width: thin;
-  scrollbar-color: #79b180 transparent;
-}
-
-.admin-users-panel::-webkit-scrollbar {
-  width: 6px;
-}
-
-.admin-users-panel::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.admin-users-panel::-webkit-scrollbar-thumb {
-  background: #79b180;
-  border-radius: 10px;
-}
-
-.admin-users-panel::-webkit-scrollbar-thumb:hover {
-  background: #5d9364;
 }
 
 .admin-toolbar {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
-  padding: 4px 4px 10px;
 }
 
 .admin-search {
-  flex: 1 1 100%;
-  min-width: 0;
-  padding: 8px 12px;
+  flex: 1 1 200px;
+  min-width: 170px;
+  padding: 9px 12px;
   border: 1px solid var(--adm-border-strong);
   border-radius: 12px;
   background: var(--adm-input);
@@ -382,16 +418,29 @@
 }
 
 .admin-select {
-  flex: 1 1 calc(50% - 4px);
-  min-width: 0;
-  padding: 8px 10px;
+  flex: 0 1 auto;
+  min-width: 130px;
+  min-height: 40px;
+  padding: 9px 34px 9px 12px;
   border: 1px solid var(--adm-border-strong);
   border-radius: 12px;
   background: var(--adm-input);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--adm-ink);
   cursor: pointer;
+  /* Системная стрелка заменяется своей - в стилистике остальных полей. */
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2352675c' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 10px 6px;
+}
+
+:root[data-theme="dark"] .admin-select {
+  color-scheme: dark;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23b6c8bc' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
 .admin-search:focus,
@@ -400,39 +449,127 @@
   border-color: var(--adm-focus);
 }
 
-.admin-count {
-  padding: 0 6px 8px;
-  font-size: 12px;
+.admin-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.admin-table-wrap {
+  border: 1px solid var(--adm-border);
+  border-radius: 13px;
+  background: var(--adm-solid);
+  overflow: hidden;
+}
+
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  min-width: 780px;
+}
+
+.admin-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--adm-border-strong);
+  background: var(--adm-solid);
+  text-align: left;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--adm-muted);
+  white-space: nowrap;
+}
+
+.admin-table__sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: color 0.12s ease;
+}
+
+.admin-table__sort:hover {
+  color: var(--adm-ink);
+}
+
+.admin-table__sort::after {
+  content: "↕";
+  font-size: 10px;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.admin-table__sort:hover::after {
+  opacity: 0.45;
+}
+
+.admin-table__sort--asc::after {
+  content: "↑";
+  opacity: 1;
+}
+
+.admin-table__sort--desc::after {
+  content: "↓";
+  opacity: 1;
+}
+
+.admin-table tbody td {
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--adm-border);
+  color: var(--adm-ink);
+  vertical-align: middle;
+}
+
+.admin-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.admin-table__row {
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.admin-table__row:hover {
+  background: var(--adm-soft);
+}
+
+.admin-table__row--active {
+  background: var(--adm-soft);
+  box-shadow: inset 3px 0 0 var(--adm-focus);
+}
+
+.admin-table__row-empty {
+  cursor: default;
+}
+
+.admin-table__row-empty td {
+  padding: 26px 14px;
+  text-align: center;
   color: var(--adm-muted);
 }
 
-.admin-panel-hint {
-  padding: 8px 6px;
-}
-
-.admin-user {
+.admin-table__cell-login {
   display: flex;
   align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid transparent;
-  border-radius: 14px;
-  background: transparent;
-  color: var(--adm-ink);
-  cursor: pointer;
-  text-align: left;
-  font: inherit;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  gap: 9px;
 }
 
-.admin-user:hover {
-  background: var(--adm-soft);
-}
-
-.admin-user--active {
-  background: var(--adm-soft);
-  border-color: var(--adm-border-strong);
+.admin-table__cell-login strong {
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .admin-user__avatar {
@@ -448,50 +585,81 @@
   font-size: 20px;
 }
 
-.admin-user__main {
-  flex: 1;
-  min-width: 0;
+.admin-role-badge {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--adm-soft);
+  border: 1px solid var(--adm-border);
+  color: var(--adm-muted);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
 }
 
-.admin-user__main strong,
-.admin-user__main span {
-  display: block;
+.admin-role-badge--admin {
+  background: var(--adm-badge-bg);
+  border-color: var(--adm-badge-border);
+  color: var(--adm-badge-ink);
 }
 
-.admin-user__main strong {
+.admin-table__cell-muted {
+  color: var(--adm-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-table__cell-skill {
+  max-width: 140px;
   overflow: hidden;
-  font-size: 14px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.admin-user__sub {
-  margin-top: 2px;
+.admin-table__cell-date {
+  color: var(--adm-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Счётчик строк живёт вне панели - справа под таблицей. */
+.admin-count {
+  margin: 8px 0 18px;
+  padding-right: 18px;
+  text-align: right;
   font-size: 12px;
   color: var(--adm-muted);
 }
 
-.admin-user__meta {
-  flex-shrink: 0;
-  font-size: 12px;
-  color: var(--adm-muted);
-}
+/* ===== Детали выбранного пользователя ===== */
 
-/* ===== Детали пользователя ===== */
-
-.admin-layout {
-  display: grid;
-  grid-template-columns: minmax(240px, 280px) minmax(0, 1fr);
-  gap: 24px;
-  align-items: stretch;
-}
-
-.admin-detail {
-  flex: 1;
-  min-width: 0;
+.admin-detail-zone {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.admin-detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 16px;
+  /* Колонки равной высоты: «добор» берёт последняя карточка каждой. */
+  align-items: stretch;
+}
+
+.admin-detail-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.admin-detail-col > :last-child {
+  flex-grow: 1;
+}
+
+/* Если последняя в колонке - пара «курс/паззлы», растягиваем её целиком. */
+.admin-tracks:last-child {
+  grid-template-rows: 1fr;
 }
 
 .admin-card {
@@ -569,7 +737,9 @@
 
 .admin-stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* Все строки ячеек одной высоты - ячейки равны по всему контейнеру. */
+  grid-auto-rows: 1fr;
   gap: 10px;
   margin-top: 16px;
 }
@@ -778,19 +948,9 @@
 .admin-skeleton-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 14px;
   width: 100%;
-  padding: 10px 12px;
-  border-radius: 14px;
-}
-
-.admin-skeleton-row__avatar {
-  display: grid;
-  place-items: center;
-  flex: 0 0 36px;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  padding: 11px 14px;
 }
 
 @keyframes admin-skeleton-pulse {
@@ -806,24 +966,24 @@
 /* ===== Адаптив ===== */
 
 @media (max-width: 1100px) {
-  .admin-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .admin-users-panel {
-    max-height: none;
-  }
-
-  .admin-tracks {
+  .admin-detail-grid {
     grid-template-columns: 1fr;
   }
 
-  .admin-stats {
+  .admin-summary-secondary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
 
-  .admin-summary {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+@media (max-width: 900px) {
+  .admin-table {
+    min-width: 560px;
+  }
+
+  /* На узких экранах менее важные колонки прячем. */
+  .admin-table thead th[data-col="skill"],
+  .admin-table__cell-skill {
+    display: none;
   }
 }
 
@@ -832,17 +992,28 @@
     padding-top: 16px;
   }
 
+  .admin-heading {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
   .admin-heading p {
     max-width: none;
+  }
+
+  .admin-table {
+    min-width: 400px;
+  }
+
+  .admin-table thead th[data-col="created"],
+  .admin-table__cell-date {
+    display: none;
   }
 
   .admin-stats,
   .admin-tracks {
     grid-template-columns: 1fr;
-  }
-
-  .admin-summary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .admin-user-profile-head {
@@ -851,6 +1022,10 @@
 
   .admin-stat--lg {
     padding: 14px 13px;
+  }
+
+  .admin-stat--hero {
+    padding: 13px 14px;
   }
 }
 
@@ -862,7 +1037,8 @@
 
   .admin-page .admin-section-tab,
   .admin-page .admin-btn,
-  .admin-page .admin-user {
+  .admin-page .admin-table__row,
+  .admin-page .admin-table__sort {
     transition: none;
   }
 }
