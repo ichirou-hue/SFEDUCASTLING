@@ -12,7 +12,7 @@ import "./AdminPage.css";
  */
 
 const ADMIN_SECTIONS = [
-  { to: "/admin", label: "Пользователи и статистика", end: true },
+  { to: "/admin", label: "Пользователи", end: true },
   { to: "/admin/documents", label: "Внутренние документы" },
   { to: "/admin/analytics", label: "Аналитика" },
 ];

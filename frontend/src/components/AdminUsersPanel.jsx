@@ -19,12 +19,12 @@ import {
 } from "./AdminUi.jsx";
 
 /*
- * Раздел «Пользователи и статистика» админки (роут /admin, index).
+ * Раздел «Пользователи» админки (роут /admin, index).
  * Выбранный пользователь живёт в query (?user=<id>): deep-link, F5 и
  * кнопки «назад/вперёд» браузера работают без дополнительного стейта.
  *
- * Структура: сводка (2 hero-карточки + компактная строка) -> сортируемая
- * таблица пользователей на всю ширину -> детали выбранного под таблицей.
+ * Структура: пилюли состава у заголовка -> сортируемая таблица с лимитом
+ * показа -> детали выбранного (паспорт слева, PvP/курс/паззлы справа).
  */
 
 function formatDate(value) {
@@ -176,6 +176,14 @@ const ExternalIcon = (
 // Тихое обновление при возврате фокуса на окно не чаще, чем раз в минуту.
 const SILENT_REFRESH_MS = 60 * 1000;
 
+// Лимит показа таблицы; value=0 означает «без ограничения».
+const PAGE_SIZE_OPTIONS = [
+  { value: 10, label: "10 профилей" },
+  { value: 25, label: "25 профилей" },
+  { value: 50, label: "50 профилей" },
+  { value: 0, label: "Все профили" },
+];
+
 // Колонки таблицы; asc - направление сортировки по первому клику на шапку.
 const TABLE_COLUMNS = [
   { field: "login", label: "Логин", asc: true },
@@ -208,6 +216,8 @@ export default function AdminUsersPanel({ user, onUserChange }) {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
+  // Сколько профилей показывать в таблице (0 = все).
+  const [pageSize, setPageSize] = useState(25);
   // Сортировка кликом по шапке: { field, dir }, третий клик - сброс на ID.
   const [sort, setSort] = useState({ field: "id", dir: "asc" });
   const [detail, setDetail] = useState(null);
@@ -294,6 +304,14 @@ export default function AdminUsersPanel({ user, onUserChange }) {
     });
     return sorted;
   }, [users, search, roleFilter, sort]);
+
+  // Срез показа: фильтры и сортировка применяются раньше лимита.
+  // Deep-link на профиль за пределами среза всё равно открывает карточку
+  // (детали грузятся по id), просто строки не видно среди показанных.
+  const shownUsers = useMemo(
+    () => (pageSize > 0 ? visibleUsers.slice(0, pageSize) : visibleUsers),
+    [visibleUsers, pageSize],
+  );
 
   const toggleSort = (column) => {
     setSort((prev) => {
@@ -390,10 +408,10 @@ export default function AdminUsersPanel({ user, onUserChange }) {
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
 
-    const count = visibleUsers.length;
+    const count = shownUsers.length;
     if (count === 0) return;
     const currentIndex = hasSelection
-      ? visibleUsers.findIndex((u) => u.id === selectedId)
+      ? shownUsers.findIndex((u) => u.id === selectedId)
       : -1;
     let nextIndex;
     if (event.key === "Home") nextIndex = 0;
@@ -401,7 +419,7 @@ export default function AdminUsersPanel({ user, onUserChange }) {
     else if (event.key === "ArrowDown")
       nextIndex = currentIndex < 0 ? 0 : Math.min(currentIndex + 1, count - 1);
     else nextIndex = currentIndex < 0 ? count - 1 : Math.max(currentIndex - 1, 0);
-    const nextUser = visibleUsers[nextIndex];
+    const nextUser = shownUsers[nextIndex];
     if (!nextUser) return;
     selectUser(nextUser.id);
     window.requestAnimationFrame(() => {
@@ -491,7 +509,7 @@ export default function AdminUsersPanel({ user, onUserChange }) {
   return (
     <>
       <section className="admin-heading">
-        <h1>Пользователи и прогресс обучения</h1>
+        <h1>Пользователи</h1>
         {!loading && composition.total > 0 && (
           <div className="admin-heading-pills">
             <span className="admin-heading-pill">
@@ -536,6 +554,12 @@ export default function AdminUsersPanel({ user, onUserChange }) {
                       { value: "admin", label: "Администраторы" },
                       { value: "learner", label: "Ученики" },
                     ]}
+                  />
+                  <AdminSelect
+                    ariaLabel="Сколько профилей показывать"
+                    value={pageSize}
+                    onChange={setPageSize}
+                    options={PAGE_SIZE_OPTIONS}
                   />
                   <div className="admin-toolbar-actions">
                     <button
@@ -595,7 +619,7 @@ export default function AdminUsersPanel({ user, onUserChange }) {
                           </td>
                         </tr>
                       ) : (
-                        visibleUsers.map((u, index) => {
+                        shownUsers.map((u, index) => {
                           const isSelected = hasSelection && selectedId === u.id;
                           return (
                             <tr
@@ -645,7 +669,7 @@ export default function AdminUsersPanel({ user, onUserChange }) {
               </section>
 
               <div className="admin-count">
-                Показано {visibleUsers.length} из {users.length}
+                Показано {shownUsers.length} из {users.length}
               </div>
 
               <div className="admin-detail-zone">
