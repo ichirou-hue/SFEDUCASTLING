@@ -46,6 +46,8 @@ class PvpRoom:
     result: str | None = None
     reason: str | None = None
     draw_offered_by: int | None = None
+    revision: int = 0
+    takeback_by: int | None = None
     rematch_offered_by: int | None = None
     rematch_id: str | None = None
     spectators: dict[int, WebSocket] = field(default_factory=dict)
@@ -119,6 +121,8 @@ class PvpRoom:
             self.black_time += self.increment
         self.last_move_at = now
         self.draw_offered_by = None
+        self.takeback_by = None
+        self.revision += 1
         if self.board.is_checkmate():
             self.end("1-0" if self.board.turn == chess.BLACK else "0-1", "checkmate")
         elif self.board.is_stalemate():
@@ -131,8 +135,39 @@ class PvpRoom:
             self.end("1/2-1/2", "threefold_repetition")
         return None
 
+    def takeback(self, action: str, user_id: int, revision: int, now: float) -> bool:
+        """Only the last mover can ask. Time spent deciding is never refunded."""
+        color = self.color_of(user_id)
+        if (not color or self.game_over or self.waiting or not self.board.move_stack
+                or revision != self.revision or self.draw_offered_by is not None):
+            return False
+        if action == "takeback_offer":
+            if self.takeback_by is not None or self.board.turn == (color == "white"):
+                return False
+            self.takeback_by = user_id
+        elif self.takeback_by is None:
+            return False
+        elif action == "takeback_cancel" and user_id == self.takeback_by:
+            self.takeback_by = None
+        elif action == "takeback_decline" and user_id != self.takeback_by:
+            self.takeback_by = None
+        elif action == "takeback_accept" and user_id != self.takeback_by:
+            self.board.pop()
+            if self.board.turn == chess.WHITE:
+                self.white_time -= self.increment
+            else:
+                self.black_time -= self.increment
+            self.takeback_by = None
+            self.last_move_at = now
+        else:
+            return False
+        self.revision += 1
+        self.touch()
+        return True
+
     def end(self, result: str, reason: str) -> None:
         self.draw_offered_by = None
+        self.takeback_by = None
         self.game_over, self.result, self.reason = True, result, reason
         self.last_move_at = None
         self.touch()
@@ -150,6 +185,7 @@ class PvpRoom:
         self.update_clock(now)
         return {
             "game_id": self.game_id, "fen": self.board.fen(),
+            "revision": self.revision, "takeback_by": self.takeback_by,
             "turn": "white" if self.board.turn else "black", "is_check": self.board.is_check(),
             "white_time": round(self.white_time, 1), "black_time": round(self.black_time, 1),
             "game_over": self.game_over, "result": self.result, "reason": self.reason,

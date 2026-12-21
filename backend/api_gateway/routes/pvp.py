@@ -159,7 +159,8 @@ async def pvp_socket(websocket: WebSocket, game_id: str):
                 if color is None or player is None or player.websocket is not websocket:
                     continue
                 room.touch()
-                if room.update_clock(asyncio.get_running_loop().time()):
+                now = asyncio.get_running_loop().time()
+                if room.update_clock(now):
                     await pvp_manager.send_room(room, {"type": "game_over", "result": room.result,
                                                        "reason": room.reason, "data": room.public()})
                     await _save_finished_room(room)
@@ -171,7 +172,7 @@ async def pvp_socket(websocket: WebSocket, game_id: str):
                             "message": "Сейчас нельзя сделать ход.",
                         })
                         continue
-                    error = room.make_move(str(raw.get("move", "")), asyncio.get_running_loop().time())
+                    error = room.make_move(str(raw.get("move", "")), now)
                     if error:
                         await websocket.send_json({"type": "error", "message": error})
                         continue
@@ -185,7 +186,14 @@ async def pvp_socket(websocket: WebSocket, game_id: str):
                     await pvp_manager.send_room(room, {"type": "game_over", "result": room.result,
                                                        "reason": room.reason, "data": room.public()})
                     await _save_finished_room(room)
-                elif action == "draw_offer" and not room.waiting and not room.game_over and room.draw_offered_by is None:
+                elif action in ("takeback_offer", "takeback_accept", "takeback_decline", "takeback_cancel"):
+                    if room.takeback(action, user.id, raw.get("revision"), now):
+                        await pvp_manager.send_room(room, {"type": action, "by": user.id, "data": room.public()})
+                    else:
+                        await websocket.send_json({"type": "error", "message": "Отмена хода уже недоступна.",
+                                                   "data": room.public()})
+                elif (action == "draw_offer" and not room.waiting and not room.game_over
+                      and room.draw_offered_by is None and room.takeback_by is None):
                     room.draw_offered_by = user.id
                     await pvp_manager.send_room(room, {"type": "draw_offered", "by": user.id, "data": room.public()})
                 elif action == "draw_decline" and room.draw_offered_by not in (None, user.id):

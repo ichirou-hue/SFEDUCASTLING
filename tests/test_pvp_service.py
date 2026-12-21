@@ -115,3 +115,40 @@ def test_checkmate_and_timeout_set_result():
     timed.last_move_at = time.monotonic() - 6
     assert timed.update_clock(time.monotonic()) == "timeout_white"
     assert (timed.result, timed.reason) == ("0-1", "timeout")
+
+
+def test_takeback_restores_position_without_refunding_thinking_time_or_bonus():
+    room = make_room()
+    start = room.board.fen()
+    assert not room.takeback("takeback_offer", 1, 0, 100)
+    assert room.make_move("e2e4", 100) is None
+    assert not room.takeback("takeback_offer", 2, 1, 101)
+    assert not room.takeback("takeback_offer", 3, 1, 101)
+    assert room.takeback("takeback_offer", 1, 1, 101)
+    assert not room.takeback("takeback_accept", 1, 2, 102)
+    assert not room.takeback("takeback_accept", 2, 1, 102)
+    assert room.takeback("takeback_cancel", 1, 2, 103)
+    assert room.takeback("takeback_offer", 1, 3, 104)
+    assert not room.takeback("takeback_accept", 2, 2, 105)
+    room.update_clock(105)
+    assert room.takeback("takeback_accept", 2, 4, 105)
+    assert room.board.fen() == start and room.takeback_by is None
+    room.update_clock(107)
+    assert room.white_time == 58 and room.black_time == 55
+    assert not room.takeback("takeback_accept", 2, 4, 108)
+
+
+def test_reply_and_game_end_invalidate_takeback():
+    room = make_room()
+    room.make_move("e2e4", 100)
+    assert room.takeback("takeback_offer", 1, room.revision, 100)
+    room.make_move("d7d5", 102)
+    assert room.takeback_by is None
+    assert not room.takeback("takeback_accept", 2, room.revision, 102)
+    room.draw_offered_by = 1
+    assert not room.takeback("takeback_offer", 2, room.revision, 102)
+    room.draw_offered_by = None
+    assert room.takeback("takeback_offer", 2, room.revision, 102)
+    room.end("1-0", "resignation")
+    assert room.takeback_by is None
+    assert not room.takeback("takeback_offer", 2, room.revision, 103)
