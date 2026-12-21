@@ -43,7 +43,6 @@ from backend.models.game_hint import (
 from backend.models.user import User
 from backend.services.game_recorder import record_game
 from backend.services.game_review import EngineUnavailable
-from backend.services.review_cache import review_game_cached
 from backend.services.gigacoin_service import (
     MAIA_DRAW_COINS,
     MAIA_FAIR_GAP,
@@ -54,6 +53,8 @@ from backend.services.gigacoin_service import (
     maia_loss_penalty,
     maia_win_reward,
 )
+from backend.services.review_cache import review_game_cached
+
 router = APIRouter(tags=["game"])
 
 
@@ -642,7 +643,10 @@ def _verified_maia_loss(req: FinishGameRequest) -> bool:
     if req.start_fen or req.engine != "maia3" or maia_loss_penalty(req.elo) <= 0:
         return False
     expected = "0-1" if req.player_color == "w" else "1-0"
-    if req.result != expected or req.status not in ("resigned", "checkmate"):
+    # Таймаут - поражение игрока, аналогично сдаче: время кончилось у него,
+    # реплей при этом обязан быть легальным (см. ниже). Победа по таймауту
+    # невозможна: _replay_maia_result для победы требует терминальный мат.
+    if req.result != expected or req.status not in ("resigned", "checkmate", "timeout"):
         return False
     if req.status == "checkmate":
         return _replay_maia_result(req, MAIA_LOSS_COINS, minimum_moves=1) == expected
@@ -946,7 +950,8 @@ def new_game(req: NewGameRequest):
     """Стартовая позиция новой партии за выбранную сторону игрока.
 
     Возвращает FEN, сторону игрока и сторону AI, а также ``ai_to_move``:
-    если игрок играет чёрными, первый ход делает AI.
+    если игрок играет чёрными, первый ход делает AI. ``clock_enabled``
+    показывает, что партия играется с контролем времени (time_control > 0).
     """
     board = chess.Board()
     ai_color = "b" if req.player_color == "w" else "w"
@@ -956,6 +961,9 @@ def new_game(req: NewGameRequest):
         "ai_color": ai_color,
         "turn": "w" if board.turn == chess.WHITE else "b",
         "ai_to_move": ai_color == "w",
+        "time_control": req.time_control,
+        "increment": req.increment,
+        "clock_enabled": req.time_control > 0,
     }
 
 

@@ -220,8 +220,10 @@ class FinishGameRequest(BaseModel):
         start_fen: Позиция, с которой начата партия, если это не
             стандартная расстановка. По ней фоновая запись проигрывает
             ходы, иначе партия из FEN не разбирается.
-        game_uid: Клиентский идентификатор партии: по нему сервер считает
-            подсказки этой партии.
+        game_uid: Клиентский идентификатор партии. Подсказки по нему
+            засчитываются этой партии; при смене идентификатора они всё
+            равно находятся по незасчитанным позициям игрока.
+        time_control: Базовое время партии в секундах (0 - без часов).
     """
 
     moves: list[str] = Field(default_factory=list, max_length=600)
@@ -233,6 +235,7 @@ class FinishGameRequest(BaseModel):
     player_color: str = "w"
     game_uid: str | None = None
     start_fen: str | None = None
+    time_control: int = 0
 
     @field_validator("start_fen")
     @classmethod
@@ -257,6 +260,15 @@ class FinishGameRequest(BaseModel):
     @classmethod
     def player_color_must_be_valid(cls, v: str) -> str:
         return normalize_player_color(v)
+
+    @field_validator("time_control")
+    @classmethod
+    def time_control_must_be_in_range(cls, v: int) -> int:
+        if v < 0 or v > 10800:
+            raise ValueError(
+                f"Базовое время должно быть от 0 до 10800 секунд, получено {v}"
+            )
+        return v
 
 
 class GameReviewRequest(BaseModel):
@@ -302,14 +314,43 @@ class NewGameRequest(BaseModel):
     Attributes:
         player_color: Сторона игрока ("w" или "b"). Противник (AI) играет
             за другую сторону.
+        time_control: Базовое время в секундах (0 - без часов). Диапазон 0..10800.
+        increment: Инкремент в секундах на ход, допустим только при
+            time_control > 0. Диапазон 0..60.
     """
 
     player_color: str = "w"
+    time_control: int = 0
+    increment: int = 0
 
     @field_validator("player_color")
     @classmethod
     def player_color_must_be_valid(cls, v: str) -> str:
         return normalize_player_color(v)
+
+    @field_validator("time_control")
+    @classmethod
+    def time_control_must_be_in_range(cls, v: int) -> int:
+        if v < 0 or v > 10800:
+            raise ValueError(
+                f"Базовое время должно быть от 0 до 10800 секунд, получено {v}"
+            )
+        return v
+
+    @field_validator("increment")
+    @classmethod
+    def increment_must_be_in_range(cls, v: int) -> int:
+        if v < 0 or v > 60:
+            raise ValueError(
+                f"Инкремент должен быть от 0 до 60 секунд, получено {v}"
+            )
+        return v
+
+    @model_validator(mode="after")
+    def increment_only_with_clock(self) -> "NewGameRequest":
+        if self.increment > 0 and self.time_control <= 0:
+            raise ValueError("Инкремент допустим только при time_control > 0")
+        return self
 
 
 class CapturedMaterialRequest(BaseModel):
