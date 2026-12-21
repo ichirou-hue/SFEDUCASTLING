@@ -111,15 +111,27 @@ def test_build_opening_stats_limit_10():
 
 
 async def _run_record_game(**kwargs):
-    """Запускает record_game в своей асинхронной сессии."""
+    """Запускает record_game в своей асинхронной сессии.
+
+    Партия помечается уникальным finish_ref и удаляется после проверки:
+    тест не должен оставлять мусор в общей backend.db (иначе битые FEN из
+    фейкового классификатора ломают реальные запросы, например подбор).
+    """
+    import uuid
+
+    from sqlalchemy import delete, select
+    from backend.models.game import GameMove
+
+    finish_ref = uuid.uuid4().hex
     async with async_session_factory() as db:
-        await game_recorder.record_game(**kwargs)
-        await db.commit()
-        from sqlalchemy import select
-        game = (await db.scalars(
-            select(Game).order_by(Game.id.desc()).limit(1)
-        )).first()
-        return game.opening if game else None
+        await game_recorder.record_game(finish_ref=finish_ref, **kwargs)
+        game = await db.scalar(select(Game).where(Game.finish_ref == finish_ref))
+        opening = game.opening if game else None
+        if game is not None:
+            await db.execute(delete(GameMove).where(GameMove.game_id == game.id))
+            await db.execute(delete(Game).where(Game.id == game.id))
+            await db.commit()
+        return opening
 
 
 def test_record_game_writes_opening_when_resolve_succeeds(monkeypatch):

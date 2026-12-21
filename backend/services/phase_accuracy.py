@@ -125,7 +125,13 @@ def _phase_for_position(fen: str, move_no: int) -> str:
     13 очков (N3, B3, R5, Q9) либо ферзей нет и у каждой стороны не
     больше 13 очков без ферзя. Остальное - миттельшпиль.
     """
-    board = chess.Board(fen)
+    try:
+        board = chess.Board(fen)
+    except ValueError:
+        # Устаревший или битый FEN в истории (например, запись старого
+        # формата): одну плохую строку не должно ронять весь персональный
+        # подбор. Этап неизвестен - считаем миттельшпилем.
+        return "middlegame"
     fullmove_number = max(board.fullmove_number, (move_no + 1) // 2)
 
     if fullmove_number <= OPENING_LAST_FULLMOVE and (
