@@ -177,3 +177,28 @@ def test_choose_option():
     assert wrong.score == 0.0
     assert right.correct is True
     assert right.score == 1.0
+
+
+@pytest.mark.parametrize(("moves", "expected", "complete"), [
+    (["e4c3"], 0, False),
+    (["e4f6"], 2, False),
+    (["e4c3", "c3e4", "e4f6", "f6g4"], 2, True),
+    (["e4f6", "f6g4"], 3, True),
+])
+def test_star_tiers(moves, expected, complete):
+    result = check_training_task(_stars_task(), {"moves": moves})
+    assert result.details["stars"] == expected
+    assert result.correct is complete
+    assert result.score == round(expected / 3, 2)
+
+
+def test_one_star_for_less_than_half():
+    task = _stars_task(payload={"apples": ["f6", "g4", "e3"], "nb_moves": 3, "piece": "N"})
+    result = check_training_task(task, {"moves": ["e4f6"]})
+    assert result.details["stars"] == 1
+    assert result.correct is False
+
+
+def test_star_task_requires_the_requested_piece():
+    with pytest.raises(TrainingCheckError, match="фигуру задания"):
+        check_training_task(_stars_task(), {"moves": ["a1a2"]})

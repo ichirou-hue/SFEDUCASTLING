@@ -8,6 +8,7 @@ import {
   getAccessToken,
 } from "../api.js";
 import "./ProgressWidget.css";
+import StarJourney from "./StarJourney.jsx";
 
 const TOPIC_ICONS = {
   pieces: "♟",
@@ -18,8 +19,8 @@ const TOPIC_ICONS = {
 };
 
 function percent(value) {
-  if (value === null || value === undefined) return "0%";
-  return `${Math.round(value)}%`;
+  if (value === null || value === undefined) return "Нет данных";
+  return `${Number(value).toLocaleString("ru-RU", { maximumFractionDigits: 1 })}%`;
 }
 
 function barWidth(value) {
@@ -138,15 +139,16 @@ export default function ProgressWidget() {
   return (
     <section className="progress-widget" aria-label="Общий прогресс обучения">
       <div className="progress-widget__header">
-        <div className="progress-widget__streak" title="Серия дней занятий: 3+ разных решённых пазла или задание курса в день">
+        <div className="progress-widget__streak" title="Для зачёта дня решите задание курса или три разные задачи">
           <span className="progress-widget__streak-icon">🔥</span>
           <span>
             <strong>{training?.streak ?? 0}</strong>
-            <small>дн. подряд</small>
+            <small>Серия занятий, дней</small>
           </span>
         </div>
       </div>
 
+      <StarJourney stars={training?.stars} />
       <div className="progress-widget__tracks">
         <article className="progress-track-card">
           <div className="progress-track-card__title">
@@ -163,7 +165,7 @@ export default function ProgressWidget() {
             <span style={{ width: barWidth(modules?.percent) ?? "0%" }} />
           </div>
           <div className="progress-track-card__footer">
-            <span>Точность курса</span>
+            <span>Верных ответов</span>
             <strong>{percent(trainingAttempts?.accuracy)}</strong>
           </div>
         </article>
@@ -171,19 +173,19 @@ export default function ProgressWidget() {
         <article className="progress-track-card">
           <div className="progress-track-card__title">
             <span>♜</span>
-            <strong>Пазлы</strong>
+            <strong>Задачи</strong>
           </div>
           <div className="progress-track-card__value">
             {learning?.solved ?? 0}
           </div>
           <div className="progress-track-card__caption">
-            решено · {learning?.attempted ?? 0} попробовано
+            решено из {learning?.attempted ?? 0} начатых
           </div>
           <div className="progress-meter" aria-hidden="true">
             <span style={{ width: barWidth(learning?.accuracy) ?? "0%" }} />
           </div>
           <div className="progress-track-card__footer">
-            <span>Точность пазлов</span>
+            <span>Доля решённых</span>
             <strong>{percent(learning?.accuracy)}</strong>
           </div>
         </article>
@@ -197,7 +199,7 @@ export default function ProgressWidget() {
               {Number.isFinite(weakShare) && Number.isFinite(strongShare)
                 ? `${Math.round(weakShare)}% задач по слабым темам, ${Math.round(
                     strongShare,
-                  )}% - закрепление сильных.`
+                  )}% на закрепление сильных.`
                 : "Тренируем слабые темы, закрепляем сильные."}
             </span>
           </div>

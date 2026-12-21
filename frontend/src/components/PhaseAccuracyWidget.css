@@ -346,3 +346,27 @@
 .phase-method { margin: 10px 0 16px; font-size: 14px; line-height: 1.55; color: var(--sf-ink, inherit); }
 .phase-method summary { cursor: pointer; font-weight: 600; }
 .phase-method p { margin: 8px 0; max-width: 76ch; }
+
+.phase-accuracy__chart { color: #82b69e; }
+.phase-accuracy__summary-item { transition: background-color .24s, border-color .24s; }
+.phase-accuracy__summary-item.is-selected { box-shadow: inset 0 -3px #68ac89; }
+.phase-accuracy__grid-row text { font-size: 13px; }
+.phase-accuracy__point-core { fill: #f7faf4; }
+.phase-accuracy__details-heading { gap: 6px; flex-wrap: wrap; }
+.phase-accuracy__summary-item strong { overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .phase-accuracy__grid-row text { display: block; font-size: 21px; }
+  .phase-accuracy__summary-item { padding-inline: 2px; }
+  .phase-accuracy__summary-item strong { font-size: 14px; }
+  .phase-accuracy__summary-item span { overflow-wrap: anywhere; }
+}
+
+.phase-quality { height:8px; display:flex; flex-direction:row-reverse; border-radius:6px; overflow:hidden; background:#61b393; margin:14px 0; }
+.phase-quality span { transition:width .34s; }
+.phase-quality .blunder { background:#db7373; }
+.phase-quality .mistake { background:#ee915f; }
+.phase-quality .inaccuracy { background:#eac269; }
+.phase-accuracy__error--clean { color:inherit; background:#61b39324; }
+.phase-accuracy__summary-item { text-align:center; }
+.phase-accuracy__summary-item span { font-size:14px; }
+@media(max-width:600px) { .phase-accuracy__summary-item span { font-size:11px; } }

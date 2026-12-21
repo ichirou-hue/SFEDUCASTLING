@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
 import { Chess } from "chess.js";
 import { Chessboard } from "react-chessboard";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -449,6 +450,7 @@ export default function PvpPage({ user, onRegister, active = true }) {
     : reviewing ? (room.turn === myColor ? "Ваше время идёт" : "Часы продолжают идти")
     : room.is_check ? "Шах" : "";
 
+  const inviteUrl = room?.open_seat ? `${window.location.origin}/play?mode=human#pvp/${room.game_id}` : "";
   return <main className="pvp-page pvp-page--unified" style={{ "--pvp-board-size": `${boardWidth}px` }}>
     <div className="pvp-topline">
       <header className="pvp-heading">
@@ -491,7 +493,7 @@ export default function PvpPage({ user, onRegister, active = true }) {
           <strong className="pvp-clock">{clockLabel(secondsFor(bottomColor))}</strong>
         </div>}
       </section>
-      <aside className="pvp-panel">
+      <aside className="pvp-panel" data-connected={socketConnected}>
         {!room ? <>
           <PvpLobby modes={MODES} mode={activeMode} onMode={id => { setModeId(id); setPresetIndex(0); }}
             preset={presetIndex} onPreset={setPresetIndex} side={side} onSide={setSide}
@@ -506,14 +508,17 @@ export default function PvpPage({ user, onRegister, active = true }) {
           </div> : <div className="pvp-meta"><span>Комната <b>{room.game_id}</b></span><b>{room.time_control / 60}+{room.increment}</b></div>}
           <div className={`pvp-room-status ${room.game_over ? "is-over" : room.waiting_opponent ? "is-waiting" : room.turn === myColor ? "is-mine" : "is-theirs"}`} role="status">
             <strong>{turnStatus}</strong>{statusText && <span>{statusText}</span>}
-            {room.waiting_opponent && room.open_seat && <div className="pvp-waiting-help"><span aria-hidden="true">♟</span><p>Отправьте другу код или ссылку.</p></div>}
-            <div className={`pvp-connection-state ${socketConnected ? "is-connected" : "is-disconnected"}`}>
-              <span aria-hidden="true" />{socketConnected ? "Связь с сервером установлена" : error ? "Нет соединения" : "Подключаемся к серверу…"}
-            </div>
+            {!socketConnected && !error && !room.game_over && <span>Подключаемся…</span>}
           </div>
-          {room.waiting_opponent && room.open_seat && <div className="pvp-share-actions">
+          {room.waiting_opponent && room.open_seat && <div className="pvp-invite">
+            <figure>
+              <QRCodeSVG value={inviteUrl} marginSize={4} size={184} fgColor="#09181b" title="QR-код для входа в партию" />
+              <figcaption>Наведите камеру телефона, чтобы войти в партию</figcaption>
+            </figure>
+            <div className="pvp-share-actions">
             <button type="button" className="pvp-secondary" onClick={() => void copy(room.game_id, "Код скопирован.")}>Скопировать код</button>
-            <button type="button" className="pvp-secondary" onClick={() => void copy(`${window.location.origin}/play?mode=human#pvp/${room.game_id}`, "Ссылка скопирована.")}>Скопировать ссылку</button>
+            <button type="button" className="pvp-secondary" onClick={() => void copy(inviteUrl, "Ссылка скопирована.")}>Скопировать ссылку</button>
+            </div>
           </div>}
           {count > 0 && <div className="pvp-moves">
             <div className="pvp-steps">

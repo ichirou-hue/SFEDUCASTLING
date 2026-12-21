@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { fetchPhaseAccuracy, getAccessToken } from "../api.js";
 import "./PhaseAccuracyWidget.css";
 
-const CHART = { width: 740, height: 270, left: 76, right: 700, top: 28, bottom: 184 };
+const CHART = { width: 740, height: 202, left: 123, right: 617, top: 26, bottom: 178 };
 const MIN_MOVES_FOR_INSIGHT = 5;
 const PENDING_KEY = "sfedu-phase-accuracy-pending";
 const GAME_COUNT_KEY = "sfedu-phase-accuracy-game-count";
@@ -28,14 +28,9 @@ function curvePath(items) {
       const nextItem = run[index + 1];
       const point = item.point;
       const next = nextItem.point;
-      const previous = run[index - 1]?.point || point;
-      const afterNext = run[index + 2]?.point || next;
-      const tension = 0.18;
-      const cp1x = point.x + (next.x - previous.x) * tension;
-      const cp1y = point.y + (next.y - previous.y) * tension;
-      const cp2x = next.x - (afterNext.x - point.x) * tension;
-      const cp2y = next.y - (afterNext.y - point.y) * tension;
-      return `C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${next.x} ${next.y}`;
+      // Horizontal tangents keep every segment inside its two measured values.
+      const mid = (point.x + next.x) / 2;
+      return `C ${mid} ${point.y}, ${mid} ${next.y}, ${next.x} ${next.y}`;
     });
     return `M ${run[0].point.x} ${run[0].point.y} ${segments.join(" ")}`;
   }).join(" ");
@@ -53,7 +48,9 @@ function insightFor(phases, gamesAnalyzed) {
   const weakest = sampled.at(-1);
   const gap = strongest.accuracy_percent - weakest.accuracy_percent;
   if (gap < 3) return "Разница между этапами меньше трёх процентных пунктов.";
-  return `Самая высокая точность в разделе «${strongest.label}». Разница с этапом «${weakest.label}» составляет ${gap.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} п. п.`;
+  const locations = { opening: "дебюте", middlegame: "миттельшпиле", endgame: "эндшпиле" };
+  return `Точнее всего вы играете в ${locations[strongest.key]} (${strongest.accuracy_percent.toLocaleString("ru-RU")}%).
+    В ${locations[weakest.key]} точность составляет ${weakest.accuracy_percent.toLocaleString("ru-RU")} %.`;
 }
 
 function pluralize(count, forms) {
@@ -100,8 +97,8 @@ function AccuracyChart({ phases, selectedKey, onSelect }) {
         <defs>
           <linearGradient id="phaseAccuracyLine" x1="0" x2="1" y1="0" y2="0">
             <stop offset="0%" stopColor="#4c9b75" />
-            <stop offset="52%" stopColor="#62a9a0" />
-            <stop offset="100%" stopColor="#6f88c5" />
+            <stop offset="52%" stopColor="#74b99a" />
+            <stop offset="100%" stopColor="#d7ae68" />
           </linearGradient>
           <linearGradient id="phaseAccuracyFill" x1="0" x2="0" y1="0" y2="1">
             <stop offset="0%" stopColor="#6aa88d" stopOpacity="0.2" />
@@ -114,7 +111,7 @@ function AccuracyChart({ phases, selectedKey, onSelect }) {
           return (
             <g key={value} className="phase-accuracy__grid-row">
               <text x="12" y={y + 4}>{value}%</text>
-              <line x1={CHART.left - 12} x2={CHART.right + 12} y1={y} y2={y} />
+              <line x1="68" x2="730" y1={y} y2={y} />
             </g>
           );
         })}
@@ -129,10 +126,10 @@ function AccuracyChart({ phases, selectedKey, onSelect }) {
             <g
               key={phase.key}
               className={`phase-accuracy__point${selected ? " is-selected" : ""}${point ? "" : " is-empty"}`}
-              role="button"
-              tabIndex="0"
+              role={point ? "button" : undefined}
+              tabIndex={point ? 0 : -1}
               aria-label={`${phase.label}: ${point ? `${phase.accuracy_percent}%` : "пока нет данных"}, ${scoredLabel(phase)}`}
-              aria-pressed={selected}
+              aria-pressed={point ? selected : undefined}
               onClick={() => onSelect(phase.key)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === " ") {
@@ -146,16 +143,10 @@ function AccuracyChart({ phases, selectedKey, onSelect }) {
                 <>
                   <circle className="phase-accuracy__point-halo" cx={point.x} cy={point.y} r="15" />
                   <circle className="phase-accuracy__point-core" cx={point.x} cy={point.y} r="7" />
-                  <text className="phase-accuracy__point-value" x={point.x} y={point.y - 19} textAnchor="middle">
-                    {phase.accuracy_percent}%
-                  </text>
+                  <line x1={point.x} x2={point.x} y1={point.y + 10} y2={CHART.bottom + 12}
+                    stroke="currentColor" strokeDasharray="3 5" opacity={selected ? 0.48 : 0.14} />
                 </>
-              ) : (
-                <circle className="phase-accuracy__point-empty" cx={pointFor({ accuracy_percent: 50 }, index).x} cy={CHART.bottom + 17} r="4" />
-              )}
-              <text className="phase-accuracy__axis-label" x={pointFor({ accuracy_percent: 50 }, index).x} y={CHART.height - 13} textAnchor="middle">
-                {phase.label}
-              </text>
+              ) : null}
             </g>
           );
         })}
@@ -353,11 +344,13 @@ export default function PhaseAccuracyWidget() {
         <p>Для каждого хода сравниваем шансы на победу до и после него. При шансах до 15% или от 85% включительно считаем потерю оценки в сантипешках. Усредняем арифметическое и гармоническое средние точности ходов. Ходы без оценки пропускаем.</p>
       </details>
       <div className="phase-accuracy__insight">
-        <span className="phase-accuracy__insight-icon" aria-hidden="true">✦</span>
+
         <span>{insight}</span>
       </div>
 
-      <AccuracyChart phases={phases} selectedKey={selected?.key} onSelect={setSelectedKey} />
+      {phases.some(phase => phase.accuracy_percent != null) && (
+        <AccuracyChart phases={phases} selectedKey={selected?.key} onSelect={setSelectedKey} />
+      )}
 
       <div className="phase-accuracy__summary" aria-label="Показатели по этапам">
         {phases.map((phase) => (
@@ -369,7 +362,7 @@ export default function PhaseAccuracyWidget() {
             aria-pressed={selected?.key === phase.key}
           >
             <span>{phase.label}</span>
-            <strong>{phase.accuracy_percent == null ? "-" : `${phase.accuracy_percent}%`}</strong>
+            <strong>{phase.accuracy_percent == null ? "Мало ходов" : `${phase.accuracy_percent.toLocaleString("ru-RU")}%`}</strong>
             <small>{scoredLabel(phase)}</small>
           </button>
         ))}
@@ -378,20 +371,23 @@ export default function PhaseAccuracyWidget() {
       {selected && (
         <div className="phase-accuracy__details" aria-live="polite">
           <div className="phase-accuracy__details-heading">
-            <strong>{selected.label}</strong>
-            <span>{selected.moves_without_eval > 0
-              ? `${selected.moves_without_eval} ходов без оценки`
-              : selected.moves_decided > 0
-                ? `${selected.moves_decided} ходов в решённых позициях оценены по потере в сантипешках`
-                : `${selected.moves_total} ходов игрока`}</span>
+            <strong>Оценено {selected.moves_scored} из {selected.moves_total}</strong>
+            <span>В решённых позициях оценено {selected.moves_decided ?? 0}</span>
+            <span>Без оценки {selected.moves_without_eval ?? 0}</span>
           </div>
+          {selected.moves_scored > 0 && <div className="phase-quality" aria-hidden="true">
+            {["blunder", "mistake", "inaccuracy"].map(key =>
+              <span key={key} className={key} style={{width: `${100 * (selectedErrors[key] || 0) / selected.moves_scored}%`}} />)}
+          </div>}
           <div className="phase-accuracy__errors">
+            <ErrorCount count={Math.max(0, selected.moves_scored - Object.values(selectedErrors).reduce((a,b) => a+b, 0))}
+              forms={{ one: "ход без ошибок", few: "хода без ошибок", many: "ходов без ошибок" }} tone="clean" />
             <ErrorCount count={selectedErrors.inaccuracy || 0} forms={{ one: "неточность", few: "неточности", many: "неточностей" }} tone="soft" />
             <ErrorCount count={selectedErrors.mistake || 0} forms={{ one: "ошибка", few: "ошибки", many: "ошибок" }} tone="medium" />
             <ErrorCount count={selectedErrors.blunder || 0} forms={{ one: "грубая ошибка", few: "грубые ошибки", many: "грубых ошибок" }} tone="strong" />
             {selected.errors_per_100_moves != null && (
               <span className="phase-accuracy__error phase-accuracy__error--soft">
-                ошибок на 100 ходов: <strong>{selected.errors_per_100_moves}</strong>
+                Ошибок на 100 ходов <strong>{selected.errors_per_100_moves}</strong>
               </span>
             )}
           </div>

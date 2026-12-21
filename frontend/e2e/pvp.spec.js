@@ -103,7 +103,7 @@ test('signed-in player can create a room and gets invite controls', async ({ pag
   await page.getByRole('button', { name: 'Создать комнату' }).click();
   await expect(page.getByLabel('Код комнаты ABCDE')).toBeVisible();
   await expect(page.locator('.pvp-code-cell')).toHaveCount(5);
-  await expect(page.getByText('Отправьте другу код или ссылку.')).toBeVisible();
+  await expect(page.locator('.pvp-invite svg')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Скопировать ссылку' })).toBeVisible();
   await expect(page.getByRole('status').getByText('Ожидаем соперника')).toBeVisible();
   await expect(page.locator('.pvp-player-copy small').filter({ hasText: 'Свободное место' })).toBeVisible();
@@ -134,7 +134,7 @@ test('signed-in player can create a room and gets invite controls', async ({ pag
     expect(geometry.bottomDelta).toBeLessThan(2);
     expect(geometry.boardWithinCard).toBe(true);
   }
-  await page.screenshot({ path: testInfo.outputPath('pvp-room.png'), fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('pvp-room.png'), fullPage: true, scale: 'css' });
 });
 
 test('active PvP game sends a draw offer and reflects the pending state', async ({ page }) => {
@@ -241,7 +241,8 @@ test('disconnect, manual retry and lobby exit leave no stale connection', async 
   } });
   await page.goto('/play?mode=human#pvp/ABCDE');
   await page.getByRole('button', { name: 'Подключиться снова' }).click();
-  await expect(page.getByText('Связь с сервером установлена')).toBeVisible();
+  await expect(page.locator('.pvp-panel[data-connected=true]')).toBeVisible();
+  await expect(page.getByText('Связь с сервером установлена')).toHaveCount(0);
   await expect(page.locator('.pvp-error')).toHaveCount(0);
   await page.getByRole('button', { name: /Вернуться в лобби/ }).click();
   await expect(page.getByRole('button', { name: 'Создать комнату' })).toBeVisible();
@@ -294,7 +295,7 @@ test('legal targets, click capture, history, agreed takeback and victory', async
   await page.goto('/play?mode=human#pvp/ABCDE');
   const button = name => page.getByRole('button', {name});
   const square = sq => page.locator('.pvp-board-host [data-square="' + sq + '"]');
-  await expect(page.locator('.pvp-connection-state.is-connected')).toBeVisible();
+  await expect(page.locator('.pvp-panel[data-connected=true]')).toBeVisible();
   await square('e4').click();
   await expect(square('e5').locator(':scope > div')).toHaveCSS('background-image', /radial-gradient/);
   await expect(square('d5').locator(':scope > div')).toHaveCSS('background-image', /radial-gradient/);

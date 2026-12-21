@@ -314,7 +314,7 @@ def _play_player_move(board: chess.Board, move: chess.Move) -> None:
     board.push(chess.Move.null())
 
 
-def _all_stars_collectable(board: chess.Board, stars: frozenset[int]) -> bool:
+def _all_stars_collectable(board: chess.Board, stars: frozenset[int], piece: str = "") -> bool:
     """Есть ли последовательность ходов, собирающая все звёзды.
 
     Перебираются только взятия звёзд: проверка ответа не принимает
@@ -334,6 +334,8 @@ def _all_stars_collectable(board: chess.Board, stars: frozenset[int]) -> bool:
             continue
         seen.add(key)
         for move in current.legal_moves:
+            if piece and current.piece_at(move.from_square).symbol().upper() != piece:
+                continue
             if not current.is_capture(move) or move.to_square not in remaining:
                 continue
             next_board = current.copy()
@@ -358,7 +360,8 @@ def _check_collect_stars(
     board = _board_with_stars(board, stars)
     remaining = frozenset(stars)
 
-    if not _all_stars_collectable(board, remaining):
+    piece = str(task.payload.get("piece") or "").upper()
+    if not _all_stars_collectable(board, remaining, piece):
         raise TrainingCheckError(
             "Задание collect_stars некорректно: не все звёзды достижимы"
         )
@@ -381,7 +384,10 @@ def _check_collect_stars(
         if move not in board.legal_moves:
             raise TrainingCheckError(f"Ход {index} ({uci}) нелегален")
 
-        if move.to_square not in remaining:
+        if piece and board.piece_at(move.from_square).symbol().upper() != piece:
+            raise TrainingCheckError(f"Ход {index}: используйте фигуру задания")
+
+        if not remaining:
             return TrainingCheckResult(
                 correct=False,
                 score=0.0,
@@ -397,44 +403,33 @@ def _check_collect_stars(
             )
 
         _play_player_move(board, move)
-        remaining = remaining - {move.to_square}
-        collected.append(chess.square_name(move.to_square))
+        if move.to_square in remaining:
+            remaining = remaining - {move.to_square}
+            collected.append(chess.square_name(move.to_square))
 
-    if remaining:
-        missing = sorted(chess.square_name(square) for square in remaining)
-        return TrainingCheckResult(
-            correct=False,
-            score=0.0,
-            feedback="Собраны не все звёзды: остались " + ", ".join(missing),
-            expected={"nb_moves": nb_moves},
-            details={
-                "collected": collected,
-                "remaining": missing,
-                "moves_used": len(moves),
-                "nb_moves": nb_moves,
-            },
-        )
-
-    # Оценка как в lichess: три звезды за сбор в nb_moves ходов, две - с
-    # небольшим запасом, иначе одна.
-    slack = max(1, nb_moves // 8)
-    if len(moves) <= nb_moves:
-        stars_earned = 3
-    elif len(moves) <= nb_moves + slack:
-        stars_earned = 2
+    # Every target can be captured directly in a valid task, one per move.
+    # A quiet move is legal, but makes a perfect route impossible.
+    complete = not remaining
+    minimum = len(stars)
+    if complete and len(moves) == minimum:
+        earned, feedback = 3, "Все цели собраны за минимум ходов!"
+    elif complete:
+        earned, feedback = 2, "Все цели собраны. Попробуйте пройти без лишних ходов."
     else:
-        stars_earned = 1
+        earned = 2 if len(collected) * 2 >= minimum else int(bool(collected))
+        feedback = f"Собрано {len(collected)} из {minimum}. Для зачёта соберите все цели."
 
     return TrainingCheckResult(
-        correct=True,
-        score=round(stars_earned / 3, 2),
-        feedback="Верно. Все звёзды собраны.",
-        expected={"nb_moves": nb_moves},
+        correct=complete,
+        score=round(earned / 3, 2),
+        feedback=feedback,
+        expected={"nb_moves": minimum},
         details={
-            "stars": stars_earned,
+            "stars": earned,
             "collected": collected,
+            "remaining": sorted(chess.square_name(square) for square in remaining),
             "moves_used": len(moves),
-            "nb_moves": nb_moves,
+            "nb_moves": minimum,
         },
     )
 
