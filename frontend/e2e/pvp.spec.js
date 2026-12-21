@@ -14,7 +14,7 @@ function roomState() {
   };
 }
 
-async function setUpSignedInPage(page, { active = false } = {}) {
+async function setUpSignedInPage(page, { active = false, onSocket } = {}) {
   const state = roomState();
   if (active) {
     state.waiting_opponent = false;
@@ -26,6 +26,8 @@ async function setUpSignedInPage(page, { active = false } = {}) {
     localStorage.setItem('gigachess_user', JSON.stringify(profile));
     localStorage.setItem('gigachess_last_ui_activity', String(Date.now()));
   }, user);
+  await page.route('**/api/eval', route => route.fulfill({ json: {} }));
+  await page.route('**/api/game/maia-achievements', route => route.fulfill({ json: {} }));
   await page.route('**/api/auth/me', (route) => route.fulfill({ json: { user } }));
   await page.route('**/api/auth/activity', (route) => route.fulfill({ json: { ok: true } }));
   await page.route('**/api/pvp/rooms', (route) => route.fulfill({
@@ -33,6 +35,7 @@ async function setUpSignedInPage(page, { active = false } = {}) {
   }));
   await page.route('**/api/pvp/rooms/ABCDE', (route) => route.fulfill({ json: state }));
   await page.routeWebSocket('**/ws/pvp/**', (socket) => {
+    if (onSocket) return onSocket(socket, state);
     socket.send(JSON.stringify({ type: 'game_state', data: state }));
     socket.onMessage((raw) => {
       const event = JSON.parse(raw);
@@ -164,4 +167,60 @@ test('finished PvP game opens the shared archive and full-move review', async ({
   await expect(review.getByRole('heading', { name: 'Ходы партии' })).toBeVisible();
   await expect(review.getByText('Тестовый игрок — Соперник')).toBeVisible();
   await expect(review.getByText('f3')).toBeVisible();
+});
+
+test('draw stays in the room and a confirmed rematch switches exactly once', async ({ page }, testInfo) => {
+  const connections = [];
+  const loads = [];
+  page.on('request', request => {
+    if (request.url().includes('/api/pvp/rooms/')) loads.push(request.url().slice(-5));
+  });
+  let next;
+  await setUpSignedInPage(page, { active: true, onSocket(socket, state) {
+    const code = socket.url().slice(-5);
+    connections.push(code);
+    const emit = (type, data, extra = {}) => socket.send(JSON.stringify({ type, data, ...extra }));
+    if (code === 'FGHJK') return emit('game_state', next);
+    const finished = { ...state, game_over: true, result: '1/2-1/2', reason: 'draw_agreement' };
+    next = { ...state, game_id: 'FGHJK', white_player: state.black_player, black_player: state.white_player };
+    emit('game_state', { ...state, draw_offered_by: 52, moves: Array(50).fill('Nf3') });
+    socket.onMessage(raw => {
+      const { action } = JSON.parse(raw);
+      if (action === 'draw_accept') emit('game_over', finished);
+      if (action === 'rematch') emit('rematch', { ...finished, rematch_id: 'FGHJK' }, { game_id: 'FGHJK' });
+    });
+  } });
+  await page.route('**/api/pvp/rooms/FGHJK', route => route.fulfill({ json: next }));
+  await page.goto('/play?mode=human#pvp/ABCDE');
+  await expect(page.locator('.pvp-moves li')).toHaveCount(25);
+  await expect(page.getByRole('button', { name: /Предложить ничью/ })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('draw.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Принять', exact: true }).click();
+  await expect(page.getByText('Ничья по соглашению')).toBeVisible();
+  await expect(page).toHaveURL(/ABCDE$/);
+  await page.getByRole('button', { name: /Реванш/ }).click();
+  await expect(page).toHaveURL(/FGHJK$/);
+  await expect(page.locator('.pvp-meta')).toContainText('FGHJK');
+  await page.getByRole('button', { name: 'С роботом' }).click();
+  await page.getByRole('button', { name: 'С человеком' }).click();
+  await expect(page.locator('.pvp-meta')).toContainText('FGHJK');
+  await expect(page.locator('.pvp-error')).toHaveCount(0);
+  expect(connections).toEqual(['ABCDE', 'FGHJK']);
+  expect(loads).toEqual(connections);
+});
+
+test('disconnect, manual retry and lobby exit leave no stale connection', async ({ page }) => {
+  let count = 0;
+  await setUpSignedInPage(page, { active: true, onSocket(socket, state) {
+    socket.send(JSON.stringify({ type: 'game_state', data: state }));
+    if (++count === 1) void socket.close({ code: 1011 });
+  } });
+  await page.goto('/play?mode=human#pvp/ABCDE');
+  await page.getByRole('button', { name: 'Подключиться снова' }).click();
+  await expect(page.getByText('Связь с сервером установлена')).toBeVisible();
+  await expect(page.locator('.pvp-error')).toHaveCount(0);
+  await page.getByRole('button', { name: /Вернуться в лобби/ }).click();
+  await expect(page.getByRole('button', { name: 'Создать комнату' })).toBeVisible();
+  await expect(page).toHaveURL(/mode=human$/);
+  expect(count).toBe(2);
 });

@@ -71,6 +71,9 @@ export default function PvpPage({ user, onRegister, active = true }) {
   const socketRef = useRef(null);
   const boardHostRef = useRef(null);
   const inviteAttemptRef = useRef("");
+  const connectedRoom = useRef("");
+  const requestId = useRef(0);
+  const movesRef = useRef(null);
   const snapshotAtRef = useRef(performance.now());
   const fenRef = useRef("start");
   const serverFenRef = useRef("start");
@@ -90,8 +93,11 @@ export default function PvpPage({ user, onRegister, active = true }) {
   }, []);
 
   const resetToLobby = useCallback((message = "") => {
-    socketRef.current?.close();
+    requestId.current++;
+    const previous = socketRef.current;
     socketRef.current = null;
+    connectedRoom.current = "";
+    previous?.close();
     setSocketConnected(false);
     fenRef.current = "start";
     serverFenRef.current = "start";
@@ -103,11 +109,20 @@ export default function PvpPage({ user, onRegister, active = true }) {
   }, [navigate]);
 
   const openRoom = useCallback(async (roomCode, message = "") => {
-    const snapshot = await getRoom(roomCode);
+    const request = ++requestId.current;
+    let snapshot;
+    try {
+      snapshot = await getRoom(roomCode);
+    } catch (reason) {
+      if (request === requestId.current) throw reason;
+      return;
+    }
+    if (request !== requestId.current || snapshot.game_id !== roomCode) return;
     applySnapshot(snapshot);
     socketRef.current?.close();
     setSocketConnected(false);
     const socket = connectRoom(roomCode, (event) => {
+      if (socketRef.current !== socket || (event.data && event.data.game_id !== roomCode)) return;
       if (event.data) applySnapshot(event.data);
       if (event.type === "error") {
         fenRef.current = serverFenRef.current;
@@ -115,11 +130,19 @@ export default function PvpPage({ user, onRegister, active = true }) {
         setError(event.message || "Ошибка игры");
       }
       if (event.type === "game_state" || event.type === "move_made" || event.type === "game_over") setError("");
-      if (event.type === "draw_declined") setNotice("Соперник отклонил ничью.");
+      if (event.type === "draw_declined") setNotice(event.by === user?.id ? "" : "Соперник отклонил ничью.");
+      if (["draw_offered", "game_over", "move_made", "rematch_offered"].includes(event.type)) setNotice("");
       if (event.type === "room_closed") resetToLobby("Комната закрыта создателем.");
-      if (event.type === "rematch" && event.game_id) void openRoom(event.game_id, "Реванш: стороны поменялись.");
-    }, () => setError("Соединение прервано. Проверьте сеть и обновите страницу."));
+      if (event.type === "rematch_declined") setNotice(event.by === user?.id ? "" : "Соперник отклонил реванш.");
+      if (event.type === "rematch" && event.game_id && event.data?.game_over &&
+          [event.data.white_player.user_id, event.data.black_player.user_id].includes(user?.id)) {
+        void openRoom(event.game_id, "Реванш · Стороны поменялись").catch((reason) => setError(reason.message));
+      }
+    }, () => {
+      if (socketRef.current === socket) setError("Соединение прервано.");
+    });
     socketRef.current = socket;
+    connectedRoom.current = roomCode;
     socket.addEventListener("open", () => {
       if (socketRef.current === socket) {
         setSocketConnected(true);
@@ -129,7 +152,10 @@ export default function PvpPage({ user, onRegister, active = true }) {
     socket.addEventListener("close", (event) => {
       if (socketRef.current === socket) {
         setSocketConnected(false);
-        if (event.code !== 1000) {
+        fenRef.current = serverFenRef.current;
+        setRoom((current) => current ? { ...current, fen: serverFenRef.current } : current);
+        if (event.code === 1000) setError("Соединение закрыто.");
+        else {
           const reason = event.reason || (event.code === 4401
             ? "Сессия завершена. Войдите в аккаунт и подключитесь снова."
             : event.code === 4404
@@ -142,8 +168,11 @@ export default function PvpPage({ user, onRegister, active = true }) {
     setCode(roomCode);
     setError("");
     setNotice(message);
-    navigate(`/play?mode=human#pvp/${roomCode}`, { replace: true });
-  }, [applySnapshot, navigate, resetToLobby]);
+    const hash = `#pvp/${roomCode}`;
+    if (window.location.hash !== hash && window.location.pathname === "/play") {
+      navigate({ search: window.location.search, hash }, { replace: true });
+    }
+  }, [applySnapshot, navigate, resetToLobby, user?.id]);
 
   useEffect(() => {
     const host = boardHostRef.current;
@@ -167,10 +196,10 @@ export default function PvpPage({ user, onRegister, active = true }) {
       let availableHeight = Number.POSITIVE_INFINITY;
       if (!mobile) {
         const pageWidth = page.clientWidth - Number.parseFloat(pageStyle.paddingLeft) - Number.parseFloat(pageStyle.paddingRight);
-        const panelWidth = Math.min(360, window.innerWidth * 0.22);
+        const panelWidth = layout.querySelector(".pvp-panel").getBoundingClientRect().width;
         const gap = Math.min(24, Math.max(12, window.innerWidth * 0.012));
         availableWidth = pageWidth - panelWidth - gap - verticalPadding;
-        availableHeight = window.innerHeight - layout.getBoundingClientRect().top
+        availableHeight = window.innerHeight - layout.getBoundingClientRect().top - window.scrollY
           - Number.parseFloat(pageStyle.paddingBottom) - verticalPadding - clockBars;
       }
 
@@ -178,6 +207,7 @@ export default function PvpPage({ user, onRegister, active = true }) {
     };
     const observer = new ResizeObserver(updateBoardSize);
     observer.observe(host);
+    observer.observe(host.closest(".pvp-page").querySelector(".pvp-topline"));
     updateBoardSize();
     window.addEventListener("resize", updateBoardSize);
     return () => {
@@ -186,21 +216,36 @@ export default function PvpPage({ user, onRegister, active = true }) {
     };
   }, [active, room?.game_id]);
 
-  useEffect(() => () => socketRef.current?.close(), []);
+  useEffect(() => () => {
+    requestId.current++;
+    inviteAttemptRef.current = "";
+    const socket = socketRef.current;
+    socketRef.current = null;
+    connectedRoom.current = "";
+    socket?.close();
+  }, []);
+
+  useEffect(() => {
+    const list = movesRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [room?.moves?.length, active]);
 
   useEffect(() => {
     if (!inviteCode) {
       inviteAttemptRef.current = "";
       return;
     }
-    if (!active || user?.id == null || !getAccessToken() || room?.game_id === inviteCode) return;
+    // A snapshot can render before React Router commits the new hash.
+    // Only react to an actual invitation change, never to a room update.
+    if (!active || user?.id == null || !getAccessToken()) return;
     const attemptKey = `${user.id}:${inviteCode}`;
     if (inviteAttemptRef.current === attemptKey) return;
     inviteAttemptRef.current = attemptKey;
+    if (connectedRoom.current === inviteCode) return;
     setPending(true);
     openRoom(inviteCode).catch((reason) => setError(reason.message || "Комната не найдена"))
       .finally(() => setPending(false));
-  }, [active, inviteCode, openRoom, room?.game_id, user?.id]);
+  }, [active, inviteCode, openRoom, user?.id]);
 
   useEffect(() => {
     if (!room?.clock_running) return undefined;
@@ -275,32 +320,35 @@ export default function PvpPage({ user, onRegister, active = true }) {
   const bottomColor = myColor === "black" ? "black" : "white";
   const opponentName = myColor === "white" ? room?.black_player.display_name : room?.white_player.display_name;
   const isHost = room?.host_id === user?.id;
-  const drawFromOpponent = room?.draw_offered_by && room.draw_offered_by !== user?.id;
+  const drawFromOpponent = myColor && room?.draw_offered_by && room.draw_offered_by !== user?.id;
   const drawFromMe = room?.draw_offered_by === user?.id;
-  const turnStatus = !room ? "" : room.game_over ? "Партия завершена"
+  const rematchFromMe = room?.rematch_offered_by === user?.id;
+  const rematchIncoming = myColor && room?.rematch_offered_by && !rematchFromMe;
+  const turnStatus = !room ? "" : !socketConnected && error ? "Связь потеряна" : room.game_over ? "Партия завершена"
     : room.waiting_opponent ? "Ожидаем соперника"
-      : myColor && room.turn === myColor ? "Ваш ход" : "Ход соперника";
+      : !myColor ? (room.turn === "white" ? "Ход белых" : "Ход чёрных") : room.turn === myColor ? "Ваш ход" : "Ход соперника";
   const statusText = !room ? "" : room.game_over
-    ? room.result === "1/2-1/2" ? `Ничья · ${REASONS[room.reason] || ""}`
+    ? !myColor ? room.result : room.result === "1/2-1/2" ? (room.reason === "draw_agreement" ? "Ничья по соглашению" : `Ничья · ${REASONS[room.reason] || ""}`)
       : (room.result === "1-0") === (myColor === "white") ? `Победа · ${REASONS[room.reason] || ""}` : `Поражение · ${REASONS[room.reason] || ""}`
-    : room.waiting_opponent ? "Отправьте сопернику код комнаты или ссылку-приглашение."
-      : room.turn === myColor ? "Сделайте ход на доске." : `Ждём ответный ход${opponentName ? ` ${opponentName}` : " соперника"}.`;
+    : room.waiting_opponent ? "Скопируйте код или ссылку ниже."
+      : !myColor ? "Вы наблюдаете за партией" : room.turn === myColor ? "Сделайте ход на доске." : `Ждём ответный ход${opponentName ? ` ${opponentName}` : " соперника"}.`;
 
-  return <main className="pvp-page pvp-page--unified">
+  return <main className="pvp-page pvp-page--unified" style={{ "--pvp-board-size": `${boardWidth}px` }}>
     <div className="pvp-topline">
-      <PlayModeSwitcher />
       <header className="pvp-heading">
         <h1>Партия с <em>другом</em></h1>
-        <p>Создайте комнату, отправьте короткий код и сыграйте вместе в реальном времени.</p>
       </header>
+      <PlayModeSwitcher />
     </div>
-    <div className={`pvp-layout${room ? " has-room" : ""}`} style={{ "--pvp-board-size": `${boardWidth}px` }}>
+    <div className={`pvp-layout${room ? " has-room" : ""}`}>
       <section className="pvp-board-card" aria-label="Шахматная доска PvP">
         {room && <div className={`pvp-player-bar ${room.turn === topColor && room.clock_running ? "is-ticking" : ""}`}>
           <span className={`pvp-player-avatar is-${topColor}`} aria-hidden="true">♟</span><span className="pvp-player-copy"><b>{room[`${topColor}_player`].display_name || "Ожидаем соперника"}</b><small>{room[`${topColor}_player`].user_id == null ? "Свободное место" : room[`${topColor}_player`].elo == null ? "Рейтинг не указан" : `${room[`${topColor}_player`].elo} ELO`}</small></span><strong className="pvp-clock">{clockLabel(secondsFor(topColor))}</strong>
         </div>}
         <div className="pvp-board-host" ref={boardHostRef}><Chessboard id="gigachess-pvp-board" position={room?.fen || "start"} boardWidth={boardWidth}
           boardOrientation={myColor === "black" ? "black" : "white"} onPieceDrop={onPieceDrop}
+          key={room?.game_id || "lobby"}
+          arePiecesDraggable={Boolean(myColor && socketConnected && !room.game_over && !room.waiting_opponent && room.turn === myColor)}
           animationDuration={160} showPromotionDialog={false} showBoardNotation
           customPieces={CUSTOM_PIECES} customBoardStyle={BOARD_EDGE_STYLE}
           customDarkSquareStyle={DARK_SQUARE_STYLE} customLightSquareStyle={LIGHT_SQUARE_STYLE}
@@ -340,35 +388,42 @@ export default function PvpPage({ user, onRegister, active = true }) {
           </form>
           {!user && <p className="pvp-login-note">Чтобы создать комнату или подключиться к другу, <button type="button" onClick={onRegister}>войдите в аккаунт</button>.</p>}
         </> : <>
-          <div className="pvp-room-heading">
+          {room.waiting_opponent ? <div className="pvp-room-heading">
             <p className="pvp-kicker">КОМНАТА · {room.time_control / 60}+{room.increment}</p>
             <p className="pvp-code-label">Код приглашения</p>
             <div className="pvp-code-grid" aria-label={`Код комнаты ${room.game_id}`}>
               {[...room.game_id].map((character, index) => <span className="pvp-code-cell" key={`${character}-${index}`}>{character}</span>)}
             </div>
-          </div>
+          </div> : <div className="pvp-meta"><span>Комната <b>{room.game_id}</b></span><b>{room.time_control / 60}+{room.increment}</b></div>}
           <div className={`pvp-room-status ${room.game_over ? "is-over" : room.waiting_opponent ? "is-waiting" : room.turn === myColor ? "is-mine" : "is-theirs"}`} role="status">
-            <strong>{turnStatus}</strong><span>{statusText}</span>
+            <strong>{turnStatus}</strong>{socketConnected && !room.waiting_opponent && <span>{statusText}</span>}
             {room.waiting_opponent && <div className="pvp-waiting-help"><span aria-hidden="true">♟</span><p>Передайте код другу. Партия начнётся, когда он займёт свободное место.</p></div>}
             <div className={`pvp-connection-state ${socketConnected ? "is-connected" : "is-disconnected"}`}>
-              <span aria-hidden="true" />{socketConnected ? "Связь с сервером установлена" : "Подключаемся к серверу…"}
+              <span aria-hidden="true" />{socketConnected ? "Связь с сервером установлена" : error ? "Нет соединения" : "Подключаемся к серверу…"}
             </div>
           </div>
           {room.waiting_opponent && <div className="pvp-share-actions">
             <button type="button" className="pvp-secondary" onClick={() => void copy(room.game_id, "Код скопирован.")}>Скопировать код</button>
             <button type="button" className="pvp-secondary" onClick={() => void copy(`${window.location.origin}/play?mode=human#pvp/${room.game_id}`, "Ссылка скопирована.")}>Скопировать ссылку</button>
           </div>}
-          {drawFromOpponent && !room.game_over && <div className="pvp-draw-offer"><b>Соперник предлагает ничью</b><div><button className="pvp-primary" onClick={() => send("draw_accept")}>Принять</button><button className="pvp-secondary" onClick={() => send("draw_decline")}>Отклонить</button></div></div>}
+          {movePairs.length > 0 && <div className="pvp-moves"><b>Ходы партии</b><ol ref={movesRef}>{movePairs.map(([number, white, black]) => <li key={number}><small>{number}.</small><span>{white}</span><span>{black || ""}</span></li>)}</ol></div>}
+          {drawFromOpponent && !room.game_over && <div className="pvp-draw-offer"><b>Соперник предлагает ничью</b><div><button className="pvp-primary" disabled={!socketConnected} onClick={() => send("draw_accept")}>Принять</button><button className="pvp-secondary" disabled={!socketConnected} onClick={() => send("draw_decline")}>Отклонить</button></div></div>}
           {myColor && !room.game_over && !room.waiting_opponent && <div className="pvp-game-actions">
-            <button className="pvp-secondary" disabled={drawFromMe || !socketConnected} onClick={() => send("draw_offer")}>{drawFromMe ? "Ждём ответа на ничью" : "½ Предложить ничью"}</button>
+            {!drawFromOpponent && <button className="pvp-secondary" disabled={drawFromMe || !socketConnected} onClick={() => send("draw_offer")}>{drawFromMe ? "Ждём ответа на ничью" : "½ Предложить ничью"}</button>}
             <button className="pvp-danger" disabled={!socketConnected} onClick={() => { if (window.confirm("Сдаться в этой партии?")) send("resign"); }}>Сдаться</button>
           </div>}
           {room.waiting_opponent && room.open_seat && isHost && <button className="pvp-text-button" disabled={pending} onClick={() => void cancel()}>Отменить комнату</button>}
-          {room.game_over && <div className="pvp-game-actions"><button className="pvp-primary" onClick={() => send("rematch")}>↻ Реванш</button><button className="pvp-secondary" onClick={() => resetToLobby()}>Новая комната</button></div>}
-          {movePairs.length > 0 && <div className="pvp-moves"><b>Ходы партии</b><ol>{movePairs.map(([number, white, black]) => <li key={number}><small>{number}.</small><span>{white}</span><span>{black || ""}</span></li>)}</ol></div>}
-          <button className="pvp-text-button" onClick={() => resetToLobby()}>← Вернуться в лобби</button>
+          {myColor && room.game_over && <div className="pvp-game-actions">
+            {room.rematch_id
+              ? <button className="pvp-primary" onClick={() => void openRoom(room.rematch_id).catch((reason) => setError(reason.message))}>К реваншу</button>
+              : <button className="pvp-primary" disabled={!socketConnected || rematchFromMe} onClick={() => send("rematch")}>
+                {rematchIncoming ? "Принять реванш" : rematchFromMe ? "Ждём ответа" : "↻ Реванш"}
+              </button>}
+            {rematchIncoming && <button className="pvp-secondary" disabled={!socketConnected} onClick={() => send("rematch_decline")}>Отклонить</button>}
+          </div>}
+          <button className="pvp-text-button" onClick={() => resetToLobby()}>{room.game_over ? "Новая комната" : "← Вернуться в лобби"}</button>
         </>}
-        {error && <div className="pvp-error" role="alert"><span>{error}</span>{room && <button type="button" onClick={() => void openRoom(room.game_id).catch((reason) => setError(reason.message || "Не удалось подключиться к комнате"))}>Подключиться снова</button>}</div>}
+        {error && <div className="pvp-error" role="alert"><span>{error}</span>{room && !socketConnected && <button type="button" onClick={() => void openRoom(room.game_id).catch((reason) => setError(reason.message || "Не удалось подключиться к комнате"))}>Подключиться снова</button>}</div>}
         {notice && <p className="pvp-notice" role="status">{notice}</p>}
       </aside>
     </div>
