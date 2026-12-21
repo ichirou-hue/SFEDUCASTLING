@@ -54,20 +54,20 @@ PostgreSQL — он перебивает `.env`, поэтому всегда у�
 Роуты: `POST /api/pvp/puzzle-duel`, `POST /api/pvp/puzzle-duel/{id}/join`,
 `POST /api/pvp/puzzle-duel/{id}/answer`. Пул пазлов — `state.puzzle_base`, фильтр по рейтингу ±150, без повторов.
 
-## 4. Puzzle Rush (сервис и роут есть, нет тестов и не подключено)
+## 4. Puzzle Rush (сервис, роут и тесты есть, не подключено)
 
 Есть: `backend/services/puzzle_rush.py` (187), `backend/api_gateway/routes/puzzle_rush.py` (142),
 `frontend/src/components/PuzzleRush.jsx/.css`.
-Нет: тестов `tests/services/test_puzzle_rush.py`, `tests/routes/test_puzzle_rush.py`,
-подключения роутера в `backend/app.py`, ссылки на страницу.
-Нужно: тесты на сессию (без повторов, ошибка = финиш, время истекло, рекорд, повторный ответ не удваивает),
-проверить запись `PuzzleAttempt` через `puzzle_review.record_attempt` (или напрямую), подключить роутер.
+Тесты уже есть (`tests/services/test_puzzle_rush.py`, `tests/routes/test_puzzle_rush.py`) —
+прогнать и починить, если падают.
+Нет: подключения роутера в `backend/app.py` и ссылки на страницу.
+Нужно: подключить роутер, проверить запись `PuzzleAttempt` через `puzzle_review.record_attempt`.
 
-## 5. План на неделю (сервис, роут и тесты есть)
+## 5. План на неделю (всё написано, не подключено)
 
-Есть всё: `services/week_plan.py`, `routes/week_plan.py`, `tests/services/test_week_plan.py` (179 строк),
-но нет `frontend/src/components/WeekPlan.jsx/.css` и подключения роутера в `backend/app.py`.
-Доделать: компонент (список карточек «что и почему», ссылка на раздел), подключить в `app.py`.
+Есть: `services/week_plan.py`, `routes/week_plan.py`, `tests/services/test_week_plan.py`,
+`frontend/src/components/WeekPlan.jsx/.css`.
+Осталось: подключить роутер в `backend/app.py` и прогнать тесты.
 
 ## 6. Расходники в магазине (бэкенд есть, нет тестов и фронта)
 

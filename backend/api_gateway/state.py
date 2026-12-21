@@ -1,85 +1,71 @@
-import queue
-import threading
+"""Общее состояние приложения для SFEDUCASTLING API.
+
+Хранит singleton-экземпляры ML-моделей, шахматных движков
+и клиентов внешних сервисов.
+
+Особое внимание уделено Stockfish:
+- lazy loading;
+- проверка жив ли процесс;
+- автоматический restart после падения;
+- защита от конкурентного доступа;
+- безопасное завершение процесса.
+"""
+
+import json
 import os
+import shutil
+import subprocess
 import sys
-from typing import Optional, List
+import threading
+from pathlib import Path
 
-# Добавляем EnginePool после существующих функций, но до глобальных переменных
-# Импортируем Stockfish для проверки наличия бинарника
 
-class EnginePool:
-    """Пул экземпляров Stockfish с N рабочими движками.
+# =============================================================
+# MODEL MANAGER
+# =============================================================
 
-    N = min(4, os.cpu_count() or 1)
-    Использует queue.Queue для ленивого создания и потокобезопасного доступа.
-    Метод acquire() возвращает контекстный менеджер, который:
-    - берёт движок из очереди (создаёт, если нужно)
-    - гарантирует, что движок жив (перезапускает, если мёртв)
-    - возвращает экземпляр в очередь после выхода из with
-    При исключении в with движок всё равно возвращается в очередь.
-    При отсутствии Stockfish в системе acquire() поднимает RuntimeError.
-    """
+class ModelManager:
+    """Менеджер ленивой загрузки моделей и шахматных движков."""
 
-    def __init__(self, max_workers: Optional[int] = None):
-        self._queue = queue.Queue()
-        self._max_workers = max_workers or min(4, os.cpu_count() or 1)
-        self._lock = threading.RLock()
-        self._initialized = False
-        self._load_workers()
+    def __init__(self):
+        self._stockfish = None
+        self._stockfish_loaded = False
+        self._sf_loading_lock = threading.RLock()
 
-    def _load_workers(self):
-        """Создаёт max_workers экземпляров Stockfish (lazy loading)."""
-        with self._lock:
-            if self._initialized:
-                return
-            for _ in range(self._max_workers):
-                try:
-                    # Попытка получить движок из queue, если пустой - создаём
-                    if self._queue.empty():
-                        engine = self._create_engine()
-                        if engine:
-                            self._queue.put(engine)
-                except Exception as e:
-                    # Если не удалось создать движок - пробрасываем ошибку при acquire()
-                    raise RuntimeError(f"Не удалось создать Stockfish: {e}") from e
-            self._initialized = True
+    # =========================================================
+    # STOCKFISH
+    # =========================================================
 
-    def _create_engine(self) -> Optional[object]:
-        """Создаёт и возвращает новый экземпляр Stockfish или None."""
-        try:
-            from stockfish import Stockfish
-            path = self._get_stockfish_path()
-            if not path or not os.path.exists(path):
-                return None
-            return Stockfish(
-                path=path,
-                depth=18,
-                parameters={
-                    "UCI_LimitStrength": False,
-                    "Skill Level": 20,
-                    "Threads": 1,
-                    "Hash": 128,
-                    "MultiPV": 1,
-                },
-            )
-        except Exception as e:
-            print(f"[EnginePool] Ошибка при создании Stockfish: {e}")
-            return None
+    @staticmethod
+    def _stockfish_path() -> str:
+        """Возвращает абсолютный путь к Stockfish.
 
-    def _get_stockfish_path(self) -> str:
-        """Возвращает путь к Stockfish (аналогично ModelManager._stockfish_path)."""
-        from backend.config.settings import settings
+        Приоритет:
+        1. STOCKFISH_PATH (settings.models.stockfish_path);
+        2. бинарник из PATH (shutil.which("stockfish"));
+        3. stockfish_engine/stockfish рядом с проектом (Linux);
+        4. legacy stockfish_engine/stockfish.exe (Windows).
+
+        Возвращает первый существующий путь, иначе — кандидат №3,
+        чтобы лог указывал на актуальное место, а не на legacy .exe.
+        """
+
         candidates = []
 
-        configured = getattr(settings, 'models', None)
-        if hasattr(configured, 'stockfish_path') and configured.stockfish_path:
-            candidates.append(
-                os.path.abspath(
-                    os.path.expanduser(str(configured.stockfish_path))
-                )
-            )
+        try:
+            from backend.config.settings import settings
 
-        which_path = __import__('shutil').which("stockfish")
+            configured = settings.models.stockfish_path
+            if configured:
+                candidates.append(
+                    os.path.abspath(
+                        os.path.expanduser(str(configured))
+                    )
+                )
+        except Exception:
+            pass
+
+        which_path = shutil.which("stockfish")
         if which_path:
             candidates.append(os.path.abspath(which_path))
 
@@ -97,75 +83,1125 @@ class EnginePool:
             if path and os.path.exists(path):
                 return path
 
-        return candidates[-2] if len(candidates) >= 2 else ""
+        return candidates[-2]
 
-    def acquire(self) -> "EnginePoolContext":
-        """Возвращает контекстный менеджер с движком из пула."""
-        return EnginePoolContext(self)
+    @staticmethod
+    def _process_alive(engine) -> bool:
+        """Проверяет, жив ли внутренний процесс Stockfish.
 
-    def _put_engine(self, engine: Optional[object]):
-        """Помещает движок обратно в очередь (если не None)."""
-        if engine is not None:
-            self._queue.put(engine)
+        python-stockfish хранит subprocess обычно в `_stockfish`.
+        Если конкретная версия библиотеки устроена иначе,
+        отсутствие информации о процессе не считается ошибкой.
+        """
 
-    def health_check(self) -> bool:
-        """Проверяет, доступен ли Stockfish (для health endpoint)."""
-        try:
-            path = self._get_stockfish_path()
-            if not path or not os.path.exists(path):
-                return False
-            from stockfish import Stockfish
-            engine = Stockfish(path=path, depth=1)
-            return self._process_alive(engine)
-        except Exception:
-            return False
-
-    def _process_alive(self, engine) -> bool:
-        """Проверяет, жив ли процесс Stockfish."""
         if engine is None:
             return False
+
         try:
-            process = getattr(engine, "_stockfish", None)
+            process = getattr(
+                engine,
+                "_stockfish",
+                None,
+            )
+
             if process is None:
-                return True  # Некоторые версии python-stockfish не предоставляют процесс
-            poll = getattr(process, "poll", None)
+                # Некоторые версии python-stockfish
+                # не предоставляют subprocess наружу.
+                return True
+
+            poll = getattr(
+                process,
+                "poll",
+                None,
+            )
+
             if callable(poll):
                 return poll() is None
+
             return True
+
         except Exception:
             return False
 
+    def _kill_engine(self, engine):
+        """Безопасно завершает экземпляр Stockfish."""
 
-class EnginePoolContext:
-    """Контекстный менеджер для EnginePool.
+        if engine is None:
+            return
 
-    Используется с with pool.acquire() as engine: ...
-    Гарантирует возврат движка в очередь после выхода из блока.
+        # Сначала пробуем штатный quit().
+        try:
+            quit_method = getattr(
+                engine,
+                "send_quit_command",
+                None,
+            )
+
+            if callable(quit_method):
+                quit_method()
+        except Exception:
+            pass
+
+        try:
+            quit_method = getattr(
+                engine,
+                "quit",
+                None,
+            )
+
+            if callable(quit_method):
+                quit_method()
+        except Exception:
+            pass
+
+        # Затем добиваем subprocess, если он остался.
+        try:
+            process = getattr(
+                engine,
+                "_stockfish",
+                None,
+            )
+
+            if process is not None:
+
+                try:
+                    if process.poll() is None:
+                        process.terminate()
+                except Exception:
+                    pass
+
+                try:
+                    if process.poll() is None:
+                        process.kill()
+                except Exception:
+                    pass
+
+        except Exception:
+            pass
+
+    def get_stockfish(self):
+        """Возвращает живой экземпляр Stockfish.
+
+        Если процесс движка умер, старый экземпляр автоматически
+        сбрасывается и создаётся новый.
+        """
+
+        with self._sf_loading_lock:
+
+            # -------------------------------------------------
+            # Уже существует
+            # -------------------------------------------------
+
+            if self._stockfish is not None:
+
+                if self._process_alive(
+                    self._stockfish
+                ):
+                    return self._stockfish
+
+                print(
+                    "[ModelManager] "
+                    "Stockfish process is dead. "
+                    "Restarting..."
+                )
+
+                self._kill_engine(
+                    self._stockfish
+                )
+
+                self._stockfish = None
+                self._stockfish_loaded = False
+
+            # -------------------------------------------------
+            # Загружаем
+            # -------------------------------------------------
+
+            print(
+                "[ModelManager] "
+                "Загрузка Stockfish..."
+            )
+
+            self._load_stockfish()
+
+            if self._stockfish is not None:
+
+                self._stockfish_loaded = True
+
+                print(
+                    "[ModelManager] "
+                    "Stockfish ready."
+                )
+
+            else:
+
+                self._stockfish_loaded = False
+
+                print(
+                    "[ModelManager] "
+                    "Stockfish unavailable."
+                )
+
+            return self._stockfish
+
+    def _load_stockfish(self):
+        """Создаёт новый процесс Stockfish."""
+
+        self._stockfish = None
+
+        try:
+
+            from stockfish import Stockfish
+
+            path = self._stockfish_path()
+
+            if not os.path.exists(path):
+
+                print(
+                    "[ModelManager] "
+                    f"Stockfish not found: {path}"
+                )
+
+                return
+
+            print(
+                "[ModelManager] "
+                f"Stockfish path: {path}"
+            )
+
+            # -------------------------------------------------
+            # Параметры
+            # -------------------------------------------------
+
+            parameters = {
+                "UCI_LimitStrength": False,
+                "Skill Level": 20,
+
+                # Для API лучше начинать с 1 потока.
+                # Это сильно уменьшает вероятность падения
+                # нескольких параллельных процессов.
+                "Threads": 1,
+
+                "Hash": 128,
+
+                # MultiPV = 1: get_evaluation() читает ПОСЛЕДНЮЮ строку
+                # info, а при MultiPV > 1 последняя строка - это худший
+                # из показанных ходов. Оценка позиции из-за этого
+                # уезжала на несколько пешек. Кому нужны несколько
+                # линий, тот задаёт MultiPV сам (get_top_moves).
+                "MultiPV": 1,
+            }
+
+            # -------------------------------------------------
+            # Создание процесса
+            # -------------------------------------------------
+
+            engine = Stockfish(
+                path=path,
+                depth=18,
+                parameters=parameters,
+            )
+
+            # Проверяем, что процесс действительно жив.
+            if not self._process_alive(engine):
+
+                print(
+                    "[ModelManager] "
+                    "Stockfish started but process is dead."
+                )
+
+                self._kill_engine(engine)
+
+                return
+
+            self._stockfish = engine
+
+            print(
+                "[ModelManager] "
+                f"Stockfish loaded: {path}"
+            )
+
+            # -------------------------------------------------
+            # Диагностика параметров
+            # -------------------------------------------------
+
+            try:
+
+                print(
+                    "[ModelManager] "
+                    f"Stockfish parameters: "
+                    f"{engine.get_parameters()}"
+                )
+
+            except Exception:
+                pass
+
+        except Exception as e:
+
+            self._stockfish = None
+
+            print(
+                "[ModelManager] "
+                f"Stockfish load error: {e}"
+            )
+
+    def reset_stockfish(self):
+        """Полностью останавливает и сбрасывает Stockfish."""
+
+        with self._sf_loading_lock:
+
+            engine = self._stockfish
+
+            self._stockfish = None
+            self._stockfish_loaded = False
+
+            if engine is not None:
+
+                self._kill_engine(engine)
+
+            print(
+                "[ModelManager] "
+                "Stockfish reset."
+            )
+
+    def restart_stockfish(self):
+        """Принудительно перезапускает Stockfish."""
+
+        with self._sf_loading_lock:
+
+            engine = self._stockfish
+
+            self._stockfish = None
+            self._stockfish_loaded = False
+
+            if engine is not None:
+                self._kill_engine(engine)
+
+            print(
+                "[ModelManager] "
+                "Restarting Stockfish..."
+            )
+
+            self._load_stockfish()
+
+            if self._stockfish is not None:
+
+                self._stockfish_loaded = True
+
+                print(
+                    "[ModelManager] "
+                    "Stockfish restart successful."
+                )
+
+                return self._stockfish
+
+            print(
+                "[ModelManager] "
+                "Stockfish restart failed."
+            )
+
+            return None
+
+
+# =============================================================
+# GLOBAL MODEL MANAGER
+# =============================================================
+
+manager = ModelManager()
+
+
+# =============================================================
+# STOCKFISH LOCK
+# =============================================================
+
+# ВАЖНО:
+# Один экземпляр Stockfish нельзя одновременно использовать
+# несколькими HTTP-запросами.
+stockfish_lock = threading.RLock()
+
+
+def ensure_stockfish():
+    """Возвращает живой Stockfish или None."""
+
+    return manager.get_stockfish()
+
+
+def reset_stockfish():
+    """Сбрасывает Stockfish."""
+
+    manager.reset_stockfish()
+
+
+def restart_stockfish():
+    """Перезапускает Stockfish."""
+
+    return manager.restart_stockfish()
+
+
+def load_stockfish():
+    """Принудительно загружает Stockfish."""
+
+    return manager.get_stockfish() is not None
+
+
+# =============================================================
+# MAIA3
+# =============================================================
+
+_maia3_engine = None
+
+_maia3_lock = threading.Lock()
+
+_maia3_loading_lock = threading.Lock()
+
+_maia3_preload_started = False
+
+
+def _maia3_stderr():
+    """Куда писать stderr процесса Maia3.
+
+    На Windows stderr раньше уходил в DEVNULL, и любая ошибка движка
+    (падение в torch, битый чекпоинт, нехватка памяти) была не видна:
+    в консоли оставалось только «ход не выполнен». Теперь он пишется в
+    logs/maia3.log - по этому файлу видно причину сбоя.
     """
 
-    def __init__(self, pool: EnginePool):
-        self.pool = pool
-        self.engine: Optional[object] = None
+    try:
+        from backend.config.settings import BASE_DIR
 
-    def __enter__(self):
+        log_dir = Path(BASE_DIR) / "logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+
+        return open(log_dir / "maia3.log", "ab", buffering=0)
+    except OSError:
+        return subprocess.DEVNULL
+
+
+def _checkpoint_cached(
+    model_id: str,
+    resolve_model_spec,
+    resolve_checkpoint_path,
+) -> bool:
+    """Есть ли чекпоинт модели в кэше (без обращения к сети)."""
+
+    try:
+        spec = resolve_model_spec(model_id)
+        resolve_checkpoint_path(spec, local_files_only=True)
+        return True
+    except Exception:
+        return False
+
+
+def _maia3_checkpoint_is_cached(model_id: str) -> bool:
+    """Лежит ли чекпоинт модели в кэше Hugging Face.
+
+    Maia3 при каждом старте заново разрешает чекпоинт через HF Hub, то
+    есть ходит в сеть. На медленной или пропавшей сети запуск движка
+    растягивается на минуты, и все ходы Maia3 в это время стоят в
+    очереди. Если файл уже скачан, сеть не нужна: передаём движку
+    --local-files-only.
+    """
+
+    try:
+        from maia3.model_registry import (
+            resolve_checkpoint_path,
+            resolve_model_spec,
+        )
+    except Exception:
+        return False
+
+    return _checkpoint_cached(
+        model_id,
+        resolve_model_spec,
+        resolve_checkpoint_path,
+    )
+
+
+def _maia3_base_args() -> list[str]:
+    """Флаги запуска Maia3 из настроек, без выбора локального чекпоинта.
+
+    Вынесено отдельной функцией, чтобы тест мог сверить эти флаги с
+    argparse самого UCI wrapper: незнакомый флаг argparse встречает
+    ``SystemExit(2)``, и движок молча не поднимается. Раньше такой
+    рассинхрон уже случался - флаг отключения WDL в wrapper отсутствовал.
+    """
+
+    from backend.config.settings import settings
+
+    return [
+        "--model",
+        settings.maia3.model_id,
+        "--device",
+        settings.maia3.device,
+        "--use-uci-history",
+        "--history",
+        str(settings.maia3.history),
+        "--elo",
+        str(settings.maia3.default_elo),
+    ]
+
+
+# Приложению нужен только лучший ход, поэтому MultiPV ограничен одним
+# кандидатом. Отдельного флага отключения WDL у wrapper нет.
+MAIA3_SPEED_FLAGS = ["--multipv", "1"]
+
+
+def get_maia3():
+    """Возвращает UCI-движок Maia3 или None."""
+
+    global _maia3_engine
+
+    if _maia3_engine is not None:
+        return _maia3_engine
+
+    with _maia3_loading_lock:
+
+        if _maia3_engine is not None:
+            return _maia3_engine
+
+        stderr_stream = subprocess.DEVNULL
+
         try:
-            self.engine = self.pool._queue.get(timeout=5)
-            # Проверяем, жив ли движок, если нет - пытаемся перезапустить
-            if self.engine is not None and not self.pool._process_alive(self.engine):
-                print("[EnginePool] Движок мёртв, пытаемся перезапустить...")
-                self.pool._kill_engine(self.engine)
-                self.engine = self.pool._create_engine()
-                if self.engine is None:
-                    raise RuntimeError("Не удалось перезапустить Stockfish")
-        except queue.Empty:
-            raise RuntimeError("Stockfish недоступен (пул пуст)")
-        return self.engine
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        # Всегда возвращаем движок в очередь, даже если было исключение
-        self.pool._put_engine(self.engine)
-        return False  # Не подавливаем исключения
+            import chess.engine
+
+            from backend.config.settings import settings
+
+            maia3_source = Path(__file__).resolve().parents[2] / "maia3"
+            uci_module = maia3_source / "maia3" / "uci.py"
+            if not uci_module.is_file():
+                raise FileNotFoundError(
+                    f"Maia3 source module was not found: {uci_module}"
+                )
+
+            cmd = [
+                sys.executable,
+                "-m",
+                "maia3.uci",
+                *_maia3_base_args(),
+            ]
+
+            if _maia3_checkpoint_is_cached(settings.maia3.model_id):
+                cmd.append("--local-files-only")
+
+            speed_flags = MAIA3_SPEED_FLAGS
+
+            if os.name == "nt":
+                stderr_stream = _maia3_stderr()
+
+            def popen(extra_flags):
+                return chess.engine.SimpleEngine.popen_uci(
+                    cmd + extra_flags,
+                    timeout=180,
+                    cwd=str(maia3_source),
+                    setpgrp=True,
+                    stderr=stderr_stream,
+                )
+
+            try:
+                _maia3_engine = popen(speed_flags)
+            except Exception as exc:
+                # Сабмодуль maia3 может быть старше этих флагов (например,
+                # после git submodule update без нашего коммита), и тогда
+                # движок падает на разборе аргументов. Ходы важнее
+                # ускорения: запускаем как есть, с расчётом WDL.
+                print(
+                    "[Maia3] Запуск с флагами ускорения не удался: "
+                    f"{exc}. Повтор без них."
+                )
+                _maia3_engine = popen([])
+
+            # popen_uci завершает только uci-хендшейк. Чекпоинт грузится
+            # на первый isready, то есть без этого вызова его загрузка
+            # (и прогрев) легла бы на первый ход. ping() дожидается
+            # readyok, поэтому "ready" ниже печатается уже после загрузки.
+            _maia3_engine.ping()
+
+            print(
+                "[Maia3] ready: "
+                f"{settings.maia3.model_id} "
+                f"({settings.maia3.device})"
+            )
+
+        except Exception as e:
+
+            print(
+                "[Maia3] "
+                f"Error loading Maia3: {e}"
+            )
+
+            _maia3_engine = None
+
+        finally:
+
+            # Дочерний процесс уже получил свою копию дескриптора.
+            if stderr_stream is not subprocess.DEVNULL:
+                try:
+                    stderr_stream.close()
+                except Exception:
+                    pass
+
+    return _maia3_engine
 
 
-# Глобальный пул, инициализируется при первом импорте
-engine_pool = EnginePool()
+def preload_maia3() -> None:
+    """Готовит движок Maia3 в фоне при старте приложения.
+
+    Импорт torch и загрузка чекпоинта занимают несколько секунд, и без
+    прогрева эту задержку оплачивает первый ход после запуска сервера.
+    Функция не блокирует старт: сбой прогрева ничего не ломает - первый
+    реальный запрос повторит попытку через get_maia3().
+    """
+
+    global _maia3_preload_started
+
+    if _maia3_engine is not None:
+        return
+
+    with _maia3_loading_lock:
+        if _maia3_preload_started or _maia3_engine is not None:
+            return
+        _maia3_preload_started = True
+
+    threading.Thread(
+        target=get_maia3,
+        name="maia3-preload",
+        daemon=True,
+    ).start()
+
+
+def shutdown_maia3():
+    """Останавливает UCI-процесс Maia3."""
+
+    global _maia3_engine
+
+    with _maia3_loading_lock:
+
+        if _maia3_engine is not None:
+
+            try:
+                _maia3_engine.quit()
+            except Exception:
+                pass
+
+            _maia3_engine = None
+
+
+def reset_maia3():
+    """Сбрасывает мёртвый процесс Maia3, чтобы следующий запрос поднял новый.
+
+    Без сброса упавший процесс остаётся в глобальной переменной, и каждый
+    следующий ход падает на нём же до перезапуска сервера: в интерфейсе
+    это выглядит как «Maia3 внезапно перестала ходить».
+    """
+
+    global _maia3_engine
+
+    with _maia3_loading_lock:
+
+        engine = _maia3_engine
+        _maia3_engine = None
+
+    if engine is not None:
+
+        try:
+            engine.quit()
+        except Exception:
+            pass
+
+        # quit() ждёт ответа движка с таймаутом: у зависшего процесса
+        # он истечёт, а процесс останется. close() закрывает транспорт
+        # сразу, и такой процесс получает EOF на stdin.
+        try:
+            engine.close()
+        except Exception:
+            pass
+
+
+def maia3_lock():
+    """Возвращает mutex Maia3."""
+
+    return _maia3_lock
+
+
+# Границы шкалы температуры: до WEAK_ELO включительно играем «шумно»,
+# от STRONG_ELO и выше - точно, между ними температура падает линейно.
+MAIA_TEMP_WEAK_ELO = 800
+MAIA_TEMP_STRONG_ELO = 2000
+MAIA_TEMP_WEAK = 1.0
+MAIA_TEMP_STRONG = 0.5
+
+
+def elo_to_temperature(elo: int) -> float:
+    """Температура сэмплирования хода Maia3 для заданного Elo.
+
+    Maia3 обучена предсказывать ходы людей, а уровень передаётся ей отдельным
+    условием (Elo в embedding, интерполяция 0..5000). Идеально было бы держать
+    температуру 1.0 и доверить силу самому Elo, но у чекпоинта 5M Elo-условие
+    работает слабо, а логиты не откалиброваны как вероятности: выборка при
+    1.0 уходит в хвост распределения.
+
+    Замеры на 5M-модели (8 позиций, 5 сэмплов на уровень, оценка Stockfish
+    depth 16, средняя потеря в сантипешках):
+
+        Temperature 1.0  -> 800: 253 сп, 1500: 13 сп, 2600: 7 сп;
+        Temperature 0.45 -> 800: 14 сп,  1500: 5 сп,  2600: 2 сп.
+
+    Отдельный замер на матах в 1 (3 позиции, по 10 сэмплов на уровень): при
+    1.0 движок пропускает мат в 17-20 % случаев на уровнях 800, 1500 и 2600
+    (играет Kf1 или f4 вместо мата), при 0.45-0.6 пропусков нет.
+
+    Отсюда шкала: слабому уровню шум нужен (именно он и делает игру слабой -
+    без него 800 играет на 14 сп потери, то есть как 2000), а сильному он
+    вредит, потому что превращается в «не заметил мат в 1». Поэтому
+    температура падает с ростом Elo: 1.0 до 800, 0.5 от 2000, линейно между.
+
+    Контрольная партия 2600 против 800 с этой шкалой, разбор тем же
+    ``review_game``: у 2600 точность 99.4 % и 4.2 сп потери (ни одной ошибки),
+    у 800 - 82.3 % и 86 сп (3 ошибки). Раньше на 2600 разбор давал около 69 %:
+    это и были зевки тактики из-за температуры 1.0.
+
+    Функция оставлена отдельной точкой настройки: если понадобится намеренно
+    ослабить или усилить движок, менять нужно только её.
+    """
+
+    if elo <= MAIA_TEMP_WEAK_ELO:
+        return MAIA_TEMP_WEAK
+
+    if elo >= MAIA_TEMP_STRONG_ELO:
+        return MAIA_TEMP_STRONG
+
+    span = (elo - MAIA_TEMP_WEAK_ELO) / (MAIA_TEMP_STRONG_ELO - MAIA_TEMP_WEAK_ELO)
+    return round(MAIA_TEMP_WEAK + (MAIA_TEMP_STRONG - MAIA_TEMP_WEAK) * span, 3)
+
+
+# =============================================================
+# GIGACHESS
+# =============================================================
+
+_gigachess_client = None
+
+_gigachess_lock = threading.Lock()
+
+
+def get_gigachess():
+    """Возвращает singleton-клиент Gigachess."""
+
+    global _gigachess_client
+
+    if _gigachess_client is not None:
+        return _gigachess_client
+
+    with _gigachess_lock:
+
+        if _gigachess_client is not None:
+            return _gigachess_client
+
+        try:
+
+            from backend.config.settings import settings
+            from backend.llm.gigachess import GigachessClient
+
+            if not settings.gigachess.base_url:
+
+                print(
+                    "[Gigachess] "
+                    "GIGACHESS_BASE_URL не задан"
+                )
+
+                return None
+
+            _gigachess_client = GigachessClient(
+                base_url=settings.gigachess.base_url,
+                model=settings.gigachess.model,
+                connect_timeout=settings.gigachess.connect_timeout,
+                read_timeout=settings.gigachess.read_timeout,
+            )
+
+            print(
+                "[Gigachess] Client ready: "
+                f"{settings.gigachess.base_url}"
+            )
+
+            return _gigachess_client
+
+        except Exception as e:
+
+            print(
+                "[Gigachess] "
+                f"Ошибка инициализации: {e}"
+            )
+
+            return None
+
+
+# =============================================================
+# CHAT FALLBACK LLM (Chat Completions API)
+# =============================================================
+
+_chat_fallback_client = None
+
+_chat_fallback_lock = threading.Lock()
+
+
+def get_chat_fallback():
+    """Возвращает singleton-клиент резервной LLM для чата."""
+
+    global _chat_fallback_client
+
+    if _chat_fallback_client is not None:
+        return _chat_fallback_client
+
+    with _chat_fallback_lock:
+
+        if _chat_fallback_client is not None:
+            return _chat_fallback_client
+
+        try:
+
+            from backend.config.settings import settings
+            from backend.llm.openai_compat import OpenAICompatClient
+
+            config = settings.chat_fallback
+
+            if not config.base_url or not config.api_key.get_secret_value():
+
+                print(
+                    "[LLMFallback] "
+                    "CHAT_FALLBACK__BASE_URL или "
+                    "CHAT_FALLBACK__API_KEY не заданы"
+                )
+
+                return None
+
+            _chat_fallback_client = OpenAICompatClient(
+                base_url=config.base_url,
+                api_key=config.api_key.get_secret_value(),
+                model=config.model,
+                connect_timeout=config.connect_timeout,
+                read_timeout=config.read_timeout,
+            )
+
+            print(
+                "[LLMFallback] Client ready: "
+                f"{config.base_url} "
+                f"(model={config.model})"
+            )
+
+            return _chat_fallback_client
+
+        except Exception as e:
+
+            print(
+                "[LLMFallback] "
+                f"Ошибка инициализации: {e}"
+            )
+
+            return None
+
+
+# =============================================================
+# LLAVA
+# =============================================================
+
+llava_model = None
+
+
+# =============================================================
+# KNOWLEDGE BASE
+# =============================================================
+
+knowledge_base = None
+
+
+def _resolve_knowledge_path() -> str:
+    """Путь к openings.json: явный KNOWLEDGE_PATH из .env имеет приоритет.
+
+    На проде файл базы дебютов может лежать вне репозитория или подключаться
+    отдельно - тогда путь задаётся переменной KNOWLEDGE_PATH (он уже описан
+    в backend/config/settings.py, поле ``models.knowledge_path``). Если она
+    не задана, используем файл из репозитория.
+    """
+    try:
+        from backend.config.settings import settings
+
+        configured = settings.models.knowledge_path
+        if configured is not None:
+            path = os.path.abspath(os.path.expanduser(str(configured)))
+            if os.path.exists(path):
+                return path
+            # В .env путь часто пишут относительно корня репозитория
+            # (``knowledge/openings.json``), хотя файл лежит в
+            # ``backend/knowledge``. Проверяем оба варианта, иначе база
+            # молча не загружается при запуске из корня.
+            repo_root = os.path.abspath(
+                os.path.join(os.path.dirname(__file__), "..", "..")
+            )
+            for base in (repo_root, os.path.join(repo_root, "backend")):
+                candidate = os.path.abspath(
+                    os.path.join(base, str(configured))
+                )
+                if os.path.exists(candidate):
+                    return candidate
+            return path
+    except Exception:
+        pass
+    return os.path.abspath(
+        os.path.join(
+            os.path.dirname(__file__),
+            "..",
+            "knowledge",
+            "openings.json",
+        )
+    )
+
+
+KNOWLEDGE_PATH = _resolve_knowledge_path()
+
+
+def _attach_russian_names(openings: list) -> int:
+    """Дополняет записи дебютов полем ``name_ru``.
+
+    Имена в ``openings.json`` только английские, а интерфейс русский.
+    Перевод считается на старте (3810 записей — доли секунды) и кладётся
+    прямо в объект: словарь полей не ограничен, поле просто пройдёт дальше
+    в JSON ответа. Если переводить не удалось, ``name_ru`` не ставится —
+    фронт покажет оригинальное английское имя.
+    """
+    from backend.knowledge.openings_ru import translate_opening_name
+
+    translated = 0
+
+    for opening in openings:
+
+        name_ru = translate_opening_name(opening.get("name"))
+
+        if name_ru:
+
+            opening["name_ru"] = name_ru
+            translated += 1
+
+    return translated
+
+
+def load_knowledge():
+    """Загружает базу дебютов из JSON."""
+
+    global knowledge_base
+
+    try:
+
+        if not os.path.exists(KNOWLEDGE_PATH):
+
+            print(
+                "[Knowledge] "
+                f"База знаний не найдена: "
+                f"{KNOWLEDGE_PATH}"
+            )
+
+            return False
+
+        with open(
+            KNOWLEDGE_PATH,
+            "r",
+            encoding="utf-8",
+        ) as f:
+
+            knowledge_base = json.load(f)
+
+        openings = knowledge_base.get(
+            "openings",
+            [],
+        )
+
+        _attach_russian_names(openings)
+
+        count = len(openings)
+
+        if count == 0:
+            print(
+                "[Knowledge] ПРЕДУПРЕЖДЕНИЕ: файл дебютов загружен, "
+                "но список открытий пуст - /api/knowledge/opening будет "
+                "отвечать «Дебют не найден в базе»."
+            )
+
+        print(
+            "[Knowledge] "
+            f"База знаний загружена: "
+            f"{count} дебютов"
+        )
+
+        return True
+
+    except Exception as e:
+
+        print(
+            "[Knowledge] "
+            f"Ошибка загрузки базы знаний: {e}"
+        )
+
+        return False
+
+
+# =============================================================
+# PUZZLE BASE
+# =============================================================
+
+puzzle_base = None
+
+PUZZLES_PATH = os.path.abspath(
+    os.path.join(
+        os.path.dirname(__file__),
+        "..",
+        "knowledge",
+        "puzzles.json",
+    )
+)
+
+
+def load_puzzles():
+    """Загружает базу тактических задач (паззлов) из JSON."""
+
+    global puzzle_base
+
+    try:
+
+        if not os.path.exists(PUZZLES_PATH):
+
+            print(
+                "[Puzzles] "
+                f"База паззлов не найдена: "
+                f"{PUZZLES_PATH}"
+            )
+
+            return False
+
+        with open(
+            PUZZLES_PATH,
+            "r",
+            encoding="utf-8",
+        ) as f:
+
+            puzzle_base = json.load(f)
+
+        count = len(
+            puzzle_base.get(
+                "puzzles",
+                [],
+            )
+        )
+
+        print(
+            "[Puzzles] "
+            f"База паззлов загружена: "
+            f"{count} задач"
+        )
+
+        return True
+
+    except Exception as e:
+
+        print(
+            "[Puzzles] "
+            f"Ошибка загрузки базы паззлов: {e}"
+        )
+
+        return False
+
+
+# =============================================================
+# LLAVA
+# =============================================================
+
+def load_llava():
+    """Загрузчик LLaVA.
+
+    Пока отключён.
+    """
+
+    return False
+
+
+def extract_fen_from_image(
+    image_path: str,
+) -> str:
+    """Распознаёт шахматную позицию с изображения через LLaVA."""
+
+    from PIL import Image
+
+    global llava_model
+
+    if llava_model is None:
+
+        if not load_llava():
+
+            return (
+                "ERROR: LLaVA не загружена."
+            )
+
+    try:
+
+        image = Image.open(
+            image_path
+        ).convert("RGB")
+
+        prompt = """
+Опишите эту шахматную позицию.
+Выведите ТОЛЬКО FEN-нотацию для показанной позиции.
+
+Пример:
+rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1
+""".strip()
+
+        outputs = llava_model(
+            image,
+            prompt=prompt,
+            generate_kwargs={
+                "max_new_tokens": 200,
+            },
+        )
+
+        response = outputs[0][
+            "generated_text"
+        ]
+
+        if "ERROR" in response.upper():
+
+            return (
+                "ERROR: "
+                "не удалось прочитать доску"
+            )
+
+        lines = response.strip().split(
+            "\n"
+        )
+
+        for line in lines:
+
+            line = line.strip()
+
+            if "/" not in line:
+                continue
+
+            if len(line) <= 20:
+                continue
+
+            parts = line.split()
+
+            if (
+                len(parts) >= 1
+                and "/" in parts[0]
+                and parts[0].count("/") == 7
+            ):
+
+                return parts[0]
+
+        return (
+            "ERROR: неожиданный ответ: "
+            f"{response[:100]}"
+        )
+
+    except Exception as e:
+
+        return (
+            f"ERROR: {str(e)}"
+        )
