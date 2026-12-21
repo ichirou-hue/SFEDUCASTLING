@@ -37,9 +37,11 @@ def fetch_recent_pgns(username: str, max_games: int = 20) -> List[str]:
         text = response.text.strip()
         if not text:
             return []
-        # PGN files are separated by blank lines
-        return text.split("\n\n")
-    except (httpx.RequestError, httpx.TimeoutException, Exception):
+        # Один ответ Lichess - поток из нескольких PGN: разбирает их
+        # parse_pgns, поэтому не режем текст по пустым строкам (внутри
+        # одной партии они тоже есть - получились бы обрывки и дубли).
+        return [text]
+    except Exception:
         return []
 
 
@@ -58,55 +60,61 @@ def parse_pgns(pgns: List[str]) -> List[Dict[str, Any]]:
     parsed: List[Dict[str, Any]] = []
 
     for pgn_text in pgns:
-        try:
-            game = chess.pgn.read_game(StringIO(pgn_text))
+        stream = StringIO(pgn_text)
+        while True:
+            try:
+                game = chess.pgn.read_game(stream)
+            except Exception:
+                # Skip any malformed PGN and continue with the next one.
+                break
             if game is None:
+                break
+
+            try:
+                # Headers
+                white = game.headers.get("White", "") or ""
+                black = game.headers.get("Black", "") or ""
+                result_header = game.headers.get("Result", "*") or "*"
+                created_at = game.headers.get("UTCDate") or game.headers.get("CreatedAt")
+
+                # Move collection: mainline_moves() gives all moves from start
+                moves_uci: List[str] = []
+                board = chess.Board(game.headers.get("FEN", chess.STARTING_FEN))
+                valid = True
+                for move in game.mainline_moves():
+                    try:
+                        board.push(move)
+                        moves_uci.append(move.uci())
+                    except (ValueError, chess.InvalidMoveError):
+                        # Illegal move encountered - skip this entire game
+                        valid = False
+                        break
+
+                if not valid:
+                    # Games with illegal moves are skipped entirely
+                    continue
+                if len(moves_uci) == 0:
+                    # Games with no moves are skipped entirely
+                    continue
+
+                # Normalize result
+                result = normalize_result(result_header)
+
+                # start_fen: None if standard position, else the FEN string
+                start_fen_raw = game.headers.get("FEN", "") or ""
+                start_fen = None if not start_fen_raw or start_fen_raw == chess.STARTING_FEN else start_fen_raw
+
+                parsed.append({
+                    "white": white,
+                    "black": black,
+                    "result": result,
+                    "moves_uci": moves_uci,
+                    "start_fen": start_fen,
+                    "created_at": created_at,
+                })
+            except Exception:
+                # Skip any malformed game
                 continue
-
-            # Headers
-            white = game.headers.get("White", "") or ""
-            black = game.headers.get("Black", "") or ""
-            result_header = game.headers.get("Result", "*") or "*"
-            created_at = game.headers.get("UTCDate") or game.headers.get("CreatedAt")
-
-            # Move collection: mainline_moves() gives all moves from start
-            moves_uci: List[str] = []
-            board = chess.Board(game.headers.get("FEN", chess.STARTING_FEN))
-            valid = True
-            for move in game.mainline_moves():
-                try:
-                    board.push(move)
-                    moves_uci.append(move.uci())
-                except (ValueError, chess.InvalidMoveError):
-                    # Illegal move encountered - skip this entire game
-                    valid = False
-                    break
-
-            if not valid:
-                # Games with illegal moves are skipped entirely
-                continue
-            if len(moves_uci) == 0:
-                # Games with no moves are skipped entirely
-                continue
-
-            # Normalize result
-            result = normalize_result(result_header)
-
-            # start_fen: None if standard position, else the FEN string
-            start_fen_raw = game.headers.get("FEN", "") or ""
-            start_fen = None if not start_fen_raw or start_fen_raw == chess.STARTING_FEN else start_fen_raw
-
-            parsed.append({
-                "white": white,
-                "black": black,
-                "result": result,
-                "moves_uci": moves_uci,
-                "start_fen": start_fen,
-                "created_at": created_at,
-            })
-        except Exception:
-            # Skip any malformed PGN
-            continue
 
     return parsed
 

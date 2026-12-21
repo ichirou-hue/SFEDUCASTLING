@@ -5,7 +5,7 @@ GET /api/achievements — авторизованный роут, возвращ�
 новые строки (insert с защитой от гонки через select перед add).
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -61,7 +61,8 @@ async def get_achievements(
             new_row = UserAchievement(
                 user_id=current_user.id,
                 code=code,
-                unlocked_at=datetime.utcnow(),
+                # Колонка naive (timestamp without time zone), храним UTC.
+                unlocked_at=datetime.now(UTC).replace(tzinfo=None),
             )
             db.add(new_row)
             await db.commit()

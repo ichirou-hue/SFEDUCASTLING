@@ -25,7 +25,8 @@ def test_schedule_next_correct_with_hint():
 def test_schedule_next_error():
     now = datetime.now(UTC)
     result = schedule_next(False, False, 1)
-    assert (result - now).total_seconds() <= 600  # 10 minutes
+    # Небольшой допуск: schedule_next берёт свой datetime.now() уже после now.
+    assert (result - now).total_seconds() <= 601  # 10 minutes
 
 
 def test_is_due_before_due():

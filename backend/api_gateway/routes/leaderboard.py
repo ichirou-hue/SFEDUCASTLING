@@ -88,9 +88,11 @@ async def leaderboard_board(
     )
 
     # 3. Headers: Cache-Control только для этого эндпоинта.
+    # private, а не public: is_me зависит от токена, и общий кэш не должен
+    # отдавать чужую пометку другому пользователю.
     return JSONResponse(
         content=response,
-        headers={"Cache-Control": "public, max-age=60"},
+        headers={"Cache-Control": "private, max-age=60"},
     )
 
 

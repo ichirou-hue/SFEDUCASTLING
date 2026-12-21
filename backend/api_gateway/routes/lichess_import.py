@@ -5,8 +5,12 @@ import hashlib
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.api_gateway.dependecies import get_current_user
+from backend.db.session import get_db
+from backend.models.game import Game
 from backend.models.user import User
 from backend.services import lichess_import
 from backend.services.game_recorder import record_game
@@ -52,6 +56,7 @@ async def lichess_preview(
 async def lichess_import_games(
     req: LichessImportRequest,
     user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ):
     """Save parsed Lichess games to the user's game history.
 
@@ -101,20 +106,25 @@ async def lichess_import_games(
             (str(user.id) + "|" + moves_str).encode("utf-8")
         ).hexdigest()[:64]
 
-        result = game.get("result", "*")
-        # Ensure result is not "*" — convert to None or appropriate value
-        # record_game expects result to be a valid game result string
-        if result == "*":
-            # If result is unknown, we still import but with null result
-            stored_result = None
-        else:
-            stored_result = result
+        # Повторный импорт той же партии: record_game сам пропустит дубль
+        # по finish_ref, но счётчик в ответе должен быть честным.
+        duplicate = await db.scalar(
+            select(Game.id)
+            .where(Game.user_id == user.id, Game.finish_ref == finish_ref)
+            .limit(1)
+        )
+        if duplicate is not None:
+            skipped += 1
+            continue
+
+        result = game.get("result") or "*"
 
         await record_game(
+            moves=game.get("moves_uci", []),
             user_id=user.id,
             elo=None,
             engine="import",
-            result=stored_result,
+            result=result,
             status="imported",
             white=game.get("white", ""),
             black=game.get("black", ""),

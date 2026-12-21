@@ -15,7 +15,7 @@ from backend.models.puzzle_attempt import PuzzleAttempt
 from backend.models.training_attempt import TrainingAttempt
 from backend.models.user_activity_day import UserActivityDay
 from backend.services.quests import build_quests
-from backend.services.local_time import local_today
+from backend.services.local_time import LOCAL_TZ, local_today
 
 router = APIRouter(prefix="/api/quests", tags=["quests"])
 
@@ -36,17 +36,25 @@ async def get_quests_today(
 
     Возвращает {date, quests, streak}.
     """
-    from datetime import date, timedelta, UTC
+    from datetime import UTC, datetime, time, timedelta
 
     today = local_today()
+    # created_at хранится в UTC, а «сегодня» - местный календарный день:
+    # сравниваем с UTC-границами этого дня, а не с date(created_at).
+    day_start_utc = (
+        datetime.combine(today, time.min, tzinfo=LOCAL_TZ)
+        .astimezone(UTC)
+        .replace(tzinfo=None)
+    )
+    day_end_utc = day_start_utc + timedelta(days=1)
 
     # Считаем игры за сегодня
     games_today = int(
         await db.scalar(
             select(func.count(Game.id))
-            .where(Game.user_id.isnot(None))
-            .where(func.date(Game.created_at) >= today)
-            .where(func.date(Game.created_at) < today + timedelta(days=1))
+            .where(Game.user_id == current_user.id)
+            .where(Game.created_at >= day_start_utc)
+            .where(Game.created_at < day_end_utc)
         )
         or 0
     )
@@ -55,11 +63,11 @@ async def get_quests_today(
     puzzles_today = int(
         await db.scalar(
             select(func.count(PuzzleAttempt.id))
-            .where(PuzzleAttempt.user_id.isnot(None))
+            .where(PuzzleAttempt.user_id == current_user.id)
             .where(PuzzleAttempt.correct == True)
             .where(PuzzleAttempt.hint_used == False)
-            .where(func.date(PuzzleAttempt.created_at) >= today)
-            .where(func.date(PuzzleAttempt.created_at) < today + timedelta(days=1))
+            .where(PuzzleAttempt.created_at >= day_start_utc)
+            .where(PuzzleAttempt.created_at < day_end_utc)
         )
         or 0
     )
@@ -68,10 +76,10 @@ async def get_quests_today(
     lessons_today = int(
         await db.scalar(
             select(func.count(TrainingAttempt.id))
-            .where(TrainingAttempt.user_id.isnot(None))
+            .where(TrainingAttempt.user_id == current_user.id)
             .where(TrainingAttempt.correct == True)
-            .where(func.date(TrainingAttempt.created_at) >= today)
-            .where(func.date(TrainingAttempt.created_at) < today + timedelta(days=1))
+            .where(TrainingAttempt.created_at >= day_start_utc)
+            .where(TrainingAttempt.created_at < day_end_utc)
         )
         or 0
     )

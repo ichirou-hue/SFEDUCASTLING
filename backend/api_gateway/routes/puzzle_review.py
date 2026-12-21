@@ -15,7 +15,7 @@ from backend.api_gateway.dependecies import get_current_user
 from backend.db.session import get_db
 from backend.models.puzzle_attempt import PuzzleAttempt
 from backend.models.user import User
-from backend.services.puzzle_review import schedule_next, record_attempt
+from backend.services.puzzle_review import record_attempt
 
 router = APIRouter(tags=["puzzles"])
 
@@ -120,8 +120,6 @@ async def review_result(
     )
     step_count = len(all_rows.scalars().all())
 
-    next_review_at = schedule_next(req.correct, req.hint_used, step_count)
-
     attempt = await record_attempt(
         db,
         user_id=user.id,
@@ -130,5 +128,7 @@ async def review_result(
         hint_used=req.hint_used,
         step=step_count,
     )
+    # get_db не коммитит сам: без commit результат повторения терялся бы.
+    await db.commit()
 
     return {"ok": True, "next_review_at": attempt.next_review_at.isoformat()}
