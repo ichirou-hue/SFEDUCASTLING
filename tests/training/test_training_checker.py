@@ -1,6 +1,8 @@
 from types import SimpleNamespace
 
-from backend.services.training_checker import check_training_task
+import pytest
+
+from backend.services.training_checker import TrainingCheckError, check_training_task
 
 
 def make_task(**overrides):
@@ -81,6 +83,78 @@ def test_make_move_accepted_moves_rejects_other_legal_move():
 
     assert wrong.correct is False
     assert right.correct is True
+
+
+def _stars_task(**overrides):
+    """Задание сбора звёзд: конь e4, звёзды f6 и g4, кругом свои пешки."""
+    data = {
+        "id": 2,
+        "task_type": "collect_stars",
+        "fen": "7k/8/8/4PP2/4N3/8/8/K7 w - - 0 1",
+        "source_square": None,
+        "payload": {"apples": ["f6", "g4"], "nb_moves": 2, "piece": "N"},
+    }
+    data.update(overrides)
+    return SimpleNamespace(**data)
+
+
+def test_collect_stars_knight_jumps_blockers():
+    task = _stars_task()
+    result = check_training_task(task, {"moves": ["e4f6", "f6g4"]})
+    assert result.correct is True
+    assert result.score == 1.0
+    assert result.details["stars"] == 3
+    assert result.details["collected"] == ["f6", "g4"]
+    assert result.details["moves_used"] == 2
+    assert result.expected == {"nb_moves": 2}
+
+
+def test_collect_stars_extra_move_collects_nothing():
+    task = _stars_task()
+    result = check_training_task(task, {"moves": ["e4f6", "f6g4", "g4f2"]})
+    assert result.correct is False
+    assert result.score == 0.0
+    assert result.feedback == "Ход 3 не собирает звезду"
+
+
+def test_collect_stars_too_few_moves_raises():
+    """nb_moves меньше числа звёзд - ошибка в данных, а не «2 звезды»."""
+    task = _stars_task(
+        payload={"apples": ["f6", "g4", "h2"], "nb_moves": 2, "piece": "N"},
+    )
+    with pytest.raises(TrainingCheckError, match="nb_moves"):
+        check_training_task(task, {"moves": ["e4f6", "f6g4", "g4h2"]})
+
+
+def test_collect_stars_star_on_edge_rank_raises():
+    """Звезда на 1-й или 8-й горизонтали ломает FEN в UI (chess.js)."""
+    task = _stars_task(
+        payload={"apples": ["a8", "g4"], "nb_moves": 2, "piece": "N"},
+    )
+    with pytest.raises(TrainingCheckError, match="крайней горизонтали"):
+        check_training_task(task, {"moves": ["e4g4", "g4f6"]})
+
+
+def test_collect_stars_good_task_still_gets_three_stars():
+    task = _stars_task()
+    result = check_training_task(task, {"moves": ["e4f6", "f6g4"]})
+    assert result.correct is True
+    assert result.details["stars"] == 3
+    assert result.score == 1.0
+
+
+def test_collect_stars_illegal_move_raises():
+    task = _stars_task()
+    with pytest.raises(TrainingCheckError):
+        check_training_task(task, {"moves": ["e4h8"]})
+
+
+def test_collect_stars_star_on_occupied_square_raises():
+    task = _stars_task(
+        payload={"apples": ["e5", "f6"], "nb_moves": 2, "piece": "N"},
+    )
+    with pytest.raises(TrainingCheckError):
+        check_training_task(task, {"moves": ["e4f6", "f6e4"]})
 
 
 def test_choose_option():

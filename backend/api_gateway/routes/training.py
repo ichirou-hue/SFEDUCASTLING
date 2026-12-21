@@ -124,6 +124,9 @@ def _task_public(
     payload = dict(task.payload or {})
     payload.pop("accepted_moves", None)
     correct_option = payload.pop("correct_option", None)
+    # collect_stars отдаётся как есть: apples, nb_moves и piece нужны клиенту,
+    # чтобы нарисовать звёзды. Эталоны (accepted_moves/correct_option) для всех
+    # типов вырезаны выше, ответ пользователя проверяет сервер.
 
     options = payload.get("options")
     if task.task_type == "choose_option" and isinstance(options, list) and options:
