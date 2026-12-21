@@ -2,15 +2,17 @@
 
 import hashlib
 import threading
+from datetime import UTC, datetime, timedelta
 
 import chess
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
-from sqlalchemy import and_, or_, select
+from fastapi.concurrency import run_in_threadpool
+from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from backend.api_gateway.dependecies import get_current_user, get_optional_current_user
-from backend.db.session import get_db
 from backend.api_gateway.models import (
     CapturedMaterialRequest,
     CompareMovesRequest,
@@ -30,6 +32,15 @@ from backend.api_gateway.state import (
     reset_stockfish,
     stockfish_lock,
 )
+from backend.db.session import get_db
+from backend.models.game import Game
+from backend.models.game_hint import (
+    HINT_LIMIT,
+    GameHint,
+    is_prefix_of,
+    moves_key,
+)
+from backend.models.user import User
 from backend.services.game_recorder import record_game
 from backend.services.game_review import (
     EngineUnavailable,
@@ -39,16 +50,13 @@ from backend.services.game_review import (
 from backend.services.gigacoin_service import (
     MAIA_DRAW_COINS,
     MAIA_FAIR_GAP,
-    MAIA_WIN_COINS,
     MAIA_LOSS_COINS,
+    MAIA_WIN_COINS,
     award_gigacoins,
     charge_maia_loss,
     maia_loss_penalty,
     maia_win_reward,
 )
-from backend.models.game import Game
-from backend.models.user import User
-
 router = APIRouter(tags=["game"])
 
 
@@ -463,8 +471,16 @@ def _stockfish_move(board: chess.Board) -> chess.Move | None:
 
 
 @router.post("/api/compare-moves")
-def compare_moves(req: CompareMovesRequest):
-    """Сравнивает лучший ход Stockfish с ходом Maia3."""
+async def compare_moves(
+    req: CompareMovesRequest,
+    user: User | None = Depends(get_optional_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Сравнивает лучший ход Stockfish с ходом Maia3.
+
+    Подсказки учитываются только здесь, на сервере: каждая новая позиция
+    авторизованного пользователя с ``game_uid`` записывается в game_hints.
+    """
 
     board = chess.Board(req.fen)
 
@@ -476,7 +492,9 @@ def compare_moves(req: CompareMovesRequest):
 
     # ---------------- Stockfish ----------------
 
-    stockfish_move = _stockfish_move(board.copy())
+    # Endpoint стал async ради учёта подсказок в БД, поэтому длинный
+    # расчёт движков уходит в пул потоков: event loop не блокируется.
+    stockfish_move = await run_in_threadpool(_stockfish_move, board.copy())
 
     stockfish_result = None
 
@@ -488,22 +506,14 @@ def compare_moves(req: CompareMovesRequest):
             "san": board.san(stockfish_move),
         }
 
-        stockfish = ensure_stockfish()
+        evaluation = await run_in_threadpool(_evaluate_position, req.fen)
 
-        if stockfish:
-            try:
-                with stockfish_lock:
-                    stockfish.set_fen_position(req.fen)
-                    evaluation = stockfish.get_evaluation(searchtime=1000)
-
-                stockfish_result["evaluation"] = evaluation
-
-            except Exception as e:
-                print(f"[Compare] Ошибка оценки Stockfish: {e}")
+        if evaluation is not None:
+            stockfish_result["evaluation"] = evaluation
 
     # ---------------- Maia3 ----------------
 
-    maia_move = _maia3_move(req, board.copy())
+    maia_move = await run_in_threadpool(_maia3_move, req, board.copy())
 
     maia_result = None
 
@@ -524,12 +534,81 @@ def compare_moves(req: CompareMovesRequest):
         and stockfish_move == maia_move
     )
 
+    hints_used = None
+    if user is not None and req.game_uid:
+        hints_used = await _register_hint(db, user.id, req.game_uid, req.moves)
+
     return {
         "fen": req.fen,
         "stockfish": stockfish_result,
         "maia3": maia_result,
         "same_move": same_move,
+        "hints_used": hints_used,
+        "hint_limit": HINT_LIMIT,
     }
+
+
+def _evaluate_position(fen: str) -> dict | None:
+    """Оценка позиции через Stockfish; None, если движок недоступен."""
+    stockfish = ensure_stockfish()
+
+    if not stockfish:
+        return None
+
+    try:
+        with stockfish_lock:
+            stockfish.set_fen_position(fen)
+            return stockfish.get_evaluation(searchtime=1000)
+
+    except Exception as e:
+        print(f"[Compare] Ошибка оценки Stockfish: {e}")
+        return None
+
+
+def position_key(fen: str) -> str:
+    """Ключ позиции для сравнения: раскладка и сторона хода.
+
+    Поле рокировки и счётчики в ключ не входят: клиент может прислать
+    те же фигуры с ``-`` вместо ``KQkq``, и это должна быть та же
+    позиция. Для учёта подсказок ключ используется только как метка в
+    отладке, сам учёт идёт по истории ходов.
+    """
+    board_fen = " ".join(fen.split()[:4])
+    parts = board_fen.split()
+    if len(parts) >= 2:
+        return f"{parts[0]} {parts[1]}"
+    return board_fen
+
+
+async def _register_hint(
+    db: AsyncSession,
+    user_id: int,
+    game_uid: str,
+    moves: list[str],
+) -> int:
+    """Записывает подсказку и возвращает число подсказок этой партии.
+
+    Ключ - история ходов: повторный запрос на том же состоянии партии
+    (включая гонку двух одновременных запросов) счётчик не увеличивает.
+    """
+    prefix = moves_key(moves)
+    exists = await db.scalar(select(GameHint.id).where(
+        GameHint.user_id == user_id,
+        GameHint.moves_prefix == prefix,
+    ).limit(1))
+    if exists is None:
+        # Уникальный индекс (user_id, moves_prefix) закрывает гонку:
+        # второй INSERT откатывается, счётчик читается из БД.
+        try:
+            db.add(GameHint(user_id=user_id, game_uid=game_uid, moves_prefix=prefix))
+            await db.commit()
+        except IntegrityError:
+            await db.rollback()
+    # Счётчик для интерфейса - подсказки той же партии по её uid.
+    return int(await db.scalar(select(func.count(GameHint.id)).where(
+        GameHint.user_id == user_id,
+        GameHint.game_uid == game_uid,
+    )) or 0)
 
 
 def _replay_maia_result(
@@ -607,6 +686,9 @@ async def maia_achievements(
             Game.engine == "maia3",
             Game.status == "checkmate",
             Game.elo.in_(MAIA_PROGRESS_LEVELS),
+            # Партия с перебором подсказок не даёт уровень: он должен
+            # подтверждать самостоятельную игру.
+            Game.hints_used <= HINT_LIMIT,
             or_(
                 and_(Game.white == "player", Game.result == "1-0"),
                 and_(Game.black == "player", Game.result == "0-1"),
@@ -687,7 +769,8 @@ async def finish_game(
     """Сохраняет завершённую партию в БД с классификацией ходов.
 
     Классификация каждого хода через Stockfish (1с на ход) выполняется
-    в фоне, чтобы не блокировать ответ фронтенду.
+    в фоне, чтобы не блокировать ответ фронтенду. Там же, после появления
+    id партии, засчитываются использованные в ней подсказки.
     """
     # Игрок может играть и за чёрных: тогда AI - белые, а игрок - чёрные.
     if req.player_color == "b":
@@ -695,8 +778,37 @@ async def finish_game(
     else:
         white, black = "player", "AI"
 
+    # Отпечаток партии: повторная отправка тех же ходов тем же игроком
+    # не создаёт вторую партию и не начисляет монеты второй раз.
+    finish_ref = _finish_ref(req, user.id if user else None)
+    hint_prefixes: list[str] = []
+    hints_used = 0
+    if user is not None and db is not None:
+        hint_prefixes = await _hint_prefixes_for_game(db, user.id, req.moves)
+        hints_used = len(set(hint_prefixes))
+        if finish_ref:
+            # Засчитываем до начисления наград: повторная отправка той же
+            # партии уже не найдёт подсказок, а награды отсечёт finish_ref.
+            await _consume_hints(db, user.id, finish_ref, hint_prefixes)
+    assisted = hints_used > HINT_LIMIT
+    already_counted = False
+    if user is not None and db is not None and finish_ref:
+        stored = await db.scalar(
+            select(Game.hints_used).where(
+                Game.user_id == user.id,
+                Game.finish_ref == finish_ref,
+            ).limit(1)
+        )
+        if stored is not None:
+            # Партия уже засчитана: отвечаем её сохранёнными значениями.
+            # Иначе повторный finish показывал бы ноль подсказок, хотя
+            # партия помечена assisted и наград за неё нет.
+            already_counted = True
+            hints_used = int(stored)
+            assisted = hints_used > HINT_LIMIT
+
     coins_earned = 0
-    if user is not None:
+    if user is not None and not already_counted:
         verified_result = _verified_maia_result(req)
         verified_loss = _verified_maia_loss(req)
         if verified_result is not None and not verified_loss:
@@ -714,9 +826,12 @@ async def finish_game(
             if player_drew
             else 0
         )
-        if requested_coins and fair_level:
+        # Партия с перебором подсказок не приносит и не списывает монеты
+        # за игру с Maia3: награда за победу — за самостоятельную игру.
+        # Активность за партию остаётся в любом случае.
+        if requested_coins and fair_level and not assisted:
             coins_earned += await award_gigacoins(db, user, "maia_game", ref, requested_coins)
-        if verified_loss:
+        if verified_loss and not assisted:
             loss_ref = hashlib.sha256(
                 f"{req.engine}:{req.elo}:{req.player_color}:{','.join(req.moves)}:{req.result}:{req.status}".encode("utf-8")
             ).hexdigest()
@@ -735,13 +850,86 @@ async def finish_game(
         status=req.status,
         white=white,
         black=black,
+        hints_used=hints_used,
+        finish_ref=finish_ref,
     )
     return {
         "ok": True,
         "status": "scheduled",
         "gigacoins_earned": coins_earned,
         "gigacoins_balance": int(user.gigacoins or 0) if user else 0,
+        "hints_used": hints_used,
+        "assisted": assisted,
     }
+
+
+def _finish_ref(req: FinishGameRequest, user_id: int | None) -> str | None:
+    """Отпечаток отправленной партии для идемпотентности finish.
+
+    В отпечаток входят только поля самой партии: ни game_uid, ни время
+    не участвуют, иначе повторная отправка выглядела бы новой партией.
+    """
+    if user_id is None:
+        return None
+    raw = "|".join((
+        str(user_id),
+        req.engine,
+        str(req.elo),
+        req.player_color,
+        req.result,
+        req.status,
+        ",".join(m.strip().lower() for m in req.moves),
+    ))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:64]
+
+
+# Срок жизни незасчитанной подсказки. Брошенная партия не завершается,
+# поэтому её подсказки иначе висели бы вечно и помечали следующую честную
+# партию с тем же дебютом.
+HINT_TTL = timedelta(hours=2)
+
+
+async def _hint_prefixes_for_game(db: AsyncSession, user_id: int, moves: list[str]) -> list[str]:
+    """Незасчитанные истории подсказок, являющиеся префиксом этой партии.
+
+    Свежесть ограничена ``HINT_TTL``: подсказки заброшенной партии не
+    должны портить партию, начатую через несколько часов.
+    """
+    fresh_after = datetime.now(UTC).replace(tzinfo=None) - HINT_TTL
+    prefixes = list(await db.scalars(
+        select(GameHint.moves_prefix).where(
+            GameHint.user_id == user_id,
+            GameHint.consumed_ref.is_(None),
+            GameHint.created_at >= fresh_after,
+        )
+    ))
+    return [prefix for prefix in prefixes if is_prefix_of(prefix, moves)]
+
+
+async def _consume_hints(
+    db: AsyncSession,
+    user_id: int,
+    finish_ref: str,
+    prefixes: list[str],
+) -> None:
+    """Засчитывает подсказки партии сразу при завершении.
+
+    Делать это в фоне нельзя: пока идёт классификация ходов, тот же клиент
+    может отправить партию ещё раз, и подсказки достались бы второй
+    отправке - то есть обнулили бы счётчик.
+    """
+    if not prefixes:
+        return
+    await db.execute(
+        update(GameHint)
+        .where(
+            GameHint.user_id == user_id,
+            GameHint.moves_prefix.in_(set(prefixes)),
+            GameHint.consumed_ref.is_(None),
+        )
+        .values(consumed_ref=finish_ref)
+    )
+    await db.commit()
 
 
 @router.post("/api/game/new")
@@ -850,16 +1038,7 @@ def captured_material(req: CapturedMaterialRequest):
 
 @router.post("/api/game/review")
 def review_finished_game(req: GameReviewRequest):
-    """Разбор партии движком: точность игры, звёзды и оценка ходов.
-
-    Оценивается позиция после каждого полухода (для истории с подписями),
-    а точность и классификация считаются только по ходам игрока. Звёзды
-    ограничены результатом: победа - до 3, ничья - до 2, поражение - до 1.
-    Запрос синхронный, поэтому FastAPI выполняет его в пуле потоков: разбор
-    партии на 60 ходов занимает до 40 секунд, и фронтенд показывает
-    индикатор ожидания. С ``both_sides`` оба отчёта строятся за один
-    проход движка.
-    """
+    """Разбор партии движком: точность игры, звёзды и оценка ходов."""
     if not req.moves:
         raise HTTPException(status_code=400, detail="Нет ходов для разбора")
 

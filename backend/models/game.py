@@ -26,6 +26,13 @@ class Game(Base):
     elo: Mapped[int | None] = mapped_column(Integer, nullable=True)
     engine: Mapped[str] = mapped_column(String(16), default="maia3")
     meta: Mapped[dict[str, Any] | None] = mapped_column(JsonType, nullable=True)
+    # Число подсказок движка, использованных в партии (учёт на сервере).
+    hints_used: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    # Отпечаток отправленной партии: одна и та же партия засчитывается
+    # один раз, сколько бы раз клиент её ни прислал.
+    finish_ref: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
 
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), nullable=False)
 

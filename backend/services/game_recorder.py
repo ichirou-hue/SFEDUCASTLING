@@ -17,6 +17,7 @@
 
 import chess
 from fastapi.concurrency import run_in_threadpool
+from sqlalchemy import select
 
 from backend.analysis.classifier import classify_move
 from backend.analysis.engine_eval import ensure_single_line, position_eval
@@ -116,10 +117,29 @@ async def record_game(
     status: str,
     white: str = "player",
     black: str = "AI",
+    hints_used: int = 0,
+    finish_ref: str | None = None,
 ) -> None:
-    """Создаёт Game + GameMove в БД. Идемпотентна для пустого списка ходов."""
+    """Создаёт Game + GameMove в БД. Идемпотентна для пустого списка ходов.
+
+    Подсказки к этому моменту уже засчитаны в ``/api/game/finish``
+    (там же, где начисляются монеты), поэтому здесь только пишется партия
+    и её отпечаток: повторная отправка той же партии не создаёт вторую
+    запись.
+    """
     if not moves:
         return
+
+    # Повторная отправка той же партии: вторая запись не создаётся и
+    # монеты не начисляются второй раз (проверка до работы движка).
+    async with async_session_factory() as db:
+        if user_id is not None and finish_ref:
+            duplicate = await db.scalar(select(Game.id).where(
+                Game.user_id == user_id,
+                Game.finish_ref == finish_ref,
+            ).limit(1))
+            if duplicate is not None:
+                return
 
     classified = await run_in_threadpool(_classify_game, moves)
 
@@ -132,6 +152,8 @@ async def record_game(
             status=status,
             elo=elo,
             engine=engine,
+            hints_used=hints_used,
+            finish_ref=finish_ref,
         )
         db.add(game)
         await db.flush()
@@ -157,3 +179,4 @@ async def record_game(
             )
 
         await db.commit()
+
