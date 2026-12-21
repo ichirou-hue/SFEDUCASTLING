@@ -735,6 +735,7 @@ async def finish_game(
         status=req.status,
         white=white,
         black=black,
+        start_fen=req.start_fen,
     )
     return {
         "ok": True,
