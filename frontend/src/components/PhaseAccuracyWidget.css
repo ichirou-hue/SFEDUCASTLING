@@ -342,3 +342,7 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+.phase-method { margin: 10px 0 16px; font-size: 14px; line-height: 1.55; color: var(--sf-ink, inherit); }
+.phase-method summary { cursor: pointer; font-weight: 600; }
+.phase-method p { margin: 8px 0; max-width: 76ch; }

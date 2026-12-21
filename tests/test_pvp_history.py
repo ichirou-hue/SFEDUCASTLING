@@ -12,6 +12,8 @@ from sqlalchemy.pool import NullPool
 
 from backend.api_gateway.dependecies import get_current_user
 from backend.api_gateway.routes import game as game_routes
+from backend.models.game_review import GameReview
+from backend.services import review_cache
 from backend.db.base import Base
 from backend.db.session import get_db
 from backend.models.game import Game, GameMove
@@ -29,7 +31,7 @@ def pvp_database(tmp_path, monkeypatch):
         async with engine.begin() as connection:
             await connection.run_sync(
                 lambda sync: Base.metadata.create_all(
-                    sync, tables=[User.__table__, Game.__table__, GameMove.__table__]
+                    sync, tables=[User.__table__, Game.__table__, GameMove.__table__, GameReview.__table__]
                 )
             )
         async with factory() as db:
@@ -98,7 +100,7 @@ def test_finished_pvp_is_saved_once_for_both_players_and_reviewable(pvp_database
         assert black_history[0]["player_color"] == "b"
         assert black_history[0]["opponent"] == "WhitePlayer"
 
-        monkeypatch.setattr(game_routes, "review_both_sides", lambda moves, **_kwargs: {
+        monkeypatch.setattr(review_cache, "review_both_sides", lambda moves, **_kwargs: {
             "moves": moves, "white": {"accuracy": 100}, "black": {"accuracy": 100},
         })
         reviewed = client.post("/api/game/review", json={
@@ -106,3 +108,8 @@ def test_finished_pvp_is_saved_once_for_both_players_and_reviewable(pvp_database
         })
         assert reviewed.status_code == 200
         assert reviewed.json()["moves"] == black_history[0]["moves"]
+        monkeypatch.setattr(review_cache, "review_both_sides", lambda *a, **k: pytest.fail("cache miss"))
+        repeated = client.post("/api/game/review", json={
+            "moves": black_history[0]["moves"], "player_color": "b", "both_sides": True,
+        })
+        assert repeated.json() == reviewed.json()

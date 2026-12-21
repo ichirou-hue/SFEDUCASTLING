@@ -126,7 +126,7 @@ def _phase_for_position(fen: str, move_no: int) -> str:
     больше 13 очков без ферзя. Остальное - миттельшпиль.
     """
     board = chess.Board(fen)
-    fullmove_number = (move_no + 1) // 2
+    fullmove_number = max(board.fullmove_number, (move_no + 1) // 2)
 
     if fullmove_number <= OPENING_LAST_FULLMOVE and (
         fullmove_number <= OPENING_FREE_FULLMOVES or _in_opening_book(fen)

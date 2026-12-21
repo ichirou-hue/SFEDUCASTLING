@@ -35,8 +35,11 @@ const startsFromStandardPosition = (fen) => (fen || "").startsWith(STANDARD_STAR
 const REVIEW_STEP_MS = 320;
 
 function fromServerGame(saved) {
-  const chess = new Chess();
-  try { saved.moves.forEach((move) => chess.move(move)); } catch { return null; }
+  let chess;
+  try {
+    chess = new Chess(saved.start_fen || undefined);
+    saved.moves.forEach((move) => chess.move(move));
+  } catch { return null; }
   if (chess.history().length < 2) return null;
   if (saved.white) chess.header("White", saved.white);
   if (saved.black) chess.header("Black", saved.black);
@@ -50,7 +53,7 @@ function fromServerGame(saved) {
 }
 
 function moveSignature(game) {
-  try { return parsePgn(game.pgn).moves.join(" "); } catch { return null; }
+  try { const parsed = parsePgn(game.pgn); return [parsed.startFen, ...parsed.moves].join(" "); } catch { return null; }
 }
 
 function finalPosition(game) {

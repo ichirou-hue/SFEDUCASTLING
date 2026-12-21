@@ -309,3 +309,7 @@ def test_unfinished_games_are_ignored():
 
 PLAYER_ID = 771001
 RIVAL_ID = 771002
+
+
+def test_loaded_endgame_does_not_restart_the_opening():
+    assert _phase_for_position(ENDGAME_FEN, 1) == "endgame"

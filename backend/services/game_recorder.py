@@ -173,6 +173,7 @@ async def record_game(
             engine=engine,
             hints_used=hints_used,
             finish_ref=finish_ref,
+            meta={"start_fen": start_fen} if start_fen else None,
         )
         db.add(game)
         await db.flush()

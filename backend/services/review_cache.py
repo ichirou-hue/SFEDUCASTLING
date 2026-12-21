@@ -84,7 +84,7 @@ async def store_review(
             )
         else:
             row.payload = payload
-            row.created_at = datetime.now(UTC)
+            row.created_at = datetime.now(UTC).replace(tzinfo=None)
         await db.commit()
     except IntegrityError:
         await db.rollback()
@@ -94,7 +94,7 @@ async def store_review(
         if row is None:
             raise
         row.payload = payload
-        row.created_at = datetime.now(UTC)
+        row.created_at = datetime.now(UTC).replace(tzinfo=None)
         await db.commit()
 
 

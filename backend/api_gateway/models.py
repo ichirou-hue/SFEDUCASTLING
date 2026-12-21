@@ -184,7 +184,7 @@ class CompareMovesRequest(BaseModel):
 
     fen: str
     elo: int = 1500
-    moves: list[str] = []
+    moves: list[str] = Field(default_factory=list, max_length=600)
     game_uid: str | None = None
 
     @field_validator("game_uid")

@@ -196,6 +196,13 @@ class TestCompareMovesHints:
         assert second["hints_used"] == 1
         assert first["hint_limit"] == HINT_LIMIT
 
+    def test_same_opening_in_another_game_gets_its_own_counter(self, user_account, captured_record):
+        _, headers = user_account
+        fen, moves = _hint_states(WIN_LINE, 1)[0]
+        assert _ask_hint(fen, "first", headers, moves)["hints_used"] == 1
+        assert _finish(WIN_LINE, "first", headers)["hints_used"] == 1
+        assert _ask_hint(fen, "second", headers, moves)["hints_used"] == 1
+
     def test_hint_counter_grows_with_new_states(self, user_account):
         _user_id, headers = user_account
         counters = [
@@ -317,6 +324,15 @@ class TestHintConsumption:
 
 class TestGateBypass:
     """Обходы гейта, найденные на ревью, не должны проходить."""
+
+    def test_retry_before_background_record_does_not_unlock_reward(self, user_account, captured_record):
+        _, headers = user_account
+        for fen, moves in _hint_states(WIN_LINE, HINT_LIMIT + 1):
+            _ask_hint(fen, "pending", headers, moves)
+        for _ in range(2):
+            data = _finish(WIN_LINE, "pending", headers)
+            assert data["assisted"] is True
+            assert data["gigacoins_earned"] == 0
 
     def test_repeated_finish_keeps_hints_and_coins(self, user_account, monkeypatch):
         """Повторная отправка той же партии не обнуляет подсказки."""

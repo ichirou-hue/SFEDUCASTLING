@@ -42,26 +42,18 @@ function curvePath(items) {
 }
 
 function insightFor(phases, gamesAnalyzed) {
-  if (!gamesAnalyzed) return "Завершите несколько партий, чтобы увидеть точность по этапам.";
-  const sampled = phases.filter((phase) => {
-    const scored = phase.moves_scored ?? phase.moves_evaluated;
-    return scored >= MIN_MOVES_FOR_INSIGHT && phase.accuracy_percent != null;
-  });
-  if (!sampled.length) {
-    const hasAny = phases.some((phase) => phase.moves_evaluated > 0);
-    return hasAny
-      ? "Пока мало ходов вне решённых позиций: когда партия уже выиграна или проиграна, качество хода ни о чём не говорит, поэтому такие ходы оцениваются по потере в сантипешках и меньше влияют на процент."
-      : "Оценки ходов пока не готовы или отсутствуют. Обновите профиль после анализа партии.";
+  if (!gamesAnalyzed) return "Завершите партию с компьютером, чтобы увидеть оценки своих ходов.";
+  const sampled = phases
+    .filter(phase => phase.moves_scored >= MIN_MOVES_FOR_INSIGHT && phase.accuracy_percent != null)
+    .sort((a, b) => b.accuracy_percent - a.accuracy_percent);
+  if (sampled.length < 2) {
+    return "Для процента нужны три оценённых хода в одном этапе. Сравнение появится, когда в двух этапах будет по пять ходов.";
   }
-  const strongest = [...sampled].sort((a, b) => b.accuracy_percent - a.accuracy_percent)[0];
-  const weakest = [...sampled].sort((a, b) => a.accuracy_percent - b.accuracy_percent)[0];
-  if (sampled.length === 1) {
-    return `Пока есть данные только по этапу «${strongest.label.toLowerCase()}»: ${strongest.accuracy_percent}%. Остальные этапы не набрали ходов вне решённых позиций.`;
-  }
-  if (strongest.accuracy_percent - weakest.accuracy_percent < 3) {
-    return "Точность по этапам пока близкая - выраженного слабого места нет.";
-  }
-  return `Увереннее всего - ${strongest.label.toLowerCase()}. Больше внимания можно уделить этапу «${weakest.label.toLowerCase()}».`;
+  const strongest = sampled[0];
+  const weakest = sampled.at(-1);
+  const gap = strongest.accuracy_percent - weakest.accuracy_percent;
+  if (gap < 3) return "Разница между этапами меньше трёх процентных пунктов.";
+  return `Самая высокая точность в разделе «${strongest.label}». Разница с этапом «${weakest.label}» составляет ${gap.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} п. п.`;
 }
 
 function pluralize(count, forms) {
@@ -75,14 +67,9 @@ function pluralize(count, forms) {
  * именно число ходов, попавших в расчёт, а не все оценки этапа.
  */
 function scoredLabel(phase) {
-  if (phase.accuracy_percent != null) {
-    return `${phase.moves_scored} оценённых ходов`;
-  }
-  if (phase.moves_scored > 0) {
-    const word = pluralize(phase.moves_scored, { one: "ход", few: "хода", many: "ходов" });
-    return `${phase.moves_scored} ${word} в живых позициях`;
-  }
-  return "нет ходов в живых позициях";
+  const count = phase.moves_scored ?? phase.moves_evaluated;
+  const word = pluralize(count, { one: "ход", few: "хода", many: "ходов" });
+  return count ? `${count} ${word}` : "Нет оценок";
 }
 
 function ErrorCount({ count, forms, tone }) {
@@ -154,7 +141,7 @@ function AccuracyChart({ phases, selectedKey, onSelect }) {
                 }
               }}
             >
-              <title>{`${phase.label}: ${point ? `${phase.accuracy_percent}%` : "нет данных"} · ${scoredLabel(phase)}`}</title>
+              <title>{`${phase.label}: ${point ? `${phase.accuracy_percent}%` : "нет данных"}, ${scoredLabel(phase)}`}</title>
               {point ? (
                 <>
                   <circle className="phase-accuracy__point-halo" cx={point.x} cy={point.y} r="15" />
@@ -322,20 +309,16 @@ export default function PhaseAccuracyWidget() {
     );
   }
   if (error) {
-    const errorMessage = errorStatus === 404
-      ? "Адрес статистики не найден. Остановите run.bat и запустите его заново."
-      : errorStatus === 401 || errorStatus === 403
-        ? "Сессия не подтверждена. Войдите в аккаунт заново."
-        : errorStatus >= 500
-          ? `Ошибка сервера${errorStatus ? ` (${errorStatus})` : ""}. Посмотрите сообщение об ошибке в окне run.bat.`
-          : "Сервер статистики недоступен. Проверьте, что run.bat запущен.";
+    const errorMessage = errorStatus === 401 || errorStatus === 403
+      ? "Войдите в аккаунт заново."
+      : "Не удалось загрузить оценки ходов. Попробуйте ещё раз.";
     return (
       <section className="phase-accuracy phase-accuracy--message">
         <div>
           <h2 id="phase-accuracy-title">Точность по этапам</h2>
           <span>{errorMessage}</span>
         </div>
-        <button type="button" onClick={load}>Повторить</button>
+        <button type="button" onClick={() => load()}>Повторить</button>
       </section>
     );
   }
@@ -346,7 +329,7 @@ export default function PhaseAccuracyWidget() {
           <h2 id="phase-accuracy-title">Точность по этапам</h2>
           <span>Пока нет данных для графика. Завершите партию - после её сохранения появятся оценки ходов.</span>
         </div>
-        <button type="button" onClick={load}>Обновить</button>
+        <button type="button" onClick={() => load()}>Обновить</button>
       </section>
     );
   }
@@ -359,10 +342,16 @@ export default function PhaseAccuracyWidget() {
       <header className="phase-accuracy__header">
         <div>
           <h2 id="phase-accuracy-title">Точность по этапам</h2>
-          <p>Насколько точно вы играете в разных частях партии</p>
+          <p>Ваши ходы в завершённых партиях с компьютером</p>
         </div>
       </header>
 
+      <details className="phase-method">
+        <summary>Как считаем точность</summary>
+        <p>Первые 10 полных ходов считаем дебютом. С 11-го по 20-й ход к дебюту относим только позиции из книги дебютов.</p>
+        <p>В эндшпиле у обеих сторон вместе остаётся до 13 очков фигур, либо у каждой стороны до 13 очков и на доске нет ферзей. Ферзь стоит 9, ладья 5, слон и конь по 3. Остальные позиции после дебюта относятся к миттельшпилю.</p>
+        <p>Для каждого хода сравниваем шансы на победу до и после него. При шансах до 15% или от 85% включительно считаем потерю оценки в сантипешках. Усредняем арифметическое и гармоническое средние точности ходов. Ходы без оценки пропускаем.</p>
+      </details>
       <div className="phase-accuracy__insight">
         <span className="phase-accuracy__insight-icon" aria-hidden="true">✦</span>
         <span>{insight}</span>

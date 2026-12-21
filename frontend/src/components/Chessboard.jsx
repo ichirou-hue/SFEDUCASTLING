@@ -79,13 +79,10 @@ const START_POSITION =
   "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 /*
- * История ходов в SAN -> список UCI от начальной позиции.
- * Нужен и для сохранения партии, и для разбора: сервер работает
- * только с UCI. Если история начинается не с начальной позиции
- * (загружен FEN), разбор прекращается на первом же несоответствии.
+ * Воспроизводим SAN с той позиции, с которой действительно начали игру.
  */
-function toUciMoves(sanMoves) {
-  const replay = new Chess();
+function toUciMoves(sanMoves, startFen) {
+  const replay = new Chess(startFen);
   const moves = [];
 
   for (const san of sanMoves) {
@@ -976,7 +973,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
      * позиции: после загрузки FEN история начинается с середины и
      * повтор собрать нельзя.
      */
-    const uciMoves = toUciMoves(moveHistory);
+    const uciMoves = toUciMoves(moveHistory, startFenRef.current);
 
     if (uciMoves.length === 0 || uciMoves.length !== moveHistory.length) return;
 
@@ -1001,6 +998,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       status,
       playerColor,
       gameUid: gameUidRef.current,
+      startFen: startFenRef.current === START_POSITION ? null : startFenRef.current,
     }).then((data) => {
       if (finishGeneration === gameGenRef.current) setCoinChange(Number(data.gigacoins_earned || 0));
     }).catch(() => {
@@ -1046,7 +1044,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     setResultCardDismissed(false);
 
     const result = playerColor === "w" ? "0-1" : "1-0";
-    const uciMoves = toUciMoves(moveHistory);
+    const uciMoves = toUciMoves(moveHistory, startFenRef.current);
 
     if (uciMoves.length === 0 || uciMoves.length !== moveHistory.length) {
       return;
@@ -1073,6 +1071,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       status: "resigned",
       playerColor,
       gameUid: gameUidRef.current,
+      startFen: startFenRef.current === START_POSITION ? null : startFenRef.current,
     }).then((data) => {
       if (resignGeneration === gameGenRef.current) setCoinChange(Number(data.gigacoins_earned || 0));
     }).catch(() => {
@@ -1098,7 +1097,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
   const handleReviewGame = useCallback(() => {
     if (reviewLoading) return;
 
-    const uciMoves = toUciMoves(moveHistory);
+    const uciMoves = toUciMoves(moveHistory, startFenRef.current);
 
     if (uciMoves.length === 0) {
       setReviewError("Партию, начатую с загруженной позиции, разобрать нельзя");
@@ -1115,7 +1114,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
      */
     const gen = gameGenRef.current;
 
-    reviewGame(uciMoves, playerColor)
+    reviewGame(uciMoves, playerColor, startFenRef.current === START_POSITION ? null : startFenRef.current)
       .then((data) => {
         if (gen === gameGenRef.current) {
           resetForReviewRef.current = true;
@@ -1559,7 +1558,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
        * истории играет вслепую: не видит, что было в партии, и её
        * уровень резко падает.
        */
-      const uciMoves = toUciMoves(game.history());
+      const uciMoves = toUciMoves(game.history(), startFenRef.current);
 
       const data = await fetchMaiaMove(
         game.fen(),
@@ -1708,7 +1707,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       try {
         // Важно: сохраняем результат ДО сброса доски. Сервер уже умеет
         // проверять сдачу и списывать GigaCoin при status="resigned".
-        const uciMoves = toUciMoves(moveHistory);
+        const uciMoves = toUciMoves(moveHistory, startFenRef.current);
         const forfeit = buildNewGameForfeit({
           playerMovesPlayed,
           positionImported,
@@ -1724,6 +1723,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
           const response = await finishGame({
             ...forfeit,
             gameUid: gameUidRef.current,
+            startFen: startFenRef.current === START_POSITION ? null : startFenRef.current,
           });
           if (response?.ok !== true) {
             throw new Error("Сервер не подтвердил завершение партии.");
@@ -1924,7 +1924,7 @@ const fetchBestMove = useCallback(
        * React может отставать на ход, и тогда позиция на сервере не
        * сойдётся с присланным FEN.
        */
-      const uciMoves = toUciMoves(game.history());
+      const uciMoves = toUciMoves(game.history(), startFenRef.current);
 
       /*
        * ============================================================

@@ -27,7 +27,7 @@ class GameHint(Base):
     __tablename__ = "game_hints"
     __table_args__ = (
         Index("ix_game_hints_user_game_uid", "user_id", "game_uid"),
-        Index("uq_game_hints_user_prefix", "user_id", "moves_prefix", unique=True),
+        Index("uq_game_hints_user_prefix", "user_id", "game_uid", "moves_prefix", unique=True),
     )
 
     id: Mapped[int] = mapped_column(BigIntPK, primary_key=True, autoincrement=True)

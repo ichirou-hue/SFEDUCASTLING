@@ -61,7 +61,7 @@ def upgrade() -> None:
     op.create_index(
         "uq_game_hints_user_prefix",
         "game_hints",
-        ["user_id", "moves_prefix"],
+        ["user_id", "game_uid", "moves_prefix"],
         unique=True,
     )
 

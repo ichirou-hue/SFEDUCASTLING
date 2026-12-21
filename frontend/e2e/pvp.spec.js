@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import { Chess } from 'chess.js';
 
 const user = { id: 41, login: 'test-player', nickname: 'Тестовый игрок', elo: 1200, role: 'learner', onboarding_completed: true };
@@ -191,7 +192,7 @@ test('draw stays in the room and a confirmed rematch switches exactly once', asy
     connections.push(code);
     const emit = (type, data, extra = {}) => socket.send(JSON.stringify({ type, data, ...extra }));
     if (code === 'FGHJK') return emit('game_state', next);
-    const finished = { ...state, game_over: true, result: '1/2-1/2', reason: 'draw_agreement' };
+    const finished = { ...state, moves: ['Nf3', 'Nf6'], game_over: true, result: '1/2-1/2', reason: 'draw_agreement' };
     next = { ...state, game_id: 'FGHJK', white_player: state.black_player, black_player: state.white_player };
     emit('game_state', { ...state, draw_offered_by: 52, moves: Array(12).fill(['Nf3','Nf6','Ng1','Ng8']).flat().concat(['Nf3','Nf6']) });
     socket.onMessage(raw => {
@@ -210,6 +211,14 @@ test('draw stays in the room and a confirmed rematch switches exactly once', asy
   await expect(page.getByRole('status', { name: 'Итог партии' })).toContainText('Вы договорились о ничьей');
   await page.getByRole('button', { name: 'Посмотреть доску' }).click();
   await expect(page).toHaveURL(/ABCDE$/);
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Скачать PGN' }).click();
+  const file = await downloaded;
+  expect(file.suggestedFilename()).toBe('pvp-ABCDE.pgn');
+  const replay = new Chess();
+  replay.loadPgn(await readFile(await file.path(), 'utf8'));
+  expect(replay.history()).toEqual(['Nf3', 'Nf6']);
+  expect(replay.header().Result).toBe('1/2-1/2');
   await page.getByRole('button', { name: /Реванш/ }).click();
   await expect(page).toHaveURL(/FGHJK$/);
   await expect(page.locator('.pvp-meta')).toContainText('FGHJK');

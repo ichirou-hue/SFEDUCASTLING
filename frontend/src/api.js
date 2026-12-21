@@ -514,6 +514,7 @@ export async function finishGame({
   status,
   playerColor = "w",
   gameUid = null,
+  startFen = null,
 }) {
   const { data } = await api.post("/api/game/finish", {
     moves,
@@ -523,6 +524,7 @@ export async function finishGame({
     status: status || "playing",
     player_color: playerColor,
     game_uid: gameUid,
+    ...(startFen ? { start_fen: startFen } : {}),
   });
   announceGigacoinReward(data);
   if (getAccessToken() && typeof window !== "undefined") {
@@ -778,9 +780,18 @@ export async function searchOpeningLines(query, limit = 20) {
   return data;
 }
 
+// Only the public opening book is reused. Keep the API no-store policy intact.
+let openingBook;
 export async function fetchOpenings() {
-  const { data } = await api.get("/api/knowledge/openings");
-  return data;
+  const cached = openingBook;
+  const response = await api.get("/api/knowledge/openings", {
+    headers: cached ? { "If-None-Match": cached.etag } : {},
+    validateStatus: status => status === 200 || (status === 304 && Boolean(cached)),
+  });
+  if (response.status === 304) return cached.data;
+  const etag = response.headers.etag;
+  openingBook = etag ? { etag, data: response.data } : undefined;
+  return response.data;
 }
 
 export async function checkOpeningMove(fen) {

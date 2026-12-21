@@ -307,4 +307,5 @@ class TestOpeningsEtag:
         )
 
         assert second.status_code == 304
+        assert second.headers["etag"] == etag
         assert not second.content

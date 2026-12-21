@@ -609,12 +609,22 @@ class TestFinishGame:
 # --- /api/game/review ---
 
 class TestGameReview:
+    @pytest.fixture(autouse=True)
+    def isolated_review_cache(self, monkeypatch):
+        # Exercise the route and thread dispatch without sharing reports across tests.
+        from unittest.mock import AsyncMock
+        from backend.services import review_cache
+
+        monkeypatch.setattr(review_cache, "get_cached_review", AsyncMock(return_value=None))
+        monkeypatch.setattr(review_cache, "store_review", AsyncMock())
+
+
     def test_empty_history_returns_400(self):
         resp = client.post("/api/game/review", json={"moves": []})
         assert resp.status_code == 400
 
     def test_engine_unavailable_returns_503(self, monkeypatch):
-        import backend.api_gateway.routes.game as game_routes
+        import backend.services.review_cache as game_routes
         from backend.services.game_review import EngineUnavailable
 
         def boom(*args, **kwargs):
@@ -627,7 +637,7 @@ class TestGameReview:
         assert "Stockfish" in resp.json()["detail"]
 
     def test_invalid_move_returns_400(self, monkeypatch):
-        import backend.api_gateway.routes.game as game_routes
+        import backend.services.review_cache as game_routes
 
         def boom(*args, **kwargs):
             raise ValueError("Недопустимый ход на позиции 1: e2e5")
@@ -639,7 +649,7 @@ class TestGameReview:
         assert "e2e5" in resp.json()["detail"]
 
     def test_returns_review_payload(self, monkeypatch):
-        import backend.api_gateway.routes.game as game_routes
+        import backend.services.review_cache as game_routes
 
         seen: dict = {}
 
@@ -677,7 +687,7 @@ class TestGameReview:
         }
 
     def test_start_fen_is_forwarded(self, monkeypatch):
-        import backend.api_gateway.routes.game as game_routes
+        import backend.services.review_cache as game_routes
 
         seen: dict = {}
 
@@ -697,7 +707,7 @@ class TestGameReview:
         assert seen["start_fen"] == start_fen
 
     def test_invalid_start_fen_returns_422(self, monkeypatch):
-        import backend.api_gateway.routes.game as game_routes
+        import backend.services.review_cache as game_routes
 
         monkeypatch.setattr(
             game_routes, "review_game", lambda *a, **k: {"stars": 0}
@@ -710,7 +720,7 @@ class TestGameReview:
         assert resp.status_code == 422
 
     def test_invalid_player_color_returns_422(self, monkeypatch):
-        import backend.api_gateway.routes.game as game_routes
+        import backend.services.review_cache as game_routes
 
         monkeypatch.setattr(
             game_routes, "review_game", lambda *a, **k: {"stars": 0}
@@ -723,7 +733,7 @@ class TestGameReview:
         assert resp.status_code == 422
 
     def test_both_sides_returns_two_reports(self, monkeypatch):
-        import backend.api_gateway.routes.game as game_routes
+        import backend.services.review_cache as game_routes
 
         seen: dict = {}
 

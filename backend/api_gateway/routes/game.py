@@ -591,10 +591,11 @@ async def _register_hint(
     prefix = moves_key(moves)
     exists = await db.scalar(select(GameHint.id).where(
         GameHint.user_id == user_id,
+        GameHint.game_uid == game_uid,
         GameHint.moves_prefix == prefix,
     ).limit(1))
     if exists is None:
-        # Уникальный индекс (user_id, moves_prefix) закрывает гонку:
+        # Уникальный индекс (user_id, game_uid, moves_prefix) закрывает гонку:
         # второй INSERT откатывается, счётчик читается из БД.
         try:
             db.add(GameHint(user_id=user_id, game_uid=game_uid, moves_prefix=prefix))
@@ -612,7 +613,7 @@ def _replay_maia_result(
     req: FinishGameRequest, allowed_levels, minimum_moves: int = 8
 ) -> str | None:
     """Replay the submitted game and trust only an actual terminal result."""
-    if req.engine != "maia3" or req.elo not in allowed_levels:
+    if req.start_fen or req.engine != "maia3" or req.elo not in allowed_levels:
         return None
     if len(req.moves) < minimum_moves:
         return None
@@ -638,7 +639,7 @@ def _verified_maia_result(req: FinishGameRequest) -> str | None:
 
 
 def _verified_maia_loss(req: FinishGameRequest) -> bool:
-    if req.engine != "maia3" or maia_loss_penalty(req.elo) <= 0:
+    if req.start_fen or req.engine != "maia3" or maia_loss_penalty(req.elo) <= 0:
         return False
     expected = "0-1" if req.player_color == "w" else "1-0"
     if req.result != expected or req.status not in ("resigned", "checkmate"):
@@ -696,6 +697,8 @@ async def maia_achievements(
 
     achieved = set()
     for game in games:
+        if (game.meta or {}).get("start_fen"):
+            continue
         player_color = "w" if game.white == "player" else "b"
         request = FinishGameRequest(
             moves=[move.uci for move in game.moves],
@@ -751,6 +754,7 @@ async def local_game_history(
             "opponent": (meta.get("black_name") if player_color == "w" else meta.get("white_name")) if is_pvp else None,
             "white": meta.get("white_name", game.white),
             "black": meta.get("black_name", game.black),
+            "start_fen": meta.get("start_fen"),
             "moves": [move.uci for move in game.moves],
         })
     return history
@@ -781,7 +785,7 @@ async def finish_game(
     hint_prefixes: list[str] = []
     hints_used = 0
     if user is not None and db is not None:
-        hint_prefixes = await _hint_prefixes_for_game(db, user.id, req.moves)
+        hint_prefixes = await _hint_prefixes_for_game(db, user.id, req.moves, finish_ref)
         hints_used = len(set(hint_prefixes))
         if finish_ref:
             # Засчитываем до начисления наград: повторная отправка той же
@@ -876,6 +880,7 @@ def _finish_ref(req: FinishGameRequest, user_id: int | None) -> str | None:
         req.player_color,
         req.result,
         req.status,
+        *([req.start_fen] if req.start_fen else []),
         ",".join(m.strip().lower() for m in req.moves),
     ))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:64]
@@ -887,7 +892,9 @@ def _finish_ref(req: FinishGameRequest, user_id: int | None) -> str | None:
 HINT_TTL = timedelta(hours=2)
 
 
-async def _hint_prefixes_for_game(db: AsyncSession, user_id: int, moves: list[str]) -> list[str]:
+async def _hint_prefixes_for_game(
+    db: AsyncSession, user_id: int, moves: list[str], finish_ref: str | None,
+) -> list[str]:
     """Незасчитанные истории подсказок, являющиеся префиксом этой партии.
 
     Свежесть ограничена ``HINT_TTL``: подсказки заброшенной партии не
@@ -897,8 +904,11 @@ async def _hint_prefixes_for_game(db: AsyncSession, user_id: int, moves: list[st
     prefixes = list(await db.scalars(
         select(GameHint.moves_prefix).where(
             GameHint.user_id == user_id,
-            GameHint.consumed_ref.is_(None),
-            GameHint.created_at >= fresh_after,
+            # A retry can arrive while the background recorder is still evaluating.
+            or_(
+                GameHint.consumed_ref == finish_ref,
+                and_(GameHint.consumed_ref.is_(None), GameHint.created_at >= fresh_after),
+            ),
         )
     ))
     return [prefix for prefix in prefixes if is_prefix_of(prefix, moves)]
@@ -923,6 +933,7 @@ async def _consume_hints(
         .where(
             GameHint.user_id == user_id,
             GameHint.moves_prefix.in_(set(prefixes)),
+            GameHint.created_at >= datetime.now(UTC).replace(tzinfo=None) - HINT_TTL,
             GameHint.consumed_ref.is_(None),
         )
         .values(consumed_ref=finish_ref)

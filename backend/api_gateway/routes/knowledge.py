@@ -115,7 +115,7 @@ def get_openings(request: Request, response: Response):
     # перекрывает его на no-store. Условный запрос работает через ETag.
     response.headers["ETag"] = etag
     if request.headers.get("if-none-match") == etag:
-        return Response(status_code=304)
+        return Response(status_code=304, headers={"ETag": etag, "Vary": "Accept-Encoding"})
     return {"openings": openings}
 
 
