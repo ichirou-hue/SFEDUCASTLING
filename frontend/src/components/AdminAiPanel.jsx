@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { fetchAdminAiOverview } from "../api.js";
+import { adminErrorMessage, adminNumberFormat, formatAdminDateTime } from "../adminFormat.js";
 import { Skeleton } from "./AdminUi.jsx";
 import "./AdminAiPanel.css";
 
@@ -10,29 +11,10 @@ const PERIODS = [
   { days: 30, label: "30 дней" },
 ];
 const PAGE_SIZE = 25;
-const fmt = new Intl.NumberFormat("ru-RU");
-const DATE_TIME = new Intl.DateTimeFormat("ru-RU", {
-  day: "2-digit",
-  month: "2-digit",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-});
-
-function formatDate(value) {
-  if (!value) return "—";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : DATE_TIME.format(date);
-}
-
-function readableError(error) {
-  const status = error?.response?.status;
-  if (status === 401) return "Сессия истекла. Войдите снова.";
-  if (status === 403) return "Для просмотра ошибок ИИ необходимы права администратора.";
-  const detail = error?.response?.data?.detail;
-  return typeof detail === "string" ? detail : (error?.message || "Не удалось загрузить ошибки ИИ.");
-}
+// Тихое обновление при возврате фокуса на окно не чаще, чем раз в минуту.
+const SILENT_REFRESH_MS = 60 * 1000;
+const fmt = adminNumberFormat;
+const formatDate = (value) => formatAdminDateTime(value, { seconds: true });
 
 function BreakdownCard({ title, hint, field, items, active, onSelect }) {
   return (
@@ -144,9 +126,15 @@ export default function AdminAiPanel() {
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const [expandedId, setExpandedId] = useState(null);
+  // Время последней успешной загрузки - для тихого обновления при возврате на вкладку.
+  const lastLoadedAt = useRef(0);
 
-  // Любая смена фильтра начинает список с первой страницы.
-  const resetPage = () => setOffset(0);
+  // Смена фильтра/периода начинает список с первой страницы и сворачивает
+  // раскрытую ошибку: её id может совпасть с другой строкой на новой выборке.
+  const resetPage = () => {
+    setOffset(0);
+    setExpandedId(null);
+  };
 
   useEffect(() => {
     let active = true;
@@ -164,17 +152,32 @@ export default function AdminAiPanel() {
       .then((result) => {
         if (!active) return;
         setData(result);
+        lastLoadedAt.current = Date.now();
       })
       .catch((err) => {
         if (!active) return;
-        setData(null);
-        setError(readableError(err));
+        // Предыдущую сводку не сбрасываем - при ошибке обновления остаётся последняя удачная.
+        setError(adminErrorMessage(err, {
+          forbidden: "Для просмотра ошибок ИИ необходимы права администратора.",
+          fallback: "Не удалось загрузить ошибки ИИ.",
+        }));
       })
       .finally(() => {
         if (active) setLoading(false);
       });
     return () => { active = false; };
   }, [days, component, provider, category, httpStatus, offset, revision]);
+
+  // Вернулись на вкладку/окно спустя > минуты - тихо подтягиваем свежие ошибки.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastLoadedAt.current < SILENT_REFRESH_MS) return;
+      setRevision((value) => value + 1);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
 
   const summary = data?.summary || {};
   const pagination = data?.pagination || { total: 0, limit: PAGE_SIZE, offset: 0, has_more: false };
@@ -208,7 +211,7 @@ export default function AdminAiPanel() {
   const lastErrorAt = summary.last_error_at;
 
   return (
-    <section className="ai" aria-label="Ошибки ИИ-модулей">
+    <section className="ai" aria-label="Ошибки ИИ-модулей" aria-busy={loading}>
       <header className="ai-head">
         <div>
           <span className="admin-kicker">Диагностика</span>
@@ -241,9 +244,9 @@ export default function AdminAiPanel() {
       </header>
 
       {error && <div role="alert" className="admin-warning">{error}</div>}
-      {loading && <AiSkeleton />}
+      {loading && !data && <AiSkeleton />}
 
-      {!loading && data && (
+      {data && (
         <>
           <div className="ai-stats" aria-label="Сводка ошибок">
             <article className="admin-stat admin-stat--lg admin-stat--accent">
@@ -434,7 +437,10 @@ export default function AdminAiPanel() {
                   type="button"
                   className="admin-btn"
                   disabled={offset === 0 || loading}
-                  onClick={() => setOffset((value) => Math.max(0, value - PAGE_SIZE))}
+                  onClick={() => {
+                    setExpandedId(null);
+                    setOffset((value) => Math.max(0, value - PAGE_SIZE));
+                  }}
                 >
                   Назад
                 </button>
@@ -446,7 +452,10 @@ export default function AdminAiPanel() {
                   type="button"
                   className="admin-btn"
                   disabled={!pagination.has_more || loading}
-                  onClick={() => setOffset((value) => value + PAGE_SIZE)}
+                  onClick={() => {
+                    setExpandedId(null);
+                    setOffset((value) => value + PAGE_SIZE);
+                  }}
                 >
                   Далее
                 </button>

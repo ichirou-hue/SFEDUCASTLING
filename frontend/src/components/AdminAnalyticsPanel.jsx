@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { fetchAdminAnalytics } from "../api.js";
+import { adminErrorMessage, adminNumberFormat } from "../adminFormat.js";
 import { Skeleton, StatCard } from "./AdminUi.jsx";
 import "./AdminAnalyticsPanel.css";
 
 const RU_MONTH = new Intl.DateTimeFormat("ru-RU", { month: "short", year: "2-digit", timeZone: "UTC" });
-const fmt = new Intl.NumberFormat("ru-RU");
+const fmt = adminNumberFormat;
 const COLORS = ["#e3bf79", "#78bb96", "#7cb3d7", "#d692ad", "#a5a1df", "#e2a36f"];
 const PERIODS = [6, 12, 24];
 
@@ -144,21 +145,54 @@ function HeroChart({ rows }) {
   const isMonthLabeled = (i) => (n - 1 - i) % labelEvery === 0;
   // Наведение: индекс месяца + пиксельные координаты точки относительно
   // контейнера (устойчиво к горизонтальному скроллу на узких экранах).
+  // Работает с мышью, касанием (pointer) и клавиатурой (стрелки на обёртке).
   const wrapRef = useRef(null);
+  const svgRef = useRef(null);
   const [hover, setHover] = useState(null);
 
-  const onPlotMove = (event) => {
-    const svgRect = event.currentTarget.getBoundingClientRect();
-    const wrapRect = wrapRef.current?.getBoundingClientRect();
-    if (!svgRect.width || !wrapRect) return;
-    const px = ((event.clientX - svgRect.left) / svgRect.width) * width;
-    let index = Math.floor(((px - left) / plotW) * n);
-    index = Math.max(0, Math.min(n - 1, index));
-    const pointLeft = (x(index) / width) * svgRect.width + (svgRect.left - wrapRect.left);
+  const hoverAt = (index) => {
+    const svgEl = svgRef.current;
+    const wrapEl = wrapRef.current;
+    if (!rows.length || !svgEl || !wrapEl) return;
+    const safeIndex = Math.max(0, Math.min(n - 1, index));
+    const svgRect = svgEl.getBoundingClientRect();
+    const wrapRect = wrapEl.getBoundingClientRect();
+    if (!svgRect.width || !wrapRect.width) return;
+    const pointLeft = (x(safeIndex) / width) * svgRect.width + (svgRect.left - wrapRect.left);
     const pointTop =
-      (Math.min(y(visited[index]), y(played[index])) / height) * svgRect.height +
+      (Math.min(y(visited[safeIndex]), y(played[safeIndex])) / height) * svgRect.height +
       (svgRect.top - wrapRect.top);
-    setHover({ index, left: pointLeft, top: pointTop });
+    setHover({ index: safeIndex, left: pointLeft, top: pointTop });
+  };
+
+  const onPlotPointer = (event) => {
+    const svgEl = svgRef.current;
+    if (!svgEl || !rows.length) return;
+    const svgRect = svgEl.getBoundingClientRect();
+    if (!svgRect.width) return;
+    const px = ((event.clientX - svgRect.left) / svgRect.width) * width;
+    const index = Math.max(0, Math.min(n - 1, Math.floor(((px - left) / plotW) * n)));
+    hoverAt(index);
+  };
+
+  const onChartKeyDown = (event) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End", "Escape"].includes(event.key)) return;
+    if (event.key === "Escape") {
+      setHover(null);
+      return;
+    }
+    event.preventDefault();
+    if (!rows.length) return;
+    if (hover == null) {
+      hoverAt(event.key === "Home" ? 0 : n - 1);
+      return;
+    }
+    let next = hover.index;
+    if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = n - 1;
+    else if (event.key === "ArrowLeft") next = Math.max(0, hover.index - 1);
+    else next = Math.min(n - 1, hover.index + 1);
+    hoverAt(next);
   };
 
   const fx = hover != null && x(hover.index) / width > 0.75;
@@ -166,8 +200,24 @@ function HeroChart({ rows }) {
     Math.min(y(visited[hover.index]), y(played[hover.index])) / height < 0.28;
 
   return (
-    <div className="ga-hero__wrap" ref={wrapRef}>
-      <svg className="ga-chart ga-hero__chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Активность пользователей по месяцам: посещали и играли">
+    <div
+      className="ga-hero__wrap"
+      ref={wrapRef}
+      tabIndex={0}
+      role="group"
+      aria-label="График активности по месяцам. Стрелки влево и вправо переключают месяц."
+      onKeyDown={onChartKeyDown}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setHover(null);
+      }}
+    >
+      <svg
+        ref={svgRef}
+        className="ga-chart ga-hero__chart"
+        viewBox={`0 0 ${width} ${height}`}
+        role="img"
+        aria-label="Активность пользователей по месяцам: посещали и играли"
+      >
         <defs>
           <linearGradient id="ga-hero-area" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" className="ga-chart__area-a" />
@@ -192,29 +242,34 @@ function HeroChart({ rows }) {
         <path d={playedLine} className="ga-chart__line ga-chart__line--gold" fill="none" strokeWidth="3.5" strokeLinecap="round" />
         {rows.map((row, i) => (
           <g key={`dot-${row.month}`}>
-            <circle cx={x(i)} cy={y(played[i])} r="3.5" className="ga-chart__pt ga-chart__pt--gold" stroke="#214336" strokeWidth="1.8" />
-            <circle cx={x(i)} cy={y(visited[i])} r="3.5" className="ga-chart__pt ga-chart__pt--green" stroke="#214336" strokeWidth="1.8" />
+            <circle cx={x(i)} cy={y(played[i])} r="3.5" className="ga-chart__pt ga-chart__pt--gold" strokeWidth="1.8" />
+            <circle cx={x(i)} cy={y(visited[i])} r="3.5" className="ga-chart__pt ga-chart__pt--green" strokeWidth="1.8" />
           </g>
         ))}
         {hover != null && rows[hover.index] != null && (
           <g className="ga-hero__cross">
             <line x1={x(hover.index)} x2={x(hover.index)} y1={top} y2={top + plotH} />
-            <circle cx={x(hover.index)} cy={y(visited[hover.index])} r="6" className="ga-chart__pt ga-chart__pt--green" stroke="#214336" strokeWidth="2.4" />
-            <circle cx={x(hover.index)} cy={y(played[hover.index])} r="6" className="ga-chart__pt ga-chart__pt--gold" stroke="#214336" strokeWidth="2.4" />
+            <circle cx={x(hover.index)} cy={y(visited[hover.index])} r="6" className="ga-chart__pt ga-chart__pt--green" strokeWidth="2.4" />
+            <circle cx={x(hover.index)} cy={y(played[hover.index])} r="6" className="ga-chart__pt ga-chart__pt--gold" strokeWidth="2.4" />
           </g>
         )}
         {rows.map((row, i) => isMonthLabeled(i) && (
           <text key={`month-${row.month}`} x={x(i)} y={height - 13} textAnchor="middle" className="ga-chart__month">{monthLabel(row.month)}</text>
         ))}
-        {/* Прозрачная подложка ловит наведение по всему полю. */}
+        {/* Прозрачная подложка ловит наведение/касание по всему полю. */}
         <rect
           x={left}
           y={top}
           width={plotW}
           height={plotH}
           fill="transparent"
-          onMouseMove={onPlotMove}
-          onMouseLeave={() => setHover(null)}
+          onPointerMove={onPlotPointer}
+          onPointerDown={onPlotPointer}
+          onPointerLeave={(event) => {
+            // На тач-экранах pointerleave приходит сразу после тапа -
+            // подсказка должна остаться видимой до следующего касания.
+            if (event.pointerType !== "touch") setHover(null);
+          }}
         />
       </svg>
       {hover != null && rows[hover.index] != null && (
@@ -231,6 +286,11 @@ function HeroChart({ rows }) {
           <span><i className="ga-hero__tip-dot ga-hero__tip-dot--gold" />Играли: {fmt.format(played[hover.index])}</span>
         </div>
       )}
+      <span className="ga-sr-only" aria-live="polite">
+        {hover != null && rows[hover.index] != null
+          ? `${monthLabel(rows[hover.index].month)}: посетили ${fmt.format(visited[hover.index])}, играли ${fmt.format(played[hover.index])}`
+          : ""}
+      </span>
     </div>
   );
 }
@@ -300,7 +360,7 @@ function TimeChart({ rows, field, kind = "line", label }) {
                 <circle className="ga-chart__hit" cx={x(i)} cy={y(values[i])} r="13" fill="transparent">
                   <title>{`${monthLabel(row.month)}: ${fmt.format(values[i])}`}</title>
                 </circle>
-                <circle className="ga-chart__dot" cx={x(i)} cy={y(values[i])} r="4" stroke="#214336" strokeWidth="2" />
+                <circle className="ga-chart__dot" cx={x(i)} cy={y(values[i])} r="4" strokeWidth="2" />
               </>
             )}
             <title>{`${monthLabel(row.month)}: ${fmt.format(values[i])}`}</title>
@@ -384,13 +444,6 @@ function AnalyticsSkeleton() {
   );
 }
 
-function readableError(error) {
-  const status = error?.response?.status;
-  if (status === 401) return "Сессия истекла. Войдите снова.";
-  if (status === 403) return "Для просмотра аналитики необходимы права администратора.";
-  return error?.response?.data?.detail || error?.message || "Не удалось загрузить аналитику.";
-}
-
 export default function AdminAnalyticsPanel() {
   const [months, setMonths] = useState(12);
   const [data, setData] = useState(null);
@@ -404,7 +457,14 @@ export default function AdminAnalyticsPanel() {
     setError("");
     fetchAdminAnalytics(months)
       .then((result) => { if (active) setData(result); })
-      .catch((err) => { if (active) { setData(null); setError(readableError(err)); } })
+      .catch((err) => {
+        if (!active) return;
+        // Старые данные не сбрасываем: при обновлении/ошибке дашборд не мигает.
+        setError(adminErrorMessage(err, {
+          forbidden: "Для просмотра аналитики необходимы права администратора.",
+          fallback: "Не удалось загрузить аналитику.",
+        }));
+      })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [months, revision]);
@@ -422,7 +482,7 @@ export default function AdminAnalyticsPanel() {
   }, [rows]);
 
   return (
-    <section className="ga" aria-label="Аналитика платформы">
+    <section className="ga" aria-label="Аналитика платформы" aria-busy={loading}>
       <header className="ga-head">
         <h1>Аналитика платформы</h1>
         <div className="ga-actions">
@@ -446,9 +506,11 @@ export default function AdminAnalyticsPanel() {
       </header>
 
       {error && <div role="alert" className="ga-error">{error}</div>}
-      {loading && <AnalyticsSkeleton />}
-      {!loading && data && <>
-        <p className="ga-period">Данные за {monthLabel(period.from)} — {monthLabel(period.to)}</p>
+      {loading && !data && <AnalyticsSkeleton />}
+      {data && <>
+        {period?.from && period?.to && (
+          <p className="ga-period">Данные за {monthLabel(period.from)} — {monthLabel(period.to)}</p>
+        )}
 
         <div className="ga-stats" aria-label="Сводка за период">
           <KpiCard

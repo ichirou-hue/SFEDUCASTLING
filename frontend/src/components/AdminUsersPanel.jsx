@@ -6,6 +6,7 @@ import {
   fetchAdminUsers,
   updateUserRole,
 } from "../api.js";
+import { adminErrorMessage } from "../adminFormat.js";
 import copyText from "../clipboard.js";
 import {
   AdminProgressBar,
@@ -249,14 +250,12 @@ export default function AdminUsersPanel({ user, onUserChange }) {
         setUsers(data.users || []);
         lastLoadedAt.current = Date.now();
       } catch (err) {
-        const status = err?.response?.status;
         pushToast(
           "error",
-          status === 401 || status === 403
-            ? "Недостаточно прав для просмотра пользователей."
-            : err?.response?.data?.detail ||
-                err?.message ||
-                "Не удалось загрузить список пользователей.",
+          adminErrorMessage(err, {
+            forbidden: "Недостаточно прав для просмотра пользователей.",
+            fallback: "Не удалось загрузить список пользователей.",
+          }),
         );
       } finally {
         if (!silent) setLoading(false);
@@ -489,9 +488,7 @@ export default function AdminUsersPanel({ user, onUserChange }) {
     } catch (err) {
       pushToast(
         "error",
-        err?.response?.data?.detail ||
-          err?.message ||
-          "Не удалось изменить роль пользователя.",
+        adminErrorMessage(err, { fallback: "Не удалось изменить роль пользователя." }),
       );
     } finally {
       setRoleSaving(false);

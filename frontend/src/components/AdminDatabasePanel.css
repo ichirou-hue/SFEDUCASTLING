@@ -46,6 +46,49 @@
   white-space: nowrap;
 }
 
+/* Сегмент-контрол периода динамики (в стиле Logs/AI). */
+.admin-page .db-segment {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--adm-border);
+  border-radius: 11px;
+  background: var(--adm-soft);
+}
+
+.admin-page .db-segment__btn {
+  min-height: 32px;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--adm-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+
+.admin-page .db-segment__btn:hover:not(.db-segment__btn--active):not(:disabled) {
+  color: var(--adm-ink);
+}
+
+.admin-page .db-segment__btn--active {
+  background: var(--adm-accent);
+  color: var(--adm-accent-text);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .16);
+}
+
+.admin-page .db-segment__btn:disabled {
+  opacity: .6;
+  cursor: default;
+}
+
+.admin-page .db :where(button, a):focus-visible {
+  outline: 3px solid var(--adm-focus);
+  outline-offset: 2px;
+}
+
 .admin-page .db-grid {
   display: flex;
   flex-direction: column;

@@ -14,6 +14,7 @@
      поэтому линии/столбики здесь плотные и насыщенные. */
   --ga-series-green: #2d7050;
   --ga-series-gold: #9c6a1a;
+  --ga-point-stroke: #214336;
   --ga-bar: #ad7d1f;
   --ga-chart-text: #20372e;
   --ga-area-op: 0.22;
@@ -33,6 +34,7 @@
   /* Тёмная тема исторически на пастельных сериях - их не меняем. */
   --ga-series-green: #77c19b;
   --ga-series-gold: #e3bf79;
+  --ga-point-stroke: #122b28;
   --ga-bar: #d9b677;
   --ga-chart-text: var(--sf-muted, #b6c8bc);
   --ga-area-op: 0.34;
@@ -265,6 +267,9 @@
 .admin-page .ga-chart__line--gold { stroke: var(--ga-series-gold); }
 .admin-page .ga-chart__pt--green { fill: var(--ga-series-green); }
 .admin-page .ga-chart__pt--gold { fill: var(--ga-series-gold); }
+/* Обводка точек отделяет их от линии и подстраивается под тему. */
+.admin-page .ga-chart__pt,
+.admin-page .ga-chart__dot { stroke: var(--ga-point-stroke); }
 .admin-page .ga-chart__dot { fill: var(--ga-series-gold); }
 .admin-page .ga-chart__area-a { stop-color: var(--ga-series-green); stop-opacity: var(--ga-area-op); }
 .admin-page .ga-chart__area-b { stop-color: var(--ga-series-green); stop-opacity: 0.025; }
@@ -284,6 +289,25 @@
   position: relative;
   max-width: 100%;
   overflow-x: auto;
+}
+
+.admin-page .ga-hero__wrap:focus-visible {
+  outline: 3px solid var(--ga-gold);
+  outline-offset: 3px;
+  border-radius: 10px;
+}
+
+/* Визуально скрытый live-регион: озвучивает значения месяца при навигации. */
+.admin-page .ga-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .admin-page .ga-hero__chart { min-width: 520px; }

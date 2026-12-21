@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { fetchAdminAppLogs, fetchAdminAuditLogs } from "../api.js";
+import { adminErrorMessage, adminNumberFormat, formatAdminDateTime } from "../adminFormat.js";
 import { Skeleton } from "./AdminUi.jsx";
 import "./AdminLogsPanel.css";
 
@@ -24,29 +25,14 @@ const SOURCES = [
 
 const SERVER_PAGE_SIZE = 50;
 const AUDIT_PAGE_SIZE = 25;
-const fmt = new Intl.NumberFormat("ru-RU");
-const DATE_TIME = new Intl.DateTimeFormat("ru-RU", {
-  day: "2-digit",
-  month: "2-digit",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
+// Тихое обновление при возврате на вкладку/окно не чаще, чем раз в минуту.
+const SILENT_REFRESH_MS = 60 * 1000;
+const fmt = adminNumberFormat;
+const formatDate = (value) => formatAdminDateTime(value, { seconds: true });
+const logsErrorMessage = (error) => adminErrorMessage(error, {
+  forbidden: "Для просмотра логов необходимы права администратора.",
+  fallback: "Не удалось загрузить логи.",
 });
-
-function formatDate(value) {
-  if (!value) return "—";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : DATE_TIME.format(date);
-}
-
-function readableError(error) {
-  const status = error?.response?.status;
-  if (status === 401) return "Сессия истекла. Войдите снова.";
-  if (status === 403) return "Для просмотра логов необходимы права администратора.";
-  const detail = error?.response?.data?.detail;
-  return typeof detail === "string" ? detail : (error?.message || "Не удалось загрузить логи.");
-}
 
 function useDebouncedValue(value, delay = 350) {
   const [debounced, setDebounced] = useState(value);
@@ -190,6 +176,51 @@ function UserRef({ userId, login }) {
   );
 }
 
+/* Переключатель источника с полноценным ARIA-tabs: одна остановка Tab,
+ * стрелки/Home/End двигают выбор и фокус (roving tabindex). */
+function LogsSourceTabs({ source, onChange }) {
+  const tabRefs = useRef({});
+  const keys = SOURCES.map((item) => item.key);
+
+  const onKeyDown = (event) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const current = Math.max(0, keys.indexOf(source));
+    let next = current;
+    if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = keys.length - 1;
+    else if (event.key === "ArrowLeft") next = (current - 1 + keys.length) % keys.length;
+    else next = (current + 1) % keys.length;
+    const nextKey = keys[next];
+    onChange(nextKey);
+    tabRefs.current[nextKey]?.focus();
+  };
+
+  return (
+    <div className="logs-source" role="tablist" aria-label="Источник логов" onKeyDown={onKeyDown}>
+      {SOURCES.map((item) => {
+        const selected = source === item.key;
+        return (
+          <button
+            key={item.key}
+            ref={(node) => { tabRefs.current[item.key] = node; }}
+            id={`logs-tab-${item.key}`}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            aria-controls={`logs-panel-${item.key}`}
+            tabIndex={selected ? 0 : -1}
+            className={`logs-source__btn${selected ? " logs-source__btn--active" : ""}`}
+            onClick={() => onChange(item.key)}
+          >
+            {item.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function ServerLogs({ data, loading, error, days, level, query, expanded, setExpanded, onDays, onLevel, onQuery, onRefresh, onPrev, onNext }) {
   const items = data?.items || [];
   const pagination = data?.pagination;
@@ -242,7 +273,7 @@ function ServerLogs({ data, loading, error, days, level, query, expanded, setExp
         ) : (
           <ul className="logs-list">
             {items.map((item, index) => {
-              const key = `${item.created_at}-${index}`;
+              const key = `${item.created_at}-${item.level}-${item.logger}-${index}`;
               const isExpanded = expanded === key;
               const levelClass = String(item.level || "INFO").toLowerCase();
               return (
@@ -454,6 +485,10 @@ export default function AdminLogsPanel() {
   const [auditExpanded, setAuditExpanded] = useState(null);
   const debouncedAuditQuery = useDebouncedValue(auditQuery);
 
+  // Время последних успешных загрузок - для тихого обновления при возврате на вкладку.
+  const lastServerLoadedAt = useRef(0);
+  const lastAuditLoadedAt = useRef(0);
+
   useEffect(() => {
     if (source !== "server") return undefined;
     let active = true;
@@ -467,12 +502,14 @@ export default function AdminLogsPanel() {
       offset: serverOffset,
     })
       .then((result) => {
-        if (active) setServerData(result);
+        if (!active) return;
+        setServerData(result);
+        lastServerLoadedAt.current = Date.now();
       })
       .catch((err) => {
         if (!active) return;
-        setServerData(null);
-        setServerError(readableError(err));
+        // Последнюю удачную выдачу не сбрасываем: при ошибке обновления она остаётся.
+        setServerError(logsErrorMessage(err));
       })
       .finally(() => {
         if (active) setServerLoading(false);
@@ -496,12 +533,13 @@ export default function AdminLogsPanel() {
       offset: auditOffset,
     })
       .then((result) => {
-        if (active) setAuditData(result);
+        if (!active) return;
+        setAuditData(result);
+        lastAuditLoadedAt.current = Date.now();
       })
       .catch((err) => {
         if (!active) return;
-        setAuditData(null);
-        setAuditError(readableError(err));
+        setAuditError(logsErrorMessage(err));
       })
       .finally(() => {
         if (active) setAuditLoading(false);
@@ -510,6 +548,20 @@ export default function AdminLogsPanel() {
       active = false;
     };
   }, [source, auditDays, auditCategory, auditEventType, debouncedAuditQuery, auditOffset, auditRevision]);
+
+  // Возврат на вкладку/окно спустя > минуты - тихо обновляем текущий источник,
+  // не сбивая фильтры и страницу.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState !== "visible") return;
+      const lastLoadedAt = source === "server" ? lastServerLoadedAt.current : lastAuditLoadedAt.current;
+      if (Date.now() - lastLoadedAt < SILENT_REFRESH_MS) return;
+      if (source === "server") setServerRevision((value) => value + 1);
+      else setAuditRevision((value) => value + 1);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [source]);
 
   const handleAuditCategory = (value) => {
     setAuditCategory(value);
@@ -521,105 +573,105 @@ export default function AdminLogsPanel() {
   };
 
   return (
-    <section className="logs" aria-label="Логи">
+    <section className="logs" aria-label="Логи" aria-busy={source === "server" ? serverLoading : auditLoading}>
       <header className="logs-head">
         <div>
           <span className="admin-kicker">Диагностика</span>
           <h1>Логи</h1>
           <p>Журнал сервера и журнал действий пользователей.</p>
         </div>
-        <div className="logs-source" role="tablist" aria-label="Источник логов">
-          {SOURCES.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              role="tab"
-              aria-selected={source === item.key}
-              className={`logs-source__btn${source === item.key ? " logs-source__btn--active" : ""}`}
-              onClick={() => setSource(item.key)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+        <LogsSourceTabs source={source} onChange={setSource} />
       </header>
 
-      {source === "server" ? (
-        <ServerLogs
-          data={serverData}
-          loading={serverLoading}
-          error={serverError}
-          days={serverDays}
-          level={serverLevel}
-          query={serverQuery}
-          expanded={serverExpanded}
-          setExpanded={setServerExpanded}
-          onDays={(value) => {
-            setServerDays(value);
-            setServerOffset(0);
-            setServerExpanded(null);
-          }}
-          onLevel={(value) => {
-            setServerLevel(value);
-            setServerOffset(0);
-            setServerExpanded(null);
-          }}
-          onQuery={(value) => {
-            setServerQuery(value);
-            setServerOffset(0);
-            setServerExpanded(null);
-          }}
-          onRefresh={() => setServerRevision((value) => value + 1)}
-          onPrev={(size) => {
-            setServerOffset((value) => Math.max(0, value - size));
-            setServerExpanded(null);
-          }}
-          onNext={(size) => {
-            setServerOffset((value) => value + size);
-            setServerExpanded(null);
-          }}
-        />
-      ) : (
-        <AuditLogs
-          data={auditData}
-          loading={auditLoading}
-          error={auditError}
-          days={auditDays}
-          category={auditCategory}
-          eventType={auditEventType}
-          query={auditQuery}
-          expanded={auditExpanded}
-          setExpanded={setAuditExpanded}
-          onDays={(value) => {
-            setAuditDays(value);
-            setAuditOffset(0);
-            setAuditExpanded(null);
-          }}
-          onCategory={(value) => {
-            handleAuditCategory(value);
-            setAuditExpanded(null);
-          }}
-          onEventType={(value) => {
-            setAuditEventType(value);
-            setAuditOffset(0);
-            setAuditExpanded(null);
-          }}
-          onQuery={(value) => {
-            setAuditQuery(value);
-            setAuditOffset(0);
-            setAuditExpanded(null);
-          }}
-          onRefresh={() => setAuditRevision((value) => value + 1)}
-          onPrev={(size) => {
-            setAuditOffset((value) => Math.max(0, value - size));
-            setAuditExpanded(null);
-          }}
-          onNext={(size) => {
-            setAuditOffset((value) => value + size);
-            setAuditExpanded(null);
-          }}
-        />
-      )}
+      <div
+        id={`logs-panel-${source}`}
+        className="logs-panel"
+        role="tabpanel"
+        aria-labelledby={`logs-tab-${source}`}
+      >
+        {source === "server" ? (
+          <ServerLogs
+            data={serverData}
+            loading={serverLoading}
+            error={serverError}
+            days={serverDays}
+            level={serverLevel}
+            query={serverQuery}
+            expanded={serverExpanded}
+            setExpanded={setServerExpanded}
+            onDays={(value) => {
+              setServerDays(value);
+              setServerOffset(0);
+              setServerExpanded(null);
+            }}
+            onLevel={(value) => {
+              setServerLevel(value);
+              setServerOffset(0);
+              setServerExpanded(null);
+            }}
+            onQuery={(value) => {
+              setServerQuery(value);
+              setServerOffset(0);
+              setServerExpanded(null);
+            }}
+            onRefresh={() => {
+              setServerExpanded(null);
+              setServerRevision((value) => value + 1);
+            }}
+            onPrev={(size) => {
+              setServerOffset((value) => Math.max(0, value - size));
+              setServerExpanded(null);
+            }}
+            onNext={(size) => {
+              setServerOffset((value) => value + size);
+              setServerExpanded(null);
+            }}
+          />
+        ) : (
+          <AuditLogs
+            data={auditData}
+            loading={auditLoading}
+            error={auditError}
+            days={auditDays}
+            category={auditCategory}
+            eventType={auditEventType}
+            query={auditQuery}
+            expanded={auditExpanded}
+            setExpanded={setAuditExpanded}
+            onDays={(value) => {
+              setAuditDays(value);
+              setAuditOffset(0);
+              setAuditExpanded(null);
+            }}
+            onCategory={(value) => {
+              handleAuditCategory(value);
+              setAuditExpanded(null);
+            }}
+            onEventType={(value) => {
+              setAuditEventType(value);
+              setAuditOffset(0);
+              setAuditExpanded(null);
+            }}
+            onQuery={(value) => {
+              setAuditQuery(value);
+              setAuditOffset(0);
+              setAuditExpanded(null);
+            }}
+            onRefresh={() => {
+              setAuditExpanded(null);
+              setAuditRevision((value) => value + 1);
+            }}
+            onPrev={(size) => {
+              setAuditOffset((value) => Math.max(0, value - size));
+              setAuditExpanded(null);
+            }}
+            onNext={(size) => {
+              setAuditOffset((value) => value + size);
+              setAuditExpanded(null);
+            }}
+          />
+        )}
+      </div>
     </section>
   );
 }

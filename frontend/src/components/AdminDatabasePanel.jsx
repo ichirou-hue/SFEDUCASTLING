@@ -1,23 +1,16 @@
 import { useEffect, useState } from "react";
 import { fetchAdminDatabase } from "../api.js";
+import { adminErrorMessage, adminNumberFormat, formatAdminDateTime } from "../adminFormat.js";
 import { Skeleton, StatCard } from "./AdminUi.jsx";
 import "./AdminDatabasePanel.css";
 
-const fmt = new Intl.NumberFormat("ru-RU");
-const DATE_TIME = new Intl.DateTimeFormat("ru-RU", {
-  day: "2-digit",
-  month: "2-digit",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+const fmt = adminNumberFormat;
 const SHORT_DATE = new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "2-digit" });
-
-function formatDate(value) {
-  if (!value) return "—";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : DATE_TIME.format(date);
-}
+const PERIODS = [
+  { days: 7, label: "7 дней" },
+  { days: 30, label: "30 дней" },
+  { days: 90, label: "90 дней" },
+];
 
 function formatShortDate(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value))) return String(value || "");
@@ -37,13 +30,6 @@ function formatBytes(bytes) {
     index += 1;
   }
   return `${size >= 10 ? Math.round(size) : size.toFixed(1)} ${units[index]}`;
-}
-
-function readableError(error) {
-  const status = error?.response?.status;
-  if (status === 401) return "Сессия истекла. Войдите снова.";
-  if (status === 403) return "Для просмотра базы данных необходимы права администратора.";
-  return error?.response?.data?.detail || error?.message || "Не удалось загрузить обзор базы данных.";
 }
 
 function BreakdownList({ items, emptyText = "Нет данных" }) {
@@ -115,17 +101,25 @@ export default function AdminDatabasePanel() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
+  const [days, setDays] = useState(30);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
     setError("");
-    fetchAdminDatabase(30)
+    fetchAdminDatabase(days)
       .then((result) => { if (active) setData(result); })
-      .catch((err) => { if (active) { setData(null); setError(readableError(err)); } })
+      .catch((err) => {
+        if (!active) return;
+        // Снимок не сбрасываем: при ошибке обновления остаётся последний удачный.
+        setError(adminErrorMessage(err, {
+          forbidden: "Для просмотра базы данных необходимы права администратора.",
+          fallback: "Не удалось загрузить обзор базы данных.",
+        }));
+      })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [revision]);
+  }, [revision, days]);
 
   const totals = data?.totals || {};
   const storage = data?.storage || {};
@@ -137,18 +131,32 @@ export default function AdminDatabasePanel() {
   const engineLabel = storage.engine === "postgresql" ? "PostgreSQL" : storage.engine === "sqlite" ? "SQLite" : (storage.engine || "—");
 
   return (
-    <section className="db" aria-label="База данных проекта">
+    <section className="db" aria-label="База данных проекта" aria-busy={loading}>
       <header className="db-head">
         <div>
           <span className="admin-kicker">Администрирование</span>
           <h1>База данных</h1>
           <p>
             Структура и наполнение хранилища проекта: таблицы, JSON-справочники и
-            динамика за последние 30 дней. Данные только для чтения.
+            динамика за последние {days} дней. Данные только для чтения.
           </p>
         </div>
         <div className="db-actions">
-          {data && <span className="db-stamp">Снимок: {formatDate(data.generated_at)}</span>}
+          <div className="db-segment" role="group" aria-label="Период динамики">
+            {PERIODS.map((option) => (
+              <button
+                key={option.days}
+                type="button"
+                className={`db-segment__btn${days === option.days ? " db-segment__btn--active" : ""}`}
+                aria-pressed={days === option.days}
+                disabled={loading}
+                onClick={() => setDays(option.days)}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          {data && <span className="db-stamp">Снимок: {formatAdminDateTime(data.generated_at)}</span>}
           <button
             type="button"
             className="admin-btn admin-btn--primary"
@@ -262,7 +270,7 @@ export default function AdminDatabasePanel() {
           <article className="db-card db-card--wide">
             <div className="db-card__heading">
               <div>
-                <h2>Динамика за 30 дней</h2>
+                <h2>Динамика за {dynamics.days || days} дней</h2>
                 <p>
                   Новые записи по дням
                   {dynamics.from && dynamics.to
@@ -337,7 +345,7 @@ export default function AdminDatabasePanel() {
                         <td className="db-table__num">
                           <strong>{fmt.format(table.count)}</strong>
                         </td>
-                        <td className="db-table__date">{formatDate(table.last_record_at)}</td>
+                        <td className="db-table__date">{formatAdminDateTime(table.last_record_at)}</td>
                       </tr>
                     ))}
                   </tbody>

@@ -154,7 +154,18 @@
 .admin-documents__file-error { margin: -8px 0 0; color: var(--ad-danger); font-size: 13px; }
 
 .admin-documents__list-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-top: 6px; }
+.admin-documents__list-tools { display: flex; flex: 1; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; min-width: 0; }
+.admin-documents__search { flex: 1 1 220px; max-width: 300px; min-width: 160px; }
 .admin-documents__count { border: 1px solid var(--ad-border); background: var(--ad-soft); border-radius: 999px; padding: 6px 12px; color: var(--ad-ink); font-size: 12px; font-weight: 650; white-space: nowrap; }
+.admin-documents__more { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 12px; margin-top: 2px; color: var(--ad-muted); font-size: 12px; }
+
+/* Скелетоны загрузки: слоты сайта и строки библиотеки. */
+.admin-documents__site-card--skeleton { min-height: 168px; pointer-events: none; }
+.admin-documents__item--skeleton { pointer-events: none; }
+.admin-documents__skeleton-lines { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.admin-documents__skeleton-actions { display: flex; gap: 8px; }
+.admin-documents__site-card--skeleton .admin-documents__skeleton-actions { width: 100%; }
+.admin-documents__site-card--skeleton .admin-documents__skeleton-actions > * { flex: 1; min-width: 0; }
 .admin-documents__empty { display: grid; justify-items: center; gap: 6px; padding: 35px 20px; border-radius: 18px; text-align: center; }
 .admin-documents__empty-icon { width: 50px; height: 50px; border-radius: 14px; margin-bottom: 5px; }
 .admin-documents__empty strong { color: var(--ad-ink); font-size: 15px; }
@@ -397,7 +408,9 @@
   .admin-documents__file-row { align-items: stretch; }
   .admin-documents__pick { width: 100%; }
   .admin-documents__upload-bottom > .admin-documents__button { width: 100%; }
-  .admin-documents__list-heading { align-items: flex-start; }
+  .admin-documents__list-heading { align-items: flex-start; flex-wrap: wrap; }
+  .admin-documents__list-tools { flex: 1 1 100%; justify-content: space-between; }
+  .admin-documents__search { max-width: none; }
   .admin-documents__item { align-items: flex-start; flex-wrap: wrap; }
   .admin-documents__description { flex: 1 1 calc(100% - 65px); }
   .admin-documents__actions { flex: 1 1 100%; }

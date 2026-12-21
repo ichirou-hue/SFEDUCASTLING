@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   listAdminInternalDocuments,
@@ -10,10 +10,13 @@ import {
   uploadAdminSiteDocument,
   resetAdminSiteDocument,
 } from "../api.js";
-import { AdminToastStack, useAdminToasts } from "./AdminUi.jsx";
+import { adminErrorMessage, formatAdminDateTime } from "../adminFormat.js";
+import { AdminToastStack, Skeleton, useAdminToasts } from "./AdminUi.jsx";
 import "./AdminDocumentsPanel.css";
 
-const MAX_FILE_BYTES = 20 * 1024 * 1024;
+const MAX_FILE_MB = 20;
+const MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024;
+const LIBRARY_PAGE_SIZE = 10;
 const SITE_SLOT_LABELS = {
   terms: "Условия использования",
   privacy: "Политика конфиденциальности",
@@ -27,17 +30,64 @@ function fileSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
 }
 
-function formatDate(value) {
-  if (!value) return "—";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("ru-RU");
+function documentsPlural(count) {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return "файл";
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return "файла";
+  return "файлов";
 }
 
-function readableError(error) {
-  if (error?.response?.status === 403) return "Недостаточно прав для работы с документами.";
-  if (error?.response?.status === 401) return "Сессия истекла. Войдите снова.";
-  const detail = error?.response?.data?.detail;
-  return typeof detail === "string" ? detail : (error?.message || "Не удалось выполнить операцию.");
+function documentsErrorMessage(error) {
+  return adminErrorMessage(error, {
+    forbidden: "Недостаточно прав для работы с документами.",
+    fallback: "Не удалось выполнить операцию.",
+  });
+}
+
+/* Скелетоны раздела: карточки слотов сайта и строки библиотеки. */
+function SiteCardsSkeleton() {
+  return (
+    <div className="admin-documents__site-grid" aria-hidden="true">
+      {Array.from({ length: 3 }, (_, index) => (
+        <div key={index} className="admin-documents__site-card admin-documents__site-card--skeleton">
+          <div className="admin-documents__site-card-head">
+            <Skeleton h={42} w={42} />
+            <div className="admin-documents__skeleton-lines">
+              <Skeleton h={14} w="62%" mb={7} />
+              <Skeleton h={11} w="86%" mb={5} />
+              <Skeleton h={11} w="48%" />
+            </div>
+          </div>
+          <Skeleton h={20} w={132} />
+          <div className="admin-documents__skeleton-actions">
+            <Skeleton h={38} w="48%" />
+            <Skeleton h={38} w="48%" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function LibrarySkeleton() {
+  return (
+    <div className="admin-documents__list" aria-hidden="true">
+      {Array.from({ length: 4 }, (_, index) => (
+        <div key={index} className="admin-documents__item admin-documents__item--skeleton">
+          <Skeleton h={45} w={45} />
+          <div className="admin-documents__skeleton-lines">
+            <Skeleton h={14} w="46%" mb={7} />
+            <Skeleton h={11} w="30%" />
+          </div>
+          <div className="admin-documents__skeleton-actions">
+            <Skeleton h={38} w={92} />
+            <Skeleton h={38} w={92} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function DocumentIcon({ size = 22 }) {
@@ -179,11 +229,16 @@ export default function AdminDocumentsPanel() {
   const [siteDocuments, setSiteDocuments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  // busyId - удаление (модалка), downloadingId - скачивание (строка списка).
   const [busyId, setBusyId] = useState(null);
+  const [downloadingId, setDownloadingId] = useState(null);
   const [siteBusy, setSiteBusy] = useState(null);
   const [selectedFile, setSelectedFile] = useState(null);
+  const [libraryQuery, setLibraryQuery] = useState("");
+  const [libraryLimit, setLibraryLimit] = useState(LIBRARY_PAGE_SIZE);
   const [pendingDelete, setPendingDelete] = useState(null);
   const [pendingReset, setPendingReset] = useState(null);
+  const [pendingReplace, setPendingReplace] = useState(null);
   const [modalError, setModalError] = useState("");
   const [preview, setPreview] = useState(null);
   const fileInput = useRef(null);
@@ -193,6 +248,7 @@ export default function AdminDocumentsPanel() {
   const previewRequestRef = useRef(0);
 
   const { toasts, push: pushToast, dismiss: dismissToast } = useAdminToasts();
+  const anyBusy = busy || busyId !== null || downloadingId !== null || siteBusy !== null;
 
   const clearPreviewUrl = useCallback(() => {
     if (previewUrlRef.current) {
@@ -222,7 +278,7 @@ export default function AdminDocumentsPanel() {
       setDocuments(libraryResult.documents || []);
       setSiteDocuments(siteResult.documents || []);
     } catch (err) {
-      pushToast("error", readableError(err));
+      pushToast("error", documentsErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -230,12 +286,14 @@ export default function AdminDocumentsPanel() {
 
   useEffect(() => { loadAll(); }, [loadAll]);
 
-  const confirmOpen = pendingDelete != null || pendingReset != null;
+  const confirmOpen = pendingDelete != null || pendingReset != null || pendingReplace != null;
   const confirmIsBusy = pendingDelete
     ? busyId === pendingDelete.id
     : pendingReset
       ? siteBusy === pendingReset.slot
-      : false;
+      : pendingReplace
+        ? siteBusy === pendingReplace.item.slot
+        : false;
   const modalBusyRef = useRef(false);
   modalBusyRef.current = confirmIsBusy;
 
@@ -253,6 +311,7 @@ export default function AdminDocumentsPanel() {
         event.preventDefault();
         setPendingDelete(null);
         setPendingReset(null);
+        setPendingReplace(null);
         setModalError("");
       }
       if (event.key !== "Tab") return;
@@ -288,9 +347,9 @@ export default function AdminDocumentsPanel() {
 
   const upload = async (event) => {
     event.preventDefault();
-    if (!selectedFile || busy || busyId !== null || siteBusy !== null) return;
+    if (!selectedFile || anyBusy) return;
     if (selectedFile.size > MAX_FILE_BYTES) {
-      pushToast("error", "Файл превышает лимит 20 МБ.");
+      pushToast("error", `Файл превышает лимит ${MAX_FILE_MB} МБ.`);
       return;
     }
     setBusy(true);
@@ -301,15 +360,15 @@ export default function AdminDocumentsPanel() {
       pushToast("success", "Документ успешно загружен.");
       await loadAll();
     } catch (err) {
-      pushToast("error", readableError(err));
+      pushToast("error", documentsErrorMessage(err));
     } finally {
       setBusy(false);
     }
   };
 
   const download = async (doc) => {
-    if (busy || busyId !== null || siteBusy !== null) return;
-    setBusyId(doc.id);
+    if (anyBusy) return;
+    setDownloadingId(doc.id);
     try {
       const blob = await downloadAdminInternalDocument(doc.id);
       const url = URL.createObjectURL(blob);
@@ -321,14 +380,14 @@ export default function AdminDocumentsPanel() {
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
-      pushToast("error", readableError(err));
+      pushToast("error", documentsErrorMessage(err));
     } finally {
-      setBusyId(null);
+      setDownloadingId(null);
     }
   };
 
   const openSitePreview = (item) => {
-    if (busy || busyId !== null || siteBusy !== null) return;
+    if (anyBusy) return;
     previewRequestRef.current += 1;
     clearPreviewUrl();
     setPreview({
@@ -342,7 +401,7 @@ export default function AdminDocumentsPanel() {
   };
 
   const openDocumentPreview = async (doc) => {
-    if (busy || busyId !== null || siteBusy !== null || preview?.status === "loading") return;
+    if (anyBusy || preview?.status === "loading") return;
     const requestId = previewRequestRef.current + 1;
     previewRequestRef.current = requestId;
     clearPreviewUrl();
@@ -370,43 +429,62 @@ export default function AdminDocumentsPanel() {
       }
     } catch (err) {
       if (previewRequestRef.current !== requestId) return;
-      setPreview({ title: doc.filename, status: "error", error: readableError(err) });
+      setPreview({ title: doc.filename, status: "error", error: documentsErrorMessage(err) });
     }
   };
 
-  const replaceSiteDocument = async (item, file) => {
-    if (!file || busy || busyId !== null || siteBusy !== null) return;
+  const validSiteFile = (file) => {
     if (!/\.pdf$/i.test(file.name)) {
       pushToast("error", "Для документа сайта разрешён только PDF.");
-      return;
+      return false;
     }
     if (file.size > MAX_FILE_BYTES) {
-      pushToast("error", "Файл превышает лимит 20 МБ.");
-      return;
+      pushToast("error", `Файл превышает лимит ${MAX_FILE_MB} МБ.`);
+      return false;
     }
+    return true;
+  };
+
+  const uploadSiteDocument = async (item, file) => {
     setSiteBusy(item.slot);
     try {
       await uploadAdminSiteDocument(item.slot, file);
       pushToast("success", `Документ «${item.label}» обновлён.`);
       await loadAll();
     } catch (err) {
-      pushToast("error", readableError(err));
+      pushToast("error", documentsErrorMessage(err));
     } finally {
       setSiteBusy(null);
     }
   };
 
+  // Первая замена слота (поверх встроенного PDF) публикуется сразу.
+  // Перезапись уже загруженного файла - только после подтверждения.
+  const replaceSiteDocument = (item, file) => {
+    if (!file || anyBusy || !validSiteFile(file)) return;
+    if (item.is_custom) {
+      setModalError("");
+      setPendingDelete(null);
+      setPendingReset(null);
+      setPendingReplace({ item, file });
+      return;
+    }
+    uploadSiteDocument(item, file);
+  };
+
   const askDelete = (doc) => {
-    if (busy || busyId !== null || siteBusy !== null) return;
+    if (anyBusy) return;
     setModalError("");
     setPendingReset(null);
+    setPendingReplace(null);
     setPendingDelete(doc);
   };
 
   const askReset = (item) => {
-    if (busy || busyId !== null || siteBusy !== null) return;
+    if (anyBusy) return;
     setModalError("");
     setPendingDelete(null);
+    setPendingReplace(null);
     setPendingReset(item);
   };
 
@@ -414,11 +492,12 @@ export default function AdminDocumentsPanel() {
     if (modalBusyRef.current) return;
     setPendingDelete(null);
     setPendingReset(null);
+    setPendingReplace(null);
     setModalError("");
   };
 
   const confirmDelete = async () => {
-    if (!pendingDelete || busy || busyId !== null || siteBusy !== null) return;
+    if (!pendingDelete || anyBusy) return;
     const doc = pendingDelete;
     setBusyId(doc.id);
     setModalError("");
@@ -429,14 +508,14 @@ export default function AdminDocumentsPanel() {
       await loadAll();
       pushToast("success", "Документ удалён.");
     } catch (err) {
-      setModalError(readableError(err));
+      setModalError(documentsErrorMessage(err));
     } finally {
       setBusyId(null);
     }
   };
 
   const confirmReset = async () => {
-    if (!pendingReset || busy || busyId !== null || siteBusy !== null) return;
+    if (!pendingReset || anyBusy) return;
     const item = pendingReset;
     setSiteBusy(item.slot);
     setModalError("");
@@ -447,13 +526,37 @@ export default function AdminDocumentsPanel() {
       await loadAll();
       pushToast("success", `Документ «${item.label}» возвращён к исходному.`);
     } catch (err) {
-      setModalError(readableError(err));
+      setModalError(documentsErrorMessage(err));
     } finally {
       setSiteBusy(null);
     }
   };
 
-  const anyBusy = busy || busyId !== null || siteBusy !== null;
+  const confirmReplace = async () => {
+    if (!pendingReplace || anyBusy) return;
+    const { item, file } = pendingReplace;
+    setSiteBusy(item.slot);
+    setModalError("");
+    try {
+      await uploadAdminSiteDocument(item.slot, file);
+      setPendingReplace(null);
+      setModalError("");
+      await loadAll();
+      pushToast("success", `Документ «${item.label}» обновлён.`);
+    } catch (err) {
+      setModalError(documentsErrorMessage(err));
+    } finally {
+      setSiteBusy(null);
+    }
+  };
+
+  // Поиск и порционный показ библиотеки: длинный список не рендерится целиком.
+  const filteredDocuments = useMemo(() => {
+    const query = libraryQuery.trim().toLowerCase();
+    if (!query) return documents;
+    return documents.filter((doc) => doc.filename.toLowerCase().includes(query));
+  }, [documents, libraryQuery]);
+  const shownDocuments = filteredDocuments.slice(0, libraryLimit);
 
   return (
     <section className="admin-documents" aria-label="Внутренние документы">
@@ -475,12 +578,12 @@ export default function AdminDocumentsPanel() {
         <div className="admin-documents__list-heading">
           <div>
             <h2 id="admin-site-documents-title">Документы на сайте (футер)</h2>
-            <p>Файлы по ссылкам в футере и при регистрации. Загруженная замена публикуется сразу.</p>
+            <p>Файлы по ссылкам в футере и при регистрации. Замена загруженного PDF требует подтверждения.</p>
           </div>
-          {!loading && <span className="admin-documents__count">PDF · до 20 МБ</span>}
+          {!loading && <span className="admin-documents__count">PDF · до {MAX_FILE_MB} МБ</span>}
         </div>
         {loading && siteDocuments.length === 0 ? (
-          <div className="admin-documents__empty">Загружаем документы сайта…</div>
+          <SiteCardsSkeleton />
         ) : (
           <div className="admin-documents__site-grid">
             {siteDocuments.map((item) => {
@@ -498,7 +601,7 @@ export default function AdminDocumentsPanel() {
                       <strong>{item.label}</strong>
                       <span title={currentName}>{currentName}</span>
                       {item.is_custom && (
-                        <span>{fileSize(item.document.size_bytes)} · {formatDate(item.document.created_at)}</span>
+                        <span>{fileSize(item.document.size_bytes)} · {formatAdminDateTime(item.document.created_at)}</span>
                       )}
                     </div>
                   </div>
@@ -587,12 +690,12 @@ export default function AdminDocumentsPanel() {
           </div>
         </div>
         <div className="admin-documents__upload-bottom">
-          <small id="admin-document-formats">PDF, DOCX, XLSX, PPTX, TXT (UTF-8) · до 20 МБ</small>
+          <small id="admin-document-formats">PDF, DOCX, XLSX, PPTX, TXT (UTF-8) · до {MAX_FILE_MB} МБ</small>
           <button type="submit" className="admin-documents__button admin-documents__button--primary" disabled={!selectedFile || anyBusy || selectedFile.size > MAX_FILE_BYTES}>
             {busy ? "Загружаем…" : "Загрузить документ"}
           </button>
         </div>
-        {selectedFile && selectedFile.size > MAX_FILE_BYTES && <p className="admin-documents__file-error" role="alert">Файл превышает лимит 20 МБ. Выберите другой.</p>}
+        {selectedFile && selectedFile.size > MAX_FILE_BYTES && <p className="admin-documents__file-error" role="alert">Файл превышает лимит {MAX_FILE_MB} МБ. Выберите другой.</p>}
       </form>
 
       <div className="admin-documents__list-heading">
@@ -600,45 +703,83 @@ export default function AdminDocumentsPanel() {
           <h2>Библиотека документов</h2>
           <p>Хранящиеся файлы доступны только администраторам.</p>
         </div>
-        {!loading && <span className="admin-documents__count">{documents.length} {documents.length === 1 ? "файл" : (documents.length % 10 >= 2 && documents.length % 10 <= 4 && (documents.length % 100 < 12 || documents.length % 100 > 14) ? "файла" : "файлов")}</span>}
+        <div className="admin-documents__list-tools">
+          <input
+            type="search"
+            className="admin-search admin-documents__search"
+            placeholder="Поиск по имени файла…"
+            aria-label="Поиск по имени файла"
+            value={libraryQuery}
+            maxLength={200}
+            onChange={(event) => {
+              setLibraryQuery(event.target.value);
+              setLibraryLimit(LIBRARY_PAGE_SIZE);
+            }}
+          />
+          {!loading && (
+            <span className="admin-documents__count">
+              {documents.length} {documentsPlural(documents.length)}
+            </span>
+          )}
+        </div>
       </div>
 
-      {loading ? (
-        <div className="admin-documents__empty">Загружаем документы…</div>
+      {loading && documents.length === 0 ? (
+        <LibrarySkeleton />
       ) : documents.length === 0 ? (
         <div className="admin-documents__empty">
           <div className="admin-documents__empty-icon"><DocumentIcon size={28} /></div>
           <strong>Документов пока нет</strong>
           <p>Загрузите первый файл с помощью формы выше.</p>
         </div>
-      ) : (
-        <div className="admin-documents__list">
-          {documents.map((doc) => (
-            <article key={doc.id} className="admin-documents__item">
-              <div className="admin-documents__item-icon"><DocumentIcon /></div>
-              <div className="admin-documents__description">
-                <strong title={doc.filename}>{doc.filename}</strong>
-                {doc.slot && (
-                  <span className="admin-documents__doc-slot">
-                    Документ сайта · {SITE_SLOT_LABELS[doc.slot] || doc.slot}
-                  </span>
-                )}
-                <span>{fileSize(doc.size_bytes)} · {formatDate(doc.created_at)}</span>
-              </div>
-              <div className="admin-documents__actions">
-                <button type="button" className="admin-documents__button admin-documents__button--outline" disabled={anyBusy || preview?.status === "loading"} onClick={() => openDocumentPreview(doc)}>
-                  Просмотр
-                </button>
-                <button type="button" className="admin-documents__button admin-documents__button--outline" disabled={anyBusy} onClick={() => download(doc)}>
-                  {busyId === doc.id && !pendingDelete && !pendingReset ? "Скачиваем…" : "Скачать"}
-                </button>
-                <button type="button" className="admin-documents__button admin-documents__button--danger" disabled={anyBusy} onClick={() => askDelete(doc)}>
-                  Удалить
-                </button>
-              </div>
-            </article>
-          ))}
+      ) : filteredDocuments.length === 0 ? (
+        <div className="admin-documents__empty">
+          <strong>Ничего не найдено</strong>
+          <p>По запросу «{libraryQuery.trim()}» файлов нет. Измените поиск.</p>
         </div>
+      ) : (
+        <>
+          <div className="admin-documents__list">
+            {shownDocuments.map((doc) => (
+              <article key={doc.id} className="admin-documents__item">
+                <div className="admin-documents__item-icon"><DocumentIcon /></div>
+                <div className="admin-documents__description">
+                  <strong title={doc.filename}>{doc.filename}</strong>
+                  {doc.slot && (
+                    <span className="admin-documents__doc-slot">
+                      Документ сайта · {SITE_SLOT_LABELS[doc.slot] || doc.slot}
+                    </span>
+                  )}
+                  <span>{fileSize(doc.size_bytes)} · {formatAdminDateTime(doc.created_at)}</span>
+                </div>
+                <div className="admin-documents__actions">
+                  <button type="button" className="admin-documents__button admin-documents__button--outline" disabled={anyBusy || preview?.status === "loading"} onClick={() => openDocumentPreview(doc)}>
+                    Просмотр
+                  </button>
+                  <button type="button" className="admin-documents__button admin-documents__button--outline" disabled={anyBusy} onClick={() => download(doc)}>
+                    {downloadingId === doc.id ? "Скачиваем…" : "Скачать"}
+                  </button>
+                  <button type="button" className="admin-documents__button admin-documents__button--danger" disabled={anyBusy} onClick={() => askDelete(doc)}>
+                    Удалить
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+          {shownDocuments.length < filteredDocuments.length && (
+            <div className="admin-documents__more">
+              <span>Показано {shownDocuments.length} из {filteredDocuments.length}</span>
+              <button
+                type="button"
+                className="admin-documents__button admin-documents__button--outline"
+                disabled={anyBusy}
+                onClick={() => setLibraryLimit((value) => value + LIBRARY_PAGE_SIZE)}
+              >
+                Показать ещё
+              </button>
+            </div>
+          )}
+        </>
       )}
 
       {confirmOpen && createPortal(
@@ -661,16 +802,28 @@ export default function AdminDocumentsPanel() {
             </div>
             <div className="admin-documents__modal-eyebrow">ПОДТВЕРЖДЕНИЕ ДЕЙСТВИЯ</div>
             <h2 id="admin-document-confirm-title">
-              {pendingDelete ? "Удалить документ?" : "Вернуть исходный документ?"}
+              {pendingDelete
+                ? "Удалить документ?"
+                : pendingReset
+                  ? "Вернуть исходный документ?"
+                  : "Заменить документ на сайте?"}
             </h2>
             <p id="admin-document-confirm-description">
               {pendingDelete
                 ? "Документ будет безвозвратно удалён из внутренней библиотеки GigaChess."
-                : "Загруженная замена будет удалена. На сайте снова будет открываться встроенный PDF."}
+                : pendingReset
+                  ? "Загруженная замена будет удалена. На сайте снова будет открываться встроенный PDF."
+                  : `Текущий файл «${pendingReplace.item.document.filename}» будет заменён новым PDF. Прежняя версия будет удалена.`}
             </p>
             <div className="admin-documents__modal-file">
               <DocumentIcon size={19} />
-              <strong>{pendingDelete ? pendingDelete.filename : pendingReset.document.filename}</strong>
+              <strong>
+                {pendingDelete
+                  ? pendingDelete.filename
+                  : pendingReset
+                    ? pendingReset.document.filename
+                    : pendingReplace.file.name}
+              </strong>
             </div>
             {modalError && <p className="admin-documents__modal-error" role="alert">{modalError}</p>}
             <div className="admin-documents__modal-actions">
@@ -679,9 +832,13 @@ export default function AdminDocumentsPanel() {
                 <button type="button" className="admin-documents__button admin-documents__button--modal-delete" onClick={confirmDelete} disabled={confirmIsBusy}>
                   {confirmIsBusy ? "Удаляем…" : "Удалить документ"}
                 </button>
-              ) : (
+              ) : pendingReset ? (
                 <button type="button" className="admin-documents__button admin-documents__button--modal-delete" onClick={confirmReset} disabled={confirmIsBusy}>
                   {confirmIsBusy ? "Возвращаем…" : "Вернуть исходный"}
+                </button>
+              ) : (
+                <button type="button" className="admin-documents__button admin-documents__button--modal-delete" onClick={confirmReplace} disabled={confirmIsBusy}>
+                  {confirmIsBusy ? "Загружаем…" : "Заменить PDF"}
                 </button>
               )}
             </div>

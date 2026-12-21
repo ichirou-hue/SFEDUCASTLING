@@ -40,6 +40,13 @@
   background: var(--adm-surface);
 }
 
+/* Обёртка активной вкладки (role="tabpanel"): сохраняет вертикальные отступы секции. */
+.admin-page .logs-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
 .admin-page .logs-source__btn {
   min-height: 38px;
   padding: 8px 14px;
