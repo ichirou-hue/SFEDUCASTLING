@@ -3155,6 +3155,13 @@ def _merge_extra_tasks(lessons_by_module: dict[str, list[dict]]) -> None:
                     filtered.append(task)
                 unique = filtered
 
+            # Seed updates by (lesson_id, sort_order). Keep the existing extra
+            # exercises in their original slots so attempts stay with the same task.
+            stars = [task for task in unique if task["task_type"] == "collect_stars"]
+            if stars:
+                unique = [task for task in unique if task["task_type"] != "collect_stars"]
+                unique.extend({**task, "sort_order": None} for task in stars)
+
             last_order = max(
                 (task.get("sort_order") or 0 for task in unique), default=0
             )

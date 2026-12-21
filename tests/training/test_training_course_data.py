@@ -340,3 +340,10 @@ def test_opening_branch_tasks_follow_intro(lesson):
 
         # Задания ветки сгруппированы и не пересекаются с общей линией.
         assert all(task["sort_order"] >= 100 for task in branch_tasks)
+
+
+def test_new_star_tasks_preserve_existing_piece_movement_attempts():
+    lesson = next(item for item in LESSONS_BY_MODULE["pieces"] if item["slug"] == "piece-movement")
+    tasks = lesson["tasks"]
+    assert [task["sort_order"] for task in tasks[:12]] == list(range(1, 13))
+    assert [task["sort_order"] for task in tasks if task["task_type"] == "collect_stars"] == list(range(13, 19))
