@@ -4,6 +4,7 @@ import { Chessboard } from "react-chessboard";
 import { useLocation, useNavigate } from "react-router-dom";
 import { cancelRoom, connectRoom, createRoom, getRoom } from "../pvpApi.js";
 import { getAccessToken } from "../api.js";
+import { buildPgn } from "../pgn.js";
 import PlayModeSwitcher from "./PlayModeSwitcher.jsx";
 import PvpResult from "./PvpResult.jsx";
 import PvpLobby from "./PvpLobby.jsx";
@@ -47,6 +48,25 @@ const LIGHT_SQUARE_STYLE = {
   backgroundSize: "cover",
   backgroundRepeat: "no-repeat",
   backgroundColor: "rgba(255, 255, 255, 0.75)",
+};
+
+// Дата PGN в формате YYYY.MM.DD по местному времени.
+function pgnDate() {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}.${month}.${day}`;
+}
+
+const downloadPgn = (name, text) => {
+  const url = URL.createObjectURL(new Blob([text], { type: "application/x-chess-pgn" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 };
 
 function clockLabel(seconds) {
@@ -390,6 +410,25 @@ export default function PvpPage({ user, onRegister, active = true }) {
   const isHost = room?.host_id === user?.id;
   const drawFromOpponent = myColor && room?.draw_offered_by && room.draw_offered_by !== user?.id;
   const drawFromMe = room?.draw_offered_by === user?.id;
+  // PGN завершённой комнаты: сервер отдаёт ходы в SAN, имена игроков и
+  // результат, поэтому на клиенте ничего не восстанавливаем.
+  const saveRoomPgn = () => {
+    if (!room) return;
+    const text = buildPgn({
+      headers: {
+        Event: "SFEDUCASTLING",
+        Date: pgnDate(),
+        White: room.white_player?.display_name,
+        Black: room.black_player?.display_name,
+        Result: room.result,
+        TimeControl: `${room.time_control}+${room.increment}`,
+      },
+      sanMoves: room.moves,
+      result: room.result,
+    });
+    downloadPgn(`pvp-${room.game_id}.pgn`, text);
+    setNotice("Файл PGN сохранён.");
+  };
   const rematchFromMe = room?.rematch_offered_by === user?.id;
   const rematchIncoming = myColor && room?.rematch_offered_by && !rematchFromMe;
   const undoIncoming = myColor && room?.takeback_by != null && room.takeback_by !== user.id;
@@ -517,6 +556,7 @@ export default function PvpPage({ user, onRegister, active = true }) {
               </button>}
             {rematchIncoming && <button className="pvp-secondary" disabled={!socketConnected} onClick={() => send("rematch_decline")}>Отклонить</button>}
           </div>}
+          {room.game_over && <button type="button" className="pvp-secondary" onClick={saveRoomPgn} disabled={!room.moves?.length}>Скачать PGN</button>}
           <button className="pvp-text-button" onClick={() => resetToLobby()}>{room.game_over ? "Новая комната" : "← Вернуться в лобби"}</button>
         </>}
         {error && <div className="pvp-error" role="alert"><span>{error}</span>{room && !socketConnected && <button type="button" onClick={() => void openRoom(room.game_id).catch((reason) => setError(reason.message || "Не удалось подключиться к комнате"))}>Подключиться снова</button>}</div>}
