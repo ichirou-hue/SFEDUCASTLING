@@ -2,7 +2,7 @@
 
 import asyncio
 import pytest
-from datetime import UTC, datetime, timedelta  # добавлен импорт
+from datetime import UTC, datetime, timedelta
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 
@@ -43,7 +43,7 @@ def cleanup():
 
 def _register(cleanup) -> tuple[str, int]:
     """Регистрирует нового пользователя и возвращает (token, user_id)."""
-    import uuid  # добавлен импорт
+    import uuid
 
     login = cleanup(f"leader_{uuid.uuid4().hex[:8]}")
     r = client.post("/api/auth/register", json={"login": login, "password": "TestPass123!"})
@@ -64,7 +64,7 @@ def _create_puzzle_attempts(user_id: int, count: int, correct: bool = True, *, w
 
     for i in range(count):
         attempt_id = str(_uuid.uuid4())
-        created = datetime.now(UTC)
+        created = datetime.now(UTC).replace(tzinfo=None)
         if week_only:
             # Сдвигаем назад ровно на 10 дней, чтобы помещалось в 7-дневное окно
             created = created - timedelta(days=10)
@@ -194,7 +194,7 @@ class TestLeaderboardBoard:
                         user_id=user_id,
                         puzzle_id=f"puzzle_{i}",
                         correct=True,
-                        created_at=datetime.now(UTC) - timedelta(days=20 - i),
+                        created_at=datetime.now(UTC).replace(tzinfo=None) - timedelta(days=20 - i),
                     ))
                 # 2 попытки за последние 7 дней
                 for i in range(2):
@@ -202,7 +202,7 @@ class TestLeaderboardBoard:
                         user_id=user_id,
                         puzzle_id=f"puzzle_week_{i}",
                         correct=True,
-                        created_at=datetime.now(UTC) - timedelta(days=3 - i),
+                        created_at=datetime.now(UTC).replace(tzinfo=None) - timedelta(days=3 - i),
                     ))
                 await db.commit()
 
