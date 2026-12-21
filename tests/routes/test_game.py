@@ -572,6 +572,32 @@ class TestFinishGame:
         assert resp.status_code == 200
         assert resp.json()["ok"] is True
 
+    @pytest.mark.asyncio
+    async def test_start_fen_is_forwarded_to_recorder(self):
+        """Партия из загруженного FEN: без start_fen фон проиграет ходы не с той позиции."""
+        import backend.api_gateway.routes.game as game_routes
+        from backend.api_gateway.models import FinishGameRequest
+        from fastapi import BackgroundTasks
+
+        start_fen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
+        tasks = BackgroundTasks()
+        before = len(tasks.tasks)
+
+        await game_routes.finish_game(
+            FinishGameRequest(moves=["g1f3"], start_fen=start_fen),
+            background_tasks=tasks, user=None, db=None,
+        )
+
+        assert len(tasks.tasks) == before + 1
+        assert tasks.tasks[-1].kwargs["start_fen"] == start_fen
+
+    def test_invalid_start_fen_returns_422(self):
+        resp = client.post(
+            "/api/game/finish",
+            json={"moves": [], "start_fen": "не позиция"},
+        )
+        assert resp.status_code == 422
+
     def test_invalid_player_color(self):
         resp = client.post(
             "/api/game/finish",

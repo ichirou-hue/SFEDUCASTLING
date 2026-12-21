@@ -29,7 +29,22 @@ from backend.models.game import Game, GameMove
 SEARCH_MS = 500
 
 
-def _classify_game(moves: list[str]) -> list[dict]:
+def _start_board(start_fen: str | None) -> chess.Board:
+    """Доска с начальной позиции партии, при невалидном FEN - стандартная.
+
+    FEN приходит от клиента и мог сохраниться битым: запись партии не
+    должна теряться из-за одной строки, поэтому мусор молча откатывается
+    на стандартную расстановку.
+    """
+    if start_fen:
+        try:
+            return chess.Board(start_fen)
+        except ValueError as exc:
+            print(f"[Game analysis] Invalid start FEN; using standard position: {exc}")
+    return chess.Board()
+
+
+def _classify_game(moves: list[str], start_fen: str | None = None) -> list[dict]:
     """Проигрывает партию и оценивает каждый ход.
 
     Оценка берётся один раз на позицию: стартовая позиция, затем позиция
@@ -40,7 +55,7 @@ def _classify_game(moves: list[str]) -> list[dict]:
         Список записей ходов: fen, uci, san, turn, classification,
         ev_before, ev_after (сантипешки от лица белых), mate.
     """
-    board = chess.Board()
+    board = _start_board(start_fen)
     try:
         engine = ensure_stockfish()
     except Exception as exc:
@@ -116,12 +131,20 @@ async def record_game(
     status: str,
     white: str = "player",
     black: str = "AI",
+    start_fen: str | None = None,
 ) -> None:
-    """Создаёт Game + GameMove в БД. Идемпотентна для пустого списка ходов."""
+    """Создаёт Game + GameMove в БД. Идемпотентна для пустого списка ходов.
+
+    ``start_fen`` - позиция, с которой начата партия (партия из FEN или
+    линии дебюта). Ходы проигрываются с неё.
+    """
     if not moves:
         return
 
-    classified = await run_in_threadpool(_classify_game, moves)
+    if start_fen:
+        classified = await run_in_threadpool(_classify_game, moves, start_fen)
+    else:
+        classified = await run_in_threadpool(_classify_game, moves)
 
     async with async_session_factory() as db:
         game = Game(

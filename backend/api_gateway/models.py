@@ -189,6 +189,9 @@ class FinishGameRequest(BaseModel):
         status: Статус окончания ("checkmate", "stalemate", "draw", ...).
         player_color: Сторона игрока ("w" или "b"). Нужна, чтобы сохранить
             партию с корректными именами белых/чёрных (игрок vs AI).
+        start_fen: Позиция, с которой начата партия, если это не
+            стандартная расстановка. По ней фоновая запись проигрывает
+            ходы, иначе партия из FEN не разбирается.
     """
 
     moves: list[str] = Field(default_factory=list, max_length=600)
@@ -198,6 +201,14 @@ class FinishGameRequest(BaseModel):
     result: str = "*"
     status: str = "playing"
     player_color: str = "w"
+    start_fen: str | None = None
+
+    @field_validator("start_fen")
+    @classmethod
+    def start_fen_must_be_valid(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        return validate_fen(v)
 
     @field_validator("engine")
     @classmethod
