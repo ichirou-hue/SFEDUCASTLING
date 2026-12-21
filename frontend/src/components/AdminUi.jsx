@@ -333,10 +333,11 @@ export function UsersSkeleton() {
         {Array.from({ length: 8 }, (_, rowIndex) => (
           <div key={rowIndex} className="admin-skeleton-row">
             <Skeleton h={14} w="4%" />
-            <Skeleton h={14} w="24%" />
-            <Skeleton h={14} w="12%" />
-            <Skeleton h={14} w="17%" />
+            <Skeleton h={14} w="22%" />
+            <Skeleton h={14} w="10%" />
+            <Skeleton h={14} w="13%" />
             <Skeleton h={14} w="15%" />
+            <Skeleton h={14} w="13%" />
           </div>
         ))}
       </section>

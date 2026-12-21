@@ -87,30 +87,19 @@ function platformLabel(platform) {
   return platform === "chesscom" ? "Chess.com" : "Lichess";
 }
 
-function compactRatings(accounts = []) {
-  return accounts
-    .filter((account) => account.rating != null)
-    .map((account) => `${account.platform === "chesscom" ? "C" : "L"} ${account.rating}`)
-    .join(" · ");
+/* Привязанные внешние аккаунты, у которых вообще есть рейтинг. */
+function externalRatings(user) {
+  return (user.chess_accounts || []).filter((account) => account.rating != null);
 }
 
-/*
- * Ячейка «Рейтинг»: внешние рейтинги + внутриигровой Elo платформы.
- * Черта - только когда нет ни одного из них: раньше «—» означала
- * «нет chess.com/lichess» и появлялась даже при наличии Elo («— · 1540»).
- */
-function ratingCellValue(user) {
-  const external = compactRatings(user.chess_accounts);
-  if (external) {
-    return user.elo != null ? `${external} · ${user.elo}` : external;
-  }
-  return user.elo != null ? String(user.elo) : "—";
+function externalPlatformLetter(platform) {
+  return platform === "chesscom" ? "C" : "L";
 }
 
-function ratingCellTitle(user) {
-  const external = compactRatings(user.chess_accounts);
-  if (external) return external;
-  return user.elo != null ? "Нет внешних рейтингов" : "Нет данных";
+/* Сортировка внешней колонки - по лучшему из рейтингов; без внешних - в конец. */
+function maxExternalRating(user) {
+  const ratings = externalRatings(user).map((account) => Number(account.rating));
+  return ratings.length ? Math.max(...ratings) : -1;
 }
 
 function chessProfileUrl(account) {
@@ -186,10 +175,12 @@ const PAGE_SIZE_OPTIONS = [
 ];
 
 // Колонки таблицы; asc - направление сортировки по первому клику на шапку.
+// Elo платформы (внутриигровой) и внешние рейтинги - отдельные колонки.
 const TABLE_COLUMNS = [
   { field: "login", label: "Логин", asc: true },
   { field: "role", label: "Роль", asc: true },
-  { field: "elo", label: "Рейтинг", asc: false },
+  { field: "elo", label: "Elo платформы", asc: false },
+  { field: "external", label: "Внешние рейтинги", asc: false },
   { field: "skill", label: "Уровень", asc: false },
   { field: "created", label: "Регистрация", asc: false },
 ];
@@ -202,6 +193,8 @@ function compareUsers(a, b, field) {
       return String(a.role).localeCompare(String(b.role), "ru");
     case "elo":
       return (a.elo ?? -1) - (b.elo ?? -1);
+    case "external":
+      return maxExternalRating(a) - maxExternalRating(b);
     case "skill":
       // Уровень навыка, при равенстве - выше рейтинг теста.
       return (a.skill_band ?? 0) - (b.skill_band ?? 0) || (a.elo ?? -1) - (b.elo ?? -1);
@@ -430,7 +423,7 @@ export default function AdminUsersPanel({ user, onUserChange }) {
   // Разделитель «;» и BOM - чтобы Excel с русской локалью открывал файл сразу.
   const exportCsv = () => {
     if (visibleUsers.length === 0) return;
-    const header = ["ID", "Логин", "Роль", "Elo", "Уровень навыка", "Регистрация", "Шахматные аккаунты"];
+    const header = ["ID", "Логин", "Роль", "Elo платформы", "Уровень навыка", "Регистрация", "Шахматные аккаунты"];
     const rows = visibleUsers.map((u) => [
       u.id,
       u.login,
@@ -618,6 +611,7 @@ export default function AdminUsersPanel({ user, onUserChange }) {
                       ) : (
                         shownUsers.map((u, index) => {
                           const isSelected = hasSelection && selectedId === u.id;
+                          const external = externalRatings(u);
                           return (
                             <tr
                               key={u.id}
@@ -644,11 +638,27 @@ export default function AdminUsersPanel({ user, onUserChange }) {
                                   {roleLabel(u.role)}
                                 </span>
                               </td>
-                              <td
-                                className="admin-table__cell-muted"
-                                title={ratingCellTitle(u)}
-                              >
-                                {ratingCellValue(u)}
+                              <td className="admin-table__cell-muted" title="Внутриигровой Elo по тесту">
+                                {u.elo != null ? u.elo : "—"}
+                              </td>
+                              <td className="admin-table__cell-external">
+                                {external.length === 0 ? (
+                                  <span className="admin-table__cell-muted" title="Нет внешних рейтингов">—</span>
+                                ) : (
+                                  <span className="admin-rating-chips">
+                                    {external.map((account) => (
+                                      <span
+                                        key={`${account.platform}-${account.rating_type || account.username || ""}`}
+                                        className="admin-rating-chip"
+                                        title={`${platformLabel(account.platform)}${account.username ? ` · ${account.username}` : ""}${account.rating_type ? ` · ${account.rating_type}` : ""}`}
+                                      >
+                                        <b aria-hidden="true">{externalPlatformLetter(account.platform)}</b>
+                                        <span className="admin-sr-only">{platformLabel(account.platform)}:</span>
+                                        {account.rating}
+                                      </span>
+                                    ))}
+                                  </span>
+                                )}
                               </td>
                               <td className="admin-table__cell-skill">
                                 {SKILL_LEVEL_LABELS[u.skill_band] || "Не определён"}

@@ -497,14 +497,15 @@
   border: 1px solid var(--adm-border);
   border-radius: 13px;
   background: var(--adm-solid);
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 
 .admin-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
-  min-width: 780px;
+  min-width: 860px;
 }
 
 .admin-table thead th {
@@ -643,6 +644,51 @@
 .admin-table__cell-muted {
   color: var(--adm-muted);
   font-variant-numeric: tabular-nums;
+}
+
+/* Внешние рейтинги: чипы C/L с рейтингом с chess.com/lichess. */
+.admin-table__cell-external {
+  white-space: nowrap;
+}
+
+.admin-rating-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  vertical-align: middle;
+}
+
+.admin-rating-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border: 1px solid var(--adm-border);
+  border-radius: 999px;
+  background: var(--adm-soft);
+  color: var(--adm-muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+
+.admin-rating-chip b {
+  font-weight: 750;
+  color: var(--adm-icon);
+}
+
+/* Универсальный sr-only для админки (подписи платформ у чипов и т.п.). */
+.admin-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .admin-table__cell-skill {
@@ -1239,7 +1285,9 @@ a.admin-player-account__name:hover {
 
   /* На узких экранах менее важные колонки прячем. */
   .admin-table thead th[data-col="skill"],
-  .admin-table__cell-skill {
+  .admin-table__cell-skill,
+  .admin-table thead th[data-col="external"],
+  .admin-table__cell-external {
     display: none;
   }
 }

@@ -23,6 +23,20 @@ const LEARNER = {
   elo: 1200,
   skill_band: 1,
   created_at: '2026-03-10T10:00:00Z',
+  chess_accounts: [
+    { platform: 'chesscom', username: 'learner_cc', rating: 2100, rating_type: 'rapid' },
+    { platform: 'lichess', username: 'learner_li', rating: 1500, rating_type: 'blitz' },
+  ],
+};
+
+const NO_EXTERNAL = {
+  id: 3,
+  login: 'puzzle_only',
+  role: 'learner',
+  is_admin: false,
+  elo: 1700,
+  skill_band: 2,
+  created_at: '2026-03-12T10:00:00Z',
   chess_accounts: [],
 };
 
@@ -203,7 +217,7 @@ async function mockAdminApi(page, { siteDocuments = SITE_DOCUMENT_SLOTS } = {}) 
 
     if (path === '/api/auth/me') return json({ user: ADMIN_USER });
     if (path === '/api/auth/activity') return json({ ok: true });
-    if (path === '/api/admin/users' && request.method() === 'GET') return json({ users: [ADMIN_USER, LEARNER] });
+    if (path === '/api/admin/users' && request.method() === 'GET') return json({ users: [ADMIN_USER, LEARNER, NO_EXTERNAL] });
     if (path === '/api/admin/users/2') return json({ user: LEARNER });
     if (path === '/api/admin/users/2/stats') {
       return json({
@@ -272,6 +286,39 @@ test('admin sections render without runtime errors', async ({ page }) => {
     await expect(page.getByText(section.extra).first()).toBeVisible();
   }
   expect(errors).toEqual([]);
+});
+
+test('users table splits platform Elo and external ratings with sorting', async ({ page }, testInfo) => {
+  await seedAdminSession(page);
+  await mockAdminApi(page);
+
+  await page.goto('/admin');
+  await expect(page.getByRole('button', { name: /^Elo платформы/ })).toBeVisible();
+
+  if (testInfo.project.name === "mobile") {
+    // На узких экранах внешняя колонка скрыта (как и «Уровень»), как и задумано адаптивом.
+    await expect(page.locator('thead th[data-col="external"]')).toBeHidden();
+    await expect(page.locator('td.admin-table__cell-external').first()).toBeHidden();
+    return;
+  }
+
+  await expect(page.getByRole('button', { name: /^Внешние рейтинги/ })).toBeVisible();
+
+  const learnerRow = page.locator('tr[data-admin-user="2"]');
+  await expect(learnerRow.locator('.admin-rating-chip')).toHaveCount(2);
+  await expect(learnerRow).toContainText('2100');
+  await expect(learnerRow).toContainText('1500');
+
+  const rowIds = () =>
+    page
+      .locator('tbody tr[data-admin-user]')
+      .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-admin-user')));
+  expect(await rowIds()).toEqual(['1', '2', '3']);
+
+  await page.getByRole('button', { name: /^Внешние рейтинги/ }).click();
+  await expect.poll(rowIds).toEqual(['2', '1', '3']);
+  await page.getByRole('button', { name: /^Внешние рейтинги/ }).click();
+  await expect.poll(rowIds).toEqual(['3', '1', '2']);
 });
 
 test('admin database period switch requests the chosen window', async ({ page }) => {
