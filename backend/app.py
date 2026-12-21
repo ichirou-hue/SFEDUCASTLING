@@ -11,6 +11,7 @@ install_safe_log_redaction()  # Avoid leaking secrets during engine setup
 from backend.api_gateway.security_headers import SecurityHeadersMiddleware
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
@@ -115,6 +116,12 @@ app.add_middleware(
 
 # Apply to every HTTP response (including CORS preflight and SPA files).
 app.add_middleware(SecurityHeadersMiddleware)
+
+# Сжатие ответов. База дебютов отдаётся одним JSON на 3.5 МБ, а
+# разбор партии на 60 ходов легко переходит 100 КБ: без gzip страница
+# ждёт сеть, а не расчёт. Мелкие ответы (health, ошибки) не сжимаются
+# из-за порога, потоковые ответы (SSE) middleware пропускает.
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
 
 # Подключаем маршруты, разбитые по доменам
 app.include_router(game_router)
