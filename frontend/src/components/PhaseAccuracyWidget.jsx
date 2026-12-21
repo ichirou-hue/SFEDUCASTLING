@@ -50,7 +50,7 @@ function insightFor(phases, gamesAnalyzed) {
   if (!sampled.length) {
     const hasAny = phases.some((phase) => phase.moves_evaluated > 0);
     return hasAny
-      ? "Пока мало ходов вне решённых позиций: когда партия уже выиграна или проиграна, качество хода ни о чём не говорит, поэтому такие ходы не учитываются."
+      ? "Пока мало ходов вне решённых позиций: когда партия уже выиграна или проиграна, качество хода ни о чём не говорит, поэтому такие ходы оцениваются по потере в сантипешках и меньше влияют на процент."
       : "Оценки ходов пока не готовы или отсутствуют. Обновите профиль после анализа партии.";
   }
   const strongest = [...sampled].sort((a, b) => b.accuracy_percent - a.accuracy_percent)[0];
@@ -70,10 +70,9 @@ function pluralize(count, forms) {
 }
 
 /*
- * Подпись к этапу. Точность строится только по ходам вне решённых позиций,
- * поэтому показывать рядом с прочерком общее число оценённых ходов нельзя:
- * у этапа может быть 30 оценок и ни одного хода, где качество игры что-то
- * решало.
+ * Подпись к этапу. В решённых позициях ход оценивается по потере
+ * в сантипешках и весит меньше, поэтому рядом с процентом показываем
+ * именно число ходов, попавших в расчёт, а не все оценки этапа.
  */
 function scoredLabel(phase) {
   if (phase.accuracy_percent != null) {
@@ -394,13 +393,18 @@ export default function PhaseAccuracyWidget() {
             <span>{selected.moves_without_eval > 0
               ? `${selected.moves_without_eval} ходов без оценки`
               : selected.moves_decided > 0
-                ? `${selected.moves_decided} ходов в решённых позициях не учтены`
+                ? `${selected.moves_decided} ходов в решённых позициях оценены по потере в сантипешках`
                 : `${selected.moves_total} ходов игрока`}</span>
           </div>
           <div className="phase-accuracy__errors">
             <ErrorCount count={selectedErrors.inaccuracy || 0} forms={{ one: "неточность", few: "неточности", many: "неточностей" }} tone="soft" />
             <ErrorCount count={selectedErrors.mistake || 0} forms={{ one: "ошибка", few: "ошибки", many: "ошибок" }} tone="medium" />
             <ErrorCount count={selectedErrors.blunder || 0} forms={{ one: "грубая ошибка", few: "грубые ошибки", many: "грубых ошибок" }} tone="strong" />
+            {selected.errors_per_100_moves != null && (
+              <span className="phase-accuracy__error phase-accuracy__error--soft">
+                ошибок на 100 ходов: <strong>{selected.errors_per_100_moves}</strong>
+              </span>
+            )}
           </div>
         </div>
       )}
