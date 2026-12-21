@@ -54,6 +54,13 @@ test('legacy PvP route opens the human mode in the shared play screen', async ({
   await page.goto('/pvp');
   await expect(page).toHaveURL(/\/play\?mode=human$/);
   await expect(page.getByRole('heading', { name: /Партия с другом/ })).toBeVisible();
+  const heading = await page.locator('.pvp-heading h1').boundingBox();
+  const picker = await page.locator('.pvp-topline .play-mode-picker__options').boundingBox();
+  const center = await page.evaluate(() => document.documentElement.clientWidth / 2);
+  for (const box of [heading, picker]) {
+    expect(Math.abs(box.x + box.width / 2 - center)).toBeLessThan(2);
+  }
+  expect(picker.y).toBeGreaterThan(heading.y + heading.height);
   await expect(page.getByText('GIGACHESS · ИГРА ВДВОЁМ')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Игра' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'С человеком' })).toHaveAttribute('aria-pressed', 'true');

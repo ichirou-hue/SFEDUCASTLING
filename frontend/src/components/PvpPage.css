@@ -9,13 +9,20 @@
   min-height: calc(100vh - 78px);
   padding: clamp(12px, 1vw, 16px) clamp(12px, 1.4vw, 28px) 24px;
 }
-.pvp-topline { align-items: center; display: flex; gap: clamp(16px, 2vw, 28px); justify-content: space-between; margin: 0 auto 12px; max-width: calc(var(--pvp-board-size) + 2 * var(--pvp-card-pad) + 2px + var(--pvp-panel-width) + var(--pvp-layout-gap)); width: 100%; }
-.pvp-topline .play-mode-picker { flex: 0 0 var(--pvp-panel-width); margin: 0; max-width: 100%; padding: 0; }
-.pvp-heading { flex: 1 1 auto; margin: 0; max-width: 1760px; min-width: 0; text-align: left; width: 100%; }
-.pvp-heading h1 { font-family: var(--font-display); font-size: clamp(26px, 2.4vw, 38px); font-weight: 400; letter-spacing: 0; line-height: 1.05; margin: 0 0 5px; }
+.pvp-topline {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  margin: 0 auto 14px;
+  width: min(100%, 390px);
+  text-align: center;
+}
+.pvp-topline .play-mode-picker { margin: 0; max-width: 100%; padding: 0; }
+.pvp-heading { min-width: 0; text-align: center; }
+.pvp-heading h1 { font-family: var(--font-display); font-size: clamp(26px, 2.4vw, 38px); font-weight: 400; letter-spacing: 0; line-height: 1.05; margin: 0; }
 .pvp-heading h1 em { color: #a67e32; font-style: normal; }
 .pvp-heading p { color: var(--sf-muted, rgba(246,244,239,.7)); font-size: 12px; margin: 0 0 0 auto; max-width: 560px; }
-.pvp-topline, .pvp-layout { --pvp-card-pad: clamp(10px, 1vw, 18px); --pvp-layout-gap: clamp(12px, 1.2vw, 24px); --pvp-panel-width: clamp(316px, 25vw, 376px); }
+.pvp-layout { --pvp-card-pad: clamp(10px, 1vw, 18px); --pvp-layout-gap: clamp(12px, 1.2vw, 24px); --pvp-panel-width: clamp(316px, 25vw, 376px); }
 .pvp-layout { align-items: stretch; display: grid; gap: var(--pvp-layout-gap); grid-template-columns: minmax(0, 1fr) var(--pvp-panel-width); margin: 0 auto; max-width: min(1760px, calc(var(--pvp-board-size, 740px) + 2 * var(--pvp-card-pad) + 2px + var(--pvp-panel-width) + var(--pvp-layout-gap))); width: 100%; }
 .pvp-layout.has-room { align-items: stretch; }
 .pvp-board-card, .pvp-panel { background: var(--sf-surface, rgba(9,24,27,.96)); border: 1px solid var(--sf-line-strong, rgba(213,180,118,.5)); border-radius: 20px; box-shadow: 0 20px 52px rgba(0,0,0,.32); min-height: 0; min-width: 0; padding: var(--pvp-card-pad); }
@@ -94,9 +101,6 @@
 
 @media (max-width: 760px) {
   .pvp-page { background-attachment: scroll; padding: 18px 12px calc(var(--mobile-footer-clearance, 84px) + 24px); }
-  .pvp-topline { align-items: stretch; flex-direction: column; gap: 0; margin-bottom: 10px; max-width: none; }
-  .pvp-topline .play-mode-picker { flex-basis: auto; margin-bottom: 11px; max-width: none; padding: 9px 0 0; }
-  .pvp-heading { flex: none; padding: 0 4px; text-align: center; }
   .pvp-heading p { margin-left: auto; margin-right: auto; }
   .pvp-heading h1 { font-size: clamp(23px, 6vw, 30px); }
   .pvp-layout { grid-template-columns: minmax(0,1fr); gap: 12px; }
@@ -163,7 +167,6 @@
 :root[data-theme="light"] .pvp-waiting-help p { color: #d3ded9; }
 @media (max-width: 760px) {
   .pvp-panel button { min-height: 42px; }
-  .pvp-topline .play-mode-picker { margin-bottom: 0; }
 }
 
 .pvp-layout.has-room .pvp-board-card { align-self: start; }
@@ -174,4 +177,12 @@
 @media (max-width: 760px) {
   .pvp-panel .pvp-moves { order: 1; }
   .pvp-panel .pvp-error { order: -1; }
+}
+
+@media (min-width: 761px) and (max-height: 800px) {
+  .pvp-page { padding-block: 10px 12px; }
+  .pvp-topline { gap: 6px; margin-bottom: 10px; }
+  .pvp-heading h1 { font-size: 26px; }
+  .pvp-topline .play-mode-picker__button { min-height: 34px; padding-block: 5px; }
+  .pvp-layout.has-room:has(.pvp-code-grid) .pvp-panel { gap: 8px; }
 }
