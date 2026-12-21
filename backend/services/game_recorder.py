@@ -25,6 +25,26 @@ from backend.api_gateway.state import ensure_stockfish, stockfish_lock
 from backend.db.session import async_session_factory
 from backend.models.game import Game, GameMove
 
+
+def _opening_label(start_fen, moves):
+    # Ленивый импорт: opening_explorer не должен загружаться на импорте
+    # модуля game_recorder (в нём httpx уже импортирован, но запросов нет).
+    from backend.services.opening_explorer import resolve_opening
+
+    try:
+        opening = resolve_opening(start_fen or chess.STARTING_FEN, moves)
+    except Exception:
+        return None
+    if not isinstance(opening, dict):
+        return None
+    eco = opening.get("eco") or ""
+    name = opening.get("name") or opening.get("name_ru") or ""
+    name_ru = opening.get("name_ru") or name
+    # Добавляем Colon для последующего извлеченияfamily в build_opening_stats
+    label = f"{eco}: {name_ru or name}"
+    return str(label)[:128] or None
+
+
 # Время поиска на полуход в фоновой записи. Разбор партии использует
 # 300 мс, здесь чуть больше: запись идёт в фоне и не мешает клиенту.
 SEARCH_MS = 500
@@ -142,6 +162,10 @@ async def record_game(
     (там же, где начисляются монеты), поэтому здесь только пишется партия
     и её отпечаток: повторная отправка той же партии не создаёт вторую
     запись.
+
+    ``start_fen`` - позиция, с которой начата партия (партия из FEN или
+    линии дебюта). Ходы проигрываются с неё; невалидный FEN откатывается
+    на стандартную расстановку, чтобы партия всё равно сохранилась.
     """
     if not moves:
         return
@@ -157,10 +181,14 @@ async def record_game(
             if duplicate is not None:
                 return
 
+    # Партия с бота идёт с обычной расстановки: лишний аргумент ей не
+    # передаём, чтобы путь записи не менялся.
     if start_fen:
         classified = await run_in_threadpool(_classify_game, moves, start_fen)
     else:
         classified = await run_in_threadpool(_classify_game, moves)
+
+    opening = _opening_label(start_fen, moves)
 
     async with async_session_factory() as db:
         game = Game(
@@ -174,6 +202,7 @@ async def record_game(
             hints_used=hints_used,
             finish_ref=finish_ref,
             meta={"start_fen": start_fen} if start_fen else None,
+            opening=opening,
         )
         db.add(game)
         await db.flush()

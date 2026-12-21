@@ -13,6 +13,7 @@ import ProgressWidget from "./ProgressWidget.jsx";
 import RatingBandProgress from "./RatingBandProgress.jsx";
 import UserRecordsWidget from "./UserRecordsWidget.jsx";
 import PhaseAccuracyWidget from "./PhaseAccuracyWidget.jsx";
+import OpeningStats from "./OpeningStats.jsx";
 import SiteFooter from "./SiteFooter.jsx";
 import "./UserProfilePage.css";
 
@@ -485,6 +486,7 @@ export default function UserProfilePage({ user, onUserChange, onOpenOnboarding }
 
       <UserRecordsWidget />
       <PhaseAccuracyWidget />
+      <OpeningStats />
 
       <section className="user-profile-progress-section">
         <div className="user-profile-section-heading">

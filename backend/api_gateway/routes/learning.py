@@ -69,6 +69,7 @@ from backend.services.gigacoin_service import (
 from backend.services.local_time import LOCAL_TZ, local_today
 from backend.services.phase_accuracy import load_user_phase_accuracy
 from backend.services.user_records import build_user_records
+from backend.services.opening_stats import build_opening_stats
 
 router = APIRouter(tags=["learning"])
 
@@ -757,6 +758,24 @@ async def learning_phase_accuracy(
 ):
     """Возвращает точность ходов пользователя по этапам завершённых партий."""
     return await load_user_phase_accuracy(db, user_id=user.id)
+
+
+@router.get("/api/learning/opening-stats")
+async def learning_opening_stats(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Возвращает статистику дебютов игрока по завершённым партиям."""
+    games = await db.scalars(
+        select(Game)
+        .where(
+            Game.user_id == user.id,
+            Game.result.in_({"1-0", "0-1", "1/2-1/2"}),
+            Game.engine != "pvp",
+        )
+        .order_by(Game.created_at, Game.id)
+    )
+    return build_opening_stats(games.all())
 
 
 @router.get("/api/learning/level-progress")
