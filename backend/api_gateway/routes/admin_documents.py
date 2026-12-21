@@ -27,6 +27,7 @@ from backend.config.settings import BASE_DIR
 from backend.db.session import get_db
 from backend.models.admin_document import AdminDocument
 from backend.models.user import User
+from backend.services.audit_log import record_audit_event
 
 router = APIRouter(prefix="/api/admin/internal-documents", tags=["admin-documents"])
 site_router = APIRouter(prefix="/api/admin/site-documents", tags=["admin-documents"])
@@ -332,6 +333,7 @@ async def upload_internal_document(
     db: AsyncSession = Depends(get_db),
 ):
     filename, ext = _checked_filename(file.filename)
+    admin_id, admin_login = getattr(admin, "id", None), getattr(admin, "login", None)
     temp_path, size, prefix = await stream_upload_to_temp(
         file, max_bytes=MAX_DOCUMENT_BYTES, suffix=ext, directory=STORAGE_DIR,
     )
@@ -356,6 +358,17 @@ async def upload_internal_document(
             await db.rollback()
             final_path.unlink(missing_ok=True)
             raise
+        record_audit_event(
+            "admin.document_uploaded",
+            actor_user_id=admin_id,
+            actor_login=admin_login,
+            summary=f"Загружен внутренний документ: {filename}",
+            meta={
+                "document_id": document_id,
+                "filename": filename,
+                "size_bytes": size,
+            },
+        )
         return {"document": _public(doc)}
     finally:
         temp_path.unlink(missing_ok=True)
@@ -433,16 +446,25 @@ async def preview_internal_document(
 @router.delete("/{document_id}")
 async def delete_internal_document(
     document_id: str,
-    _: User = Depends(get_current_admin),
+    admin: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
     doc = await db.get(AdminDocument, document_id)
     if doc is None:
         raise HTTPException(status_code=404, detail="Документ не найден")
     path = STORAGE_DIR / doc.storage_key
+    filename = doc.filename
+    admin_id, admin_login = getattr(admin, "id", None), getattr(admin, "login", None)
     await db.delete(doc)
     await db.commit()
     path.unlink(missing_ok=True)
+    record_audit_event(
+        "admin.document_deleted",
+        actor_user_id=admin_id,
+        actor_login=admin_login,
+        summary=f"Удалён внутренний документ: {filename}",
+        meta={"document_id": document_id, "filename": filename},
+    )
     return {"ok": True}
 
 
@@ -472,6 +494,7 @@ async def upload_site_document(
 ):
     _slot_spec(slot)
     filename, ext = _checked_filename(file.filename)
+    admin_id, admin_login = getattr(admin, "id", None), getattr(admin, "login", None)
     if ext != ".pdf":
         await file.close()
         raise HTTPException(status_code=415, detail="Для документа сайта разрешён только PDF")
@@ -507,6 +530,18 @@ async def upload_site_document(
             raise
         if old_path is not None:
             old_path.unlink(missing_ok=True)
+        record_audit_event(
+            "admin.site_document_uploaded",
+            actor_user_id=admin_id,
+            actor_login=admin_login,
+            summary=f"Обновлён документ сайта «{SITE_DOCUMENTS[slot]['label']}»: {filename}",
+            meta={
+                "slot": slot,
+                "document_id": document_id,
+                "filename": filename,
+                "size_bytes": size,
+            },
+        )
         return {"document": _public(doc), "slot": slot}
     finally:
         temp_path.unlink(missing_ok=True)
@@ -515,7 +550,7 @@ async def upload_site_document(
 @site_router.delete("/{slot}")
 async def reset_site_document(
     slot: str,
-    _: User = Depends(get_current_admin),
+    admin: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
     _slot_spec(slot)
@@ -523,9 +558,18 @@ async def reset_site_document(
     if existing is None:
         return {"ok": True, "slot": slot}
     path = STORAGE_DIR / existing.storage_key
+    filename = existing.filename
+    admin_id, admin_login = getattr(admin, "id", None), getattr(admin, "login", None)
     await db.delete(existing)
     await db.commit()
     path.unlink(missing_ok=True)
+    record_audit_event(
+        "admin.site_document_reset",
+        actor_user_id=admin_id,
+        actor_login=admin_login,
+        summary=f"Сброшен документ сайта «{SITE_DOCUMENTS[slot]['label']}»: {filename}",
+        meta={"slot": slot, "filename": filename},
+    )
     return {"ok": True, "slot": slot}
 
 

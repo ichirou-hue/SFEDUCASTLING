@@ -6,8 +6,10 @@
 
 import os
 from backend.api_gateway.upload_security import UploadBodyLimitMiddleware
+from backend.api_gateway.app_logging import configure_app_logging
 from backend.api_gateway.log_redaction import install_safe_log_redaction
 install_safe_log_redaction()  # Avoid leaking secrets during engine setup
+configure_app_logging()  # File journal for admin Logs tab; reattached on startup
 from backend.api_gateway.security_headers import SecurityHeadersMiddleware
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -38,6 +40,7 @@ from backend.api_gateway.state import (
     shutdown_maia3,
 )
 from backend.services.ai_error_log import shutdown_ai_error_writer
+from backend.services.audit_log import shutdown_audit_writer
 
 from backend.api_gateway.routes.game import router as game_router
 from backend.api_gateway.routes.analysis import router as analysis_router
@@ -60,6 +63,7 @@ from backend.api_gateway.routes.admin_documents import (
 )
 from backend.api_gateway.routes.admin_analytics import router as admin_analytics_router
 from backend.api_gateway.routes.admin_ai import router as admin_ai_router
+from backend.api_gateway.routes.admin_logs import router as admin_logs_router
 from backend.api_gateway.routes.admin import router as admin_router
 from backend.api_gateway.routes.health import router as health_router
 from backend.api_gateway.routes.gigacoins import router as gigacoins_router
@@ -140,6 +144,7 @@ app.include_router(training_router)
 app.include_router(admin_router)
 app.include_router(admin_analytics_router)
 app.include_router(admin_ai_router)
+app.include_router(admin_logs_router)
 app.include_router(admin_documents_router)
 app.include_router(admin_site_documents_router)
 app.include_router(legal_documents_router)
@@ -202,6 +207,9 @@ async def startup_event():
 
     # Глушим трейсбеки от оборванных клиентов (WinError 64 при accept).
     windows_accept.quiet_loop_noise()
+    # uvicorn.run пересоздаёт handler'ы своих логгеров, поэтому файловый
+    # журнал переподключаем уже после его настройки logging.
+    configure_app_logging()
 
     # Maia3 стартует долго (импорт torch + загрузка чекпоинта), поэтому
     # греем её заранее и в фоне: иначе эту задержку оплачивает первый ход
@@ -214,6 +222,7 @@ async def startup_event():
 async def shutdown_event():
     shutdown_maia3()
     shutdown_ai_error_writer()
+    shutdown_audit_writer()
 
 
 if __name__ == "__main__":

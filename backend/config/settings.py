@@ -206,6 +206,12 @@ class Settings(BaseSettings):
     secret_key: str = Field("dev-key", alias="SECRET_KEY")
     # Сколько дней хранить журнал ошибок ИИ (вкладка «ИИ» в админке).
     ai_error_retention_days: int = Field(30, alias="AI_ERROR_RETENTION_DAYS", ge=1)
+    # Журнал действий пользователей (вкладка «Логи» в админке).
+    audit_log_retention_days: int = Field(90, alias="AUDIT_LOG_RETENTION_DAYS", ge=1)
+    # Файл логов приложения и uvicorn (вкладка «Логи» -> «Сервер»).
+    app_log_file: Path = Field(BASE_DIR / "logs" / "app.log", alias="APP_LOG_FILE")
+    app_log_max_bytes: int = Field(5 * 1024 * 1024, alias="APP_LOG_MAX_BYTES", ge=1024)
+    app_log_backups: int = Field(5, alias="APP_LOG_BACKUPS", ge=0, le=50)
     frontend_dir: Path = Field(BASE_DIR / "frontend", alias="FRONTEND_DIR")
     # Местный календарный день приложения: серия дней, дневные лимиты.
     timezone: str = Field("Europe/Moscow", alias="TIMEZONE")

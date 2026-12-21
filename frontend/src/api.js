@@ -905,6 +905,37 @@ export async function fetchAdminAnalytics(months = 12) {
   return data;
 }
 
+// === Админ: журнал сервера и действия пользователей ===
+export async function fetchAdminAppLogs({
+  days = 7,
+  level,
+  q,
+  limit = 50,
+  offset = 0,
+} = {}) {
+  const params = { days, limit, offset };
+  if (level) params.level = level;
+  if (q) params.q = q;
+  const { data } = await api.get("/api/admin/logs/app", { params });
+  return data;
+}
+
+export async function fetchAdminAuditLogs({
+  days = 7,
+  category,
+  eventType,
+  q,
+  limit = 25,
+  offset = 0,
+} = {}) {
+  const params = { days, limit, offset };
+  if (category) params.category = category;
+  if (eventType) params.event_type = eventType;
+  if (q) params.q = q;
+  const { data } = await api.get("/api/admin/logs/audit", { params });
+  return data;
+}
+
 // === Админ: ошибки ИИ-модулей ===
 export async function fetchAdminAiOverview({
   days = 7,

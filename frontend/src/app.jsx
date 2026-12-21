@@ -23,6 +23,7 @@ import AdminUsersPanel from "./components/AdminUsersPanel.jsx";
 import AdminDocumentsPanel from "./components/AdminDocumentsPanel.jsx";
 import AdminAnalyticsPanel from "./components/AdminAnalyticsPanel.jsx";
 import AdminAiPanel from "./components/AdminAiPanel.jsx";
+import AdminLogsPanel from "./components/AdminLogsPanel.jsx";
 import LevelTestPage from "./components/LevelTestPage.jsx";
 import PvpPage from "./components/PvpPage.jsx";
 import UserRecordsWidget from "./components/UserRecordsWidget.jsx";
@@ -611,6 +612,7 @@ export default function App() {
           <Route path="documents" element={<AdminDocumentsPanel />} />
           <Route path="analytics" element={<AdminAnalyticsPanel />} />
           <Route path="ai" element={<AdminAiPanel />} />
+          <Route path="logs" element={<AdminLogsPanel />} />
           <Route path="*" element={<Navigate to="/admin" replace />} />
         </Route>
       </Routes>
