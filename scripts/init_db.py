@@ -24,6 +24,7 @@ from pathlib import Path
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from alembic.util.exc import CommandError
 from dotenv import set_key
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
@@ -147,6 +148,19 @@ def main(argv: list[str] | None = None) -> int:
     print(f"База: {safe_url}")
     try:
         command.upgrade(cfg, "head")
+    except CommandError as error:
+        message = str(error)
+        if "Can't locate revision identified by" not in message:
+            raise
+        current = ", ".join(current_revisions()) or "неизвестно"
+        print(
+            f"В alembic_version записана ревизия, которой нет в текущей ветке ({current}).\n"
+            "Похоже, база мигрировалась на другой ветке проекта. Сделай резервную копию базы, "
+            "переключись на нужную ветку либо приведи ревизию к общему предку веток "
+            "и повтори запуск.",
+            file=sys.stderr,
+        )
+        return 1
     except DBAPIError as error:
         message = str(error.orig).lower()
         if "password authentication failed" in message:
