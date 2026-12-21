@@ -270,3 +270,20 @@ class TestOffBookOpening:
         data = resp.json()
         assert data["opening"]["name"] == "Sicilian Deep"
         assert data["opening"]["off_book"] is True
+
+
+# --- ETag базы дебютов ---
+
+class TestOpeningsEtag:
+    def test_etag_gives_304_on_repeat(self):
+        first = client.get("/api/knowledge/openings")
+        etag = first.headers.get("etag")
+        assert etag
+
+        second = client.get(
+            "/api/knowledge/openings",
+            headers={"If-None-Match": etag},
+        )
+
+        assert second.status_code == 304
+        assert not second.content
