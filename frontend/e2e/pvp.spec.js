@@ -161,10 +161,12 @@ test('finished PvP game opens the shared archive and full-move review', async ({
   }, user);
   await context.route('**/api/auth/me', (route) => route.fulfill({ json: { user } }));
   await context.route('**/api/auth/activity', (route) => route.fulfill({ json: { ok: true } }));
-  await context.route('**/api/game/local-history', (route) => route.fulfill({ json: [{
+  const archived = {
     id: 7001, played_at: '2026-12-03T12:00:00Z', result: '0-1', player_color: 'w',
     engine: 'pvp', opponent: 'Соперник', white: 'Тестовый игрок', black: 'Соперник', moves,
-  }] }));
+  };
+  await context.route('**/api/game/local-history?*', route => route.fulfill({ json:{items:[archived],next_cursor:null} }));
+  await context.route('**/api/game/7001', route => route.fulfill({json:{...archived,moves:moves.map(uci=>({uci}))}}));
   await context.route('**/api/game/review', (route) => route.fulfill({ json: { white: sideReport, black: sideReport } }));
 
   await page.goto('/review');

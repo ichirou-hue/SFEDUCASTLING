@@ -12,6 +12,7 @@ from sqlalchemy.pool import NullPool
 
 from backend.api_gateway.dependecies import get_current_user
 from backend.api_gateway.routes import game as game_routes
+from backend.models.rating_history import RatingHistory
 from backend.models.game_review import GameReview
 from backend.services import review_cache
 from backend.db.base import Base
@@ -31,7 +32,7 @@ def pvp_database(tmp_path, monkeypatch):
         async with engine.begin() as connection:
             await connection.run_sync(
                 lambda sync: Base.metadata.create_all(
-                    sync, tables=[User.__table__, Game.__table__, GameMove.__table__, GameReview.__table__]
+                    sync, tables=[User.__table__, Game.__table__, GameMove.__table__, GameReview.__table__, RatingHistory.__table__]
                 )
             )
         async with factory() as db:
@@ -68,6 +69,8 @@ def test_finished_pvp_is_saved_once_for_both_players_and_reviewable(pvp_database
     async def verify_archive():
         async with pvp_database() as db:
             game = await db.scalar(select(Game).where(Game.engine == "pvp"))
+            points = (await db.scalars(select(RatingHistory).order_by(RatingHistory.user_id))).all()
+            assert len(points) == 2 and points[0].rating < points[1].rating
             count = await db.scalar(select(func.count(GameMove.id)).where(GameMove.game_id == game.id))
             return game, count
 

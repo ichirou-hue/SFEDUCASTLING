@@ -21,6 +21,8 @@ REASON_TITLES: dict[str, str] = {
     "onboarding_completed": "Анкета заполнена",
     "nickname_change": "Смена ника",
     "activity_day": "Активный день",
+    "consumable_purchase": "Покупка в магазине",
+    "consumable_use": "Использован предмет",
     "daily": "Награда дня",
 }
 

@@ -1,3 +1,4 @@
+import { ProfileTrends } from "./Club.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -486,6 +487,7 @@ export default function UserProfilePage({ user, onUserChange, onOpenOnboarding }
 
       <UserRecordsWidget />
       <PhaseAccuracyWidget />
+      <ProfileTrends />
       <OpeningStats />
 
       <section className="user-profile-progress-section">

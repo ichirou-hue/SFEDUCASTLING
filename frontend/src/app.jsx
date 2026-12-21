@@ -22,6 +22,8 @@ import AdminPage from "./components/AdminPage.jsx";
 import LevelTestPage from "./components/LevelTestPage.jsx";
 import PvpPage from "./components/PvpPage.jsx";
 import WeekPlan from "./components/WeekPlan.jsx";
+import Arena from "./components/Arena.jsx";
+import "./components/Club.css";
 import Leaderboard from "./components/Leaderboard.jsx";
 import Achievements from "./components/Achievements.jsx";
 import DailyQuests from "./components/DailyQuests.jsx";
@@ -517,6 +519,10 @@ export default function App() {
         <Route
           path="/oauth/callback"
           element={<OAuthCallbackPage onSuccess={setUser} />}
+        />
+        <Route
+          path="/arena"
+          element={!authChecked ? null : user ? <Arena /> : <Navigate to="/profile" replace />}
         />
         <Route
           path="/puzzles"

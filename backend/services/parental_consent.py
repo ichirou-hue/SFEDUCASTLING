@@ -34,19 +34,15 @@ def _get_q7(user: User) -> str | None:
 
 
 def needs_consent(user: User) -> bool:
-    """Возвращает True, если для возрастных групп 'u10' или 'age10_16'
-    parental_consent не задан.
-
-    Q7 = u10  OR  (Q7 = age10_16 AND consent not given).
-    Age 17plus всегда False.
-    """
-    q7 = _get_q7(user)
-    if q7 == "u10":
-        return user.parental_consent is None
-    if q7 == "age10_16":
-        return user.parental_consent is None
-    # age17plus — всегда False, а также неизвестный возраст
-    return False
+    """An explicit refusal overrides older questionnaire data."""
+    if _get_q7(user) not in {"u10", "age10_16"}:
+        return False
+    granted = getattr(user, "parental_consent", None)
+    if granted is None:
+        answers = (getattr(user, "onboarding", None) or {}).get("answers") or {}
+        saved = answers.get("parental_consent")
+        granted = saved.get("granted") if isinstance(saved, dict) else None
+    return granted is not True
 
 
 def is_restricted(user: User) -> bool:
@@ -54,7 +50,7 @@ def is_restricted(user: User) -> bool:
     return needs_consent(user)
 
 
-async def apply_onboarding(user: User, payload: dict[str, Any], db: AsyncSession) -> None:
+async def apply_onboarding(user: User, payload: dict[str, Any], db: AsyncSession, *, commit: bool = True) -> None:
     """Сохраняет parental_consent и parental_contact из payload в user.
 
     Вызывается после успешного сохранения онбординга (save_onboarding).
@@ -86,4 +82,5 @@ async def apply_onboarding(user: User, payload: dict[str, Any], db: AsyncSession
         user.parental_consent = None
         user.parental_contact = None
 
-    await db.commit()
+    if commit:
+        await db.commit()

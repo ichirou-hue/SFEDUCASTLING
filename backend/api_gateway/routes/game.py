@@ -448,22 +448,15 @@ def _maia3_move_strict(
 
 def _stockfish_move(board: chess.Board) -> chess.Move | None:
     """Ход Stockfish на максимальной силе."""
-    stockfish = ensure_stockfish()
-    if stockfish:
-        try:
-            with stockfish_lock:
-                print("[AI] Начало расчёта хода...")
-                stockfish.update_engine_parameters({"UCI_LimitStrength": False})
-                stockfish.set_fen_position(board.fen())
-                best_uci = stockfish.get_best_move_time(10000)
-                print(f"[AI] Ход: {best_uci}")
-            if best_uci:
-                return chess.Move.from_uci(best_uci)
-        except Exception as e:
-            print(f"[Stockfish] Ошибка хода: {e}")
-            reset_stockfish()
-    else:
-        print("[AI] Stockfish недоступен")
+    from backend.api_gateway.state import engine_pool
+    try:
+        with engine_pool.acquire() as engine:
+            engine.update_engine_parameters({"UCI_LimitStrength": False})
+            engine.set_fen_position(board.fen())
+            best = engine.get_best_move_time(10000)
+            return chess.Move.from_uci(best) if best else None
+    except Exception as exc:
+        print(f"[Stockfish] {exc}")
     return None
 
 
@@ -547,13 +540,9 @@ async def compare_moves(
 
 def _evaluate_position(fen: str) -> dict | None:
     """Оценка позиции через Stockfish; None, если движок недоступен."""
-    stockfish = ensure_stockfish()
-
-    if not stockfish:
-        return None
-
+    from backend.api_gateway.state import engine_pool
     try:
-        with stockfish_lock:
+        with engine_pool.acquire() as stockfish:
             stockfish.set_fen_position(fen)
             return stockfish.get_evaluation(searchtime=1000)
 
@@ -812,6 +801,8 @@ async def get_game(
         "result": game.result,
         "engine": game.engine,
         "user_id": game.user_id,
+        "player_color": "w" if (meta.get("white_user_id") == user.id if game.engine == "pvp" else game.white == "player") else "b",
+        "start_fen": meta.get("start_fen"),
         "white": meta.get("white_name", game.white),
         "black": meta.get("black_name", game.black),
         "moves": history,

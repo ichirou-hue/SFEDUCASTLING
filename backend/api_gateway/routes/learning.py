@@ -672,7 +672,9 @@ async def record_puzzle_attempt(
     if not already_solved and not already_failed:
         if not req.correct or req.used_hint:
             # Первая ошибка или решение с подсказкой обрывает серию.
-            user.puzzle_streak = 0
+            from backend.services.consumables import spend
+            if not user.puzzle_streak or not await spend(db, user.id, "streak_freeze"):
+                user.puzzle_streak = 0
         else:
             user.puzzle_streak = int(user.puzzle_streak or 0) + 1
             streak_incremented = True

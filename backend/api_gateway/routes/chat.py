@@ -301,7 +301,10 @@ def _chat_engines() -> list[tuple[str, object]]:
     ]
 
 
-@router.post("/api/chat/ask")
+from backend.api_gateway.usage import quota
+from fastapi import Depends as UsageDepends
+
+@router.post("/api/chat/ask", dependencies=[UsageDepends(quota("chat"))])
 async def chat_ask(
     req: ChatAskRequest,
     db: AsyncSession = Depends(get_db),

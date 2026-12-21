@@ -42,6 +42,7 @@ class User(Base):
     email: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
     password_hash: Mapped[str] = mapped_column(String(128))
     # elo - итоговая числовая оценка после level-test.
+    rush_best: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     elo: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Внутренняя валюта GigaChess; пополняется только серверными наградами.
     gigacoins: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)

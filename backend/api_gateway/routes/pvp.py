@@ -9,7 +9,8 @@ import jwt
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 
-from backend.api_gateway.dependecies import get_current_user
+from backend.api_gateway.usage import allow_social
+from backend.services.parental_consent import is_restricted
 from backend.api_gateway.security import decode_access_token
 from backend.db.session import async_session_factory as get_db_session
 from backend.models.user import AuthSession, User
@@ -40,7 +41,7 @@ class CreateRoomRequest(BaseModel):
 
 
 @router.post("/api/pvp/rooms")
-async def create_room(payload: CreateRoomRequest, user: User = Depends(get_current_user)):
+async def create_room(payload: CreateRoomRequest, user: User = Depends(allow_social)):
     room, color = pvp_manager.create(
         user.id, user.nickname or user.login, user.elo,
         payload.color, payload.time_control, payload.increment,
@@ -50,14 +51,14 @@ async def create_room(payload: CreateRoomRequest, user: User = Depends(get_curre
 
 
 @router.get("/api/pvp/lobby", response_model=dict)
-async def pvp_lobby(user: User = Depends(get_current_user), time_control: int | None = None):
+async def pvp_lobby(user: User = Depends(allow_social), time_control: int | None = None):
     """GET /api/pvp/lobby - список открытых комнат (авторизация)."""
     rooms = await pvp_manager.list_open(time_control=time_control)
     return {"rooms": rooms}
 
 
 @router.post("/api/pvp/quick")
-async def pvp_quick(user: User = Depends(get_current_user), time_control: int | None = None):
+async def pvp_quick(user: User = Depends(allow_social), time_control: int | None = None):
     if time_control is not None and not 60 <= time_control <= 3600:
         raise HTTPException(422, "Invalid time control")
     room_color_tuple = await pvp_manager.join_open(
@@ -110,11 +111,13 @@ async def _authenticate_socket(token: str | None) -> tuple[User | None, str]:
             return None, "Сессия завершена"
         if session_is_idle(session.last_activity_at, user.effective_role):
             return None, "Сессия истекла из-за неактивности"
+        if is_restricted(user):
+            return None, "Нужно согласие родителя"
         return user, ""
 
 
 @router.get("/api/pvp/rooms/{game_id}")
-async def get_room(game_id: str, _user: User = Depends(get_current_user)):
+async def get_room(game_id: str, _user: User = Depends(allow_social)):
     room = pvp_manager.rooms.get(game_id.upper())
     if room is None:
         raise HTTPException(status_code=404, detail="Комната не найдена или уже закрыта")
@@ -125,7 +128,7 @@ async def get_room(game_id: str, _user: User = Depends(get_current_user)):
 
 
 @router.delete("/api/pvp/rooms/{game_id}", status_code=204)
-async def delete_room(game_id: str, user: User = Depends(get_current_user)):
+async def delete_room(game_id: str, user: User = Depends(allow_social)):
     room = pvp_manager.rooms.get(game_id.upper())
     if room is None:
         return

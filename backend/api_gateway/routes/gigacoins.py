@@ -209,3 +209,19 @@ async def gigacoin_history(
         "items": items,
         "next_cursor": rows[-1].id if len(rows) == limit and rows else None,
     }
+
+
+class BuyItem(BaseModel):
+    consumable_id: str
+
+
+@router.get("/consumables")
+async def consumables(user=Depends(get_current_user), db=Depends(get_db)):
+    from backend.services.consumables import inventory
+    return await inventory(db, user.id)
+
+
+@router.post("/consumables/purchase")
+async def buy_item(req: BuyItem, user=Depends(get_current_user), db=Depends(get_db)):
+    from backend.services.consumables import purchase
+    return await purchase(db, user.id, req.consumable_id)

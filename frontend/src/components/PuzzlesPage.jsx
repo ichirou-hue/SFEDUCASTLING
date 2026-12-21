@@ -1392,6 +1392,7 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
           </div>
         </div>
 
+        {user && <a className="club-link" href="/arena">На время или с другом ↗</a>}
         <div className="puzzle-instruction">Найдите лучший ход</div>
 
         {/*

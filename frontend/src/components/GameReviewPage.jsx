@@ -1,7 +1,8 @@
+import { ArchiveImport } from "./Club.jsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { Link, useParams } from "react-router-dom";
-import { fetchLocalGameHistory, fetchStockfishAnalysis, getAccessToken, getStoredUser, reviewGame } from "../api.js";
+import { requestPvpApi as api, fetchStockfishAnalysis, getAccessToken, getStoredUser, reviewGame } from "../api.js";
 import copyText from "../clipboard.js";
 import { getLocalBotGames } from "../localBotGames.js";
 import { playMoveSound } from "../moveSound.js";
@@ -323,25 +324,43 @@ export default function GameReviewPage() {
   const [practiceLoading, setPracticeLoading] = useState(false);
   const [pgnNotice, setPgnNotice] = useState("");
 
+  const [kind,filter] = useState("all");
+  const [cursor,page] = useState("");
+  const [next,setNext] = useState(null);
+  const [revision,refresh] = useState(0);
+  const [loadingArchive,setLoadingArchive] = useState(false);
   useEffect(() => {
     if (!getAccessToken()) return;
     let active = true;
-    fetchLocalGameHistory().then((saved) => {
-      if (!active) return;
-      const serverGames = saved.map(fromServerGame).filter(Boolean);
-      const localGames = getLocalBotGames(userId);
-      const merged = [...localGames];
-      const signatures = new Set(localGames.map(moveSignature).filter(Boolean));
-      for (const game of serverGames) {
-        const signature = moveSignature(game);
-        if (!signatures.has(signature)) { merged.push(game); signatures.add(signature); }
-      }
-      merged.sort((a, b) => new Date(b.playedAt || 0) - new Date(a.playedAt || 0));
-      setGames(merged);
-      if (gameId) setSelectedGame((current) => current || serverGames.find((game) => game.id === gameId) || null);
-    }).catch(() => { if (active && gameId && !selectedGame) setError("Не удалось загрузить партию из архива."); });
-    return () => { active = false; };
-  }, [gameId, userId]);
+    if (gameId) {
+      if (!/^server-[0-9]+$/.test(gameId)) return;
+      api("GET","/api/game/"+gameId.slice(7)).then(row=>{
+        if (!active) return;
+        const game=fromServerGame({...row,moves:row.moves.map(move=>move.uci)});
+        if (!game) throw new Error();
+        setSelectedGame(game);
+      }).catch(()=>{if(active)setError("Не удалось открыть партию.")});
+      return ()=>{active=false};
+    }
+    setLoadingArchive(true);
+    api("GET","/api/game/local-history?limit=20&kind="+kind+(cursor?"&cursor="+cursor:"")).then(data=>{
+      if(!active)return;
+      const saved=(data.items||[]).map(fromServerGame).filter(Boolean);
+      setGames(previous=>{
+        const local=kind==="pvp"?[]:getLocalBotGames(userId);
+        const merged=cursor?[...previous]:[...local];
+        const signatures=new Set(local.map(moveSignature).filter(Boolean));
+        for(const game of saved){
+          if(game.engine!=="maia3" || !signatures.has(moveSignature(game)))merged.push(game);
+        }
+        return merged.sort((a,b)=>new Date(b.playedAt)-new Date(a.playedAt));
+      });
+      setNext(data.next_cursor);
+      setError("");
+    }).catch(()=>{if(active)setError("Не удалось загрузить архив.")})
+      .finally(()=>{if(active)setLoadingArchive(false)});
+    return ()=>{active=false};
+  }, [gameId,userId,kind,cursor,revision]);
 
   useEffect(() => {
     if (!detail || !selectedGame) return;
@@ -484,11 +503,17 @@ export default function GameReviewPage() {
   if (!detail) return <main className="review-page review-page--archive">
     <header className="review-heading">
       <h1>История партий</h1><p>Откройте партию, чтобы просмотреть ходы и оценки.</p></header>
+    {getAccessToken() && <div className="club archive-tools">
+      <div className="club-choice">{[["all","Все"],["bot","С Maia"],["pvp","С людьми"]].map(([value,label])=>
+        <button key={value} aria-pressed={kind===value} onClick={()=>{filter(value);page("");setNext(null)}}>{label}</button>)}</div>
+      <ArchiveImport refresh={()=>{filter("all");page("");refresh(v=>v+1)}}/>
+      {error && <p role="alert">{error}</p>}
+    </div>}
     <section className="review-archive">
       {games.length ? games.map((game) => <Link key={game.id} className="review-game-row"
         to={`/review/game/${encodeURIComponent(game.id)}`} target="_blank" rel="noopener noreferrer">
         <div className="review-game-info"><strong>{resultLabel(game)}</strong>
-          <span>{game.engine === "pvp" ? `PvP · ${game.opponent || "соперник"}` : `Maia ${game.elo ?? "—"}`} · {game.playerColor === "b" ? "игра чёрными" : "игра белыми"}</span>
+          <span>{game.engine === "pvp" ? `PvP · ${game.opponent || "соперник"}` : game.engine==="import" ? "Импорт" : `Maia ${game.elo ?? "—"}`} · {game.playerColor === "b" ? "игра чёрными" : "игра белыми"}</span>
           <span>{formatGameDate(game.playedAt)}</span>
           <span className="review-game-open">Открыть разбор ↗</span></div>
         <div className="review-game-board" aria-label="Финальная позиция партии">
@@ -496,6 +521,7 @@ export default function GameReviewPage() {
         </div>
       </Link>) : <p className="review-empty">Завершённых партий пока нет. Сыграйте партию на странице «Игра» или «PvP».</p>}
     </section>
+    {next && <div className="club"><button disabled={loadingArchive} onClick={()=>page(next)}>Показать ещё</button></div>}
   </main>;
 
   return <main className="review-page review-page--detail">
@@ -504,7 +530,7 @@ export default function GameReviewPage() {
       {selectedGame && <p className="review-meta">
         <span className="review-meta-elo">{selectedGame.engine === "pvp"
           ? `${selectedGame.white || "Белые"} — ${selectedGame.black || "Чёрные"}`
-          : `Maia ${selectedGame.elo ?? "—"}`}</span>
+          : game.engine==="import" ? "Импорт" : `Maia ${selectedGame.elo ?? "—"}`}</span>
         <span className="review-meta-divider" aria-hidden="true" />
         <time className="review-meta-date" dateTime={gameTimestamp(selectedGame.playedAt)?.toISOString()}
           title={gameTimestamp(selectedGame.playedAt)?.toLocaleString("ru-RU")}>{formatGameDate(selectedGame.playedAt)}</time>

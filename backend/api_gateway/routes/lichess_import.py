@@ -1,6 +1,8 @@
 """Lichess import router."""
 
 import hashlib
+from typing import Literal
+from backend.services import chesscom_import
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
@@ -17,12 +19,14 @@ MAX_IMPORT_GAMES = 20
 
 
 class LichessImportRequest(BaseModel):
+    platform: Literal["lichess","chesscom"] = "lichess"
     username: str = Field(min_length=1, max_length=64)
     limit: int = Field(default=20, ge=1, le=MAX_IMPORT_GAMES)
 
 
 @router.get("/api/integrations/lichess/preview", summary="Preview Lichess games import")
 async def lichess_preview(
+    platform: Literal["lichess","chesscom"] = "lichess",
     username: str = Query(min_length=1, max_length=64, description="Lichess username"),
     limit: int = Query(default=20, ge=1, le=MAX_IMPORT_GAMES, description="Max games to import"),
     user: User = Depends(get_current_user),
@@ -31,7 +35,7 @@ async def lichess_preview(
     limit = min(limit, MAX_IMPORT_GAMES)
     # Mockable: fetch_recent_pgns called via service
     pgns = await run_in_threadpool(
-        lichess_import.fetch_recent_pgns, username, limit
+        (chesscom_import if platform == "chesscom" else lichess_import).fetch_recent_pgns, username, limit
     )
     parsed = lichess_import.parse_pgns(pgns)
     summary = lichess_import.summarize_import(parsed, username)
@@ -64,7 +68,7 @@ async def lichess_import_games(
     """
     limit = min(req.limit, MAX_IMPORT_GAMES)
     pgns = await run_in_threadpool(
-        lichess_import.fetch_recent_pgns, req.username, limit
+        (chesscom_import if req.platform == "chesscom" else lichess_import).fetch_recent_pgns, req.username, limit
     )
     parsed = lichess_import.parse_pgns(pgns)
 
@@ -99,7 +103,7 @@ async def lichess_import_games(
         if game["result"] == "*":
             skipped += 1
             continue
-        identity = f"{user.id}|lichess|{color}|{game['start_fen']}|{','.join(moves)}"
+        identity = f"{user.id}|{req.platform}|{color}|{game['start_fen']}|{','.join(moves)}"
         saved = await record_game(
             moves=moves, user_id=user.id, elo=None, engine="import",
             result=game["result"], status="imported",

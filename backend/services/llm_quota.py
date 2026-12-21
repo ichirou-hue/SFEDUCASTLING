@@ -8,14 +8,12 @@ Usage:
   - Counter is NOT shared across workers - each worker has its own in-memory state
   - Counter is reset daily based on local_today() from backend.services.local_time
 
-This is a simple in-memory implementation that does not use database.
-It's designed to work in multi-worker environments where each worker
-has its own process memory (e.g., Uvicorn workers). For distributed systems,
-a proper shared storage would be needed, but that's out of scope for this
-assignment.
 """
 
 import datetime
+from threading import Lock
+
+_lock = Lock()
 from typing import Dict, Tuple
 
 from backend.services.local_time import local_today
@@ -53,12 +51,10 @@ def check_and_consume(user_id: int, kind: str, limit: int) -> bool:
     today = local_today()
     key = (user_id, today, kind)
 
-    current_count = _usage_counter.get(key, 0)
-
-    # If already at or above limit, deny access
-    if current_count >= limit:
-        return False
-
-    # Consume the quota
-    _usage_counter[key] = current_count + 1
-    return True
+    with _lock:
+        if _usage_counter and next(iter(_usage_counter))[1] != today:
+            _usage_counter.clear()
+        if _usage_counter.get(key, 0) >= limit:
+            return False
+        _usage_counter[key] = _usage_counter.get(key, 0) + 1
+        return True

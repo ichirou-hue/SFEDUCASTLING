@@ -1,3 +1,4 @@
+import { Supplies } from "./Club.jsx";
 import { useCallback, useEffect, useState } from "react";
 import {
   equipGigacoinCosmetic,
@@ -98,7 +99,7 @@ export default function GigacoinShop({ onUserChange }) {
     <section className="gigacoin-shop" aria-labelledby="gigacoin-shop-title">
       <header className="gigacoin-shop__header">
         <div>
-          <div className="user-profile-kicker">Косметика без влияния на игру</div>
+          <div className="user-profile-kicker">Оформление и тренировки</div>
           <h2 id="gigacoin-shop-title">Магазин GigaCoin</h2>
         </div>
         <div className="gigacoin-shop__balance" aria-live="polite">
@@ -106,6 +107,7 @@ export default function GigacoinShop({ onUserChange }) {
         </div>
       </header>
 
+      <Supplies onUserChange={onUserChange} reload={load} />
       {notice && <p className="gigacoin-shop__notice" role="status">{notice}</p>}
       {error && (
         <div className="gigacoin-shop__error-box" role="alert">

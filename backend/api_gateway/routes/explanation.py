@@ -7,7 +7,10 @@ from backend.llm.chess_explainer import explain_move
 router = APIRouter(tags=["explanation"])
 
 
-@router.post("/api/explain-move")
+from backend.api_gateway.usage import quota
+from fastapi import Depends as UsageDepends
+
+@router.post("/api/explain-move", dependencies=[UsageDepends(quota("explain"))])
 def explain_move_endpoint(req: ExplainMoveRequest):
     """Объясняет последний ход игрока через hybrid-анализ."""
 

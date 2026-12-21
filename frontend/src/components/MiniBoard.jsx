@@ -39,7 +39,7 @@ export default function MiniBoard({
   orientation = "white",
   animationDuration = 0,
   arePiecesDraggable = false,
-  onPieceDrop,
+  onPieceDrop, onSquareClick, squares,
 }) {
   /*
    * Уникальный id доски: все доски react-chessboard на странице делят
@@ -51,7 +51,7 @@ export default function MiniBoard({
     fen: annotationsFen,
   });
 
-  const customSquareStyles = {};
+  const customSquareStyles = { ...squares };
 
   if (lastMove && lastMove.from && lastMove.to) {
     customSquareStyles[lastMove.from] = {
@@ -74,6 +74,7 @@ export default function MiniBoard({
         boardWidth={width}
         arePiecesDraggable={arePiecesDraggable}
         onPieceDrop={onPieceDrop}
+        onSquareClick={onSquareClick}
         onSquareRightClick={toggleCircle}
         animationDuration={animationDuration}
         boardOrientation={orientation}

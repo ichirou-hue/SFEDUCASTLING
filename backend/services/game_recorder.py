@@ -67,7 +67,7 @@ def _start_board(start_fen: str | None) -> chess.Board:
     return chess.Board()
 
 
-def _classify_game(moves: list[str], start_fen: str | None = None) -> list[dict]:
+def _classify_game(moves: list[str], start_fen: str | None = None, evaluate: bool = True) -> list[dict]:
     """Проигрывает партию и оценивает каждый ход.
 
     Оценка берётся один раз на позицию: стартовая позиция, затем позиция
@@ -80,7 +80,7 @@ def _classify_game(moves: list[str], start_fen: str | None = None) -> list[dict]
     """
     board = _start_board(start_fen)
     try:
-        engine = ensure_stockfish()
+        engine = ensure_stockfish() if evaluate else None
     except Exception as exc:
         print(f"[Game analysis] Stockfish unavailable; saving moves without scores: {exc}")
         engine = None
@@ -179,7 +179,10 @@ async def record_game(
             if duplicate is not None:
                 return False
 
-    if start_fen:
+    if engine == "import":
+        # External archives are evaluated on demand in the review screen.
+        classified = await run_in_threadpool(_classify_game, moves, start_fen, False)
+    elif start_fen:
         classified = await run_in_threadpool(_classify_game, moves, start_fen)
     else:
         classified = await run_in_threadpool(_classify_game, moves)

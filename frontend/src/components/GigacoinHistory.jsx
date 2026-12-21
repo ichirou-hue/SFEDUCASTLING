@@ -43,6 +43,9 @@ const GigacoinHistory = () => {
 
   useEffect(() => {
     void loadHistory(null);
+    const reload = () => loadHistory(null);
+    window.addEventListener("shop-change", reload);
+    return () => window.removeEventListener("shop-change", reload);
   }, [loadHistory]);
 
   return (
