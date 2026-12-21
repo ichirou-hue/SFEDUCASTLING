@@ -579,6 +579,30 @@ class TestFinishGame:
         )
         assert resp.status_code == 422
 
+    @pytest.mark.asyncio
+    async def test_start_fen_is_forwarded_to_recorder(self):
+        # Партия из загруженного FEN: без start_fen фон не проиграет ходы.
+        import backend.api_gateway.routes.game as game_routes
+        from backend.api_gateway.models import FinishGameRequest
+        from fastapi import BackgroundTasks
+
+        start_fen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
+        tasks = BackgroundTasks()
+        await game_routes.finish_game(
+            FinishGameRequest(moves=["g1f3"], start_fen=start_fen),
+            background_tasks=tasks, user=None, db=None,
+        )
+
+        assert len(tasks.tasks) == 1
+        assert tasks.tasks[0].kwargs["start_fen"] == start_fen
+
+    def test_invalid_start_fen_returns_422(self):
+        resp = client.post(
+            "/api/game/finish",
+            json={"moves": [], "start_fen": "не позиция"},
+        )
+        assert resp.status_code == 422
+
 
 # --- /api/game/review ---
 
@@ -591,10 +615,10 @@ class TestGameReview:
         import backend.api_gateway.routes.game as game_routes
         from backend.services.game_review import EngineUnavailable
 
-        def boom(*args, **kwargs):
+        async def boom(*args, **kwargs):
             raise EngineUnavailable("нет движка")
 
-        monkeypatch.setattr(game_routes, "review_game", boom)
+        monkeypatch.setattr(game_routes, "review_game_cached", boom)
 
         resp = client.post("/api/game/review", json={"moves": ["e2e4"]})
         assert resp.status_code == 503
@@ -603,10 +627,10 @@ class TestGameReview:
     def test_invalid_move_returns_400(self, monkeypatch):
         import backend.api_gateway.routes.game as game_routes
 
-        def boom(*args, **kwargs):
+        async def boom(*args, **kwargs):
             raise ValueError("Недопустимый ход на позиции 1: e2e5")
 
-        monkeypatch.setattr(game_routes, "review_game", boom)
+        monkeypatch.setattr(game_routes, "review_game_cached", boom)
 
         resp = client.post("/api/game/review", json={"moves": ["e2e5"]})
         assert resp.status_code == 400
@@ -617,10 +641,11 @@ class TestGameReview:
 
         seen: dict = {}
 
-        def fake_review(moves, player_color="w", start_fen=None):
+        async def fake_review(db, *, moves, player_color="w", start_fen=None, both_sides=False):
             seen["moves"] = moves
             seen["player_color"] = player_color
             seen["start_fen"] = start_fen
+            assert db is not None
             return {
                 "player_color": player_color,
                 "moves_analyzed": 1,
@@ -633,7 +658,7 @@ class TestGameReview:
                 "moves": [],
             }
 
-        monkeypatch.setattr(game_routes, "review_game", fake_review)
+        monkeypatch.setattr(game_routes, "review_game_cached", fake_review)
 
         resp = client.post(
             "/api/game/review",
@@ -655,11 +680,11 @@ class TestGameReview:
 
         seen: dict = {}
 
-        def fake_review(moves, player_color="w", start_fen=None):
+        async def fake_review(db, *, moves, player_color="w", start_fen=None, both_sides=False):
             seen["start_fen"] = start_fen
             return {"stars": 0, "moves": []}
 
-        monkeypatch.setattr(game_routes, "review_game", fake_review)
+        monkeypatch.setattr(game_routes, "review_game_cached", fake_review)
 
         start_fen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
         resp = client.post(
@@ -670,26 +695,16 @@ class TestGameReview:
         assert resp.status_code == 200
         assert seen["start_fen"] == start_fen
 
-    def test_invalid_start_fen_returns_422(self, monkeypatch):
-        import backend.api_gateway.routes.game as game_routes
-
-        monkeypatch.setattr(
-            game_routes, "review_game", lambda *a, **k: {"stars": 0}
-        )
-
+    def test_invalid_start_fen_returns_422(self):
+        # Невалидный FEN отсекается моделью запроса, поэтому заглушка
+        # разбора здесь не нужна.
         resp = client.post(
             "/api/game/review",
             json={"moves": ["e2e4"], "start_fen": "не позиция"},
         )
         assert resp.status_code == 422
 
-    def test_invalid_player_color_returns_422(self, monkeypatch):
-        import backend.api_gateway.routes.game as game_routes
-
-        monkeypatch.setattr(
-            game_routes, "review_game", lambda *a, **k: {"stars": 0}
-        )
-
+    def test_invalid_player_color_returns_422(self):
         resp = client.post(
             "/api/game/review",
             json={"moves": ["e2e4"], "player_color": "green"},
@@ -701,7 +716,7 @@ class TestGameReview:
 
         seen: dict = {}
 
-        def fake_both(moves, start_fen=None):
+        async def fake_both(db, *, moves, player_color="w", start_fen=None, both_sides=False):
             seen["moves"] = moves
             seen["start_fen"] = start_fen
             return {
@@ -709,12 +724,9 @@ class TestGameReview:
                 "black": {"player_color": "b", "accuracy": 60.0, "stars": 1},
             }
 
-        monkeypatch.setattr(game_routes, "review_both_sides", fake_both)
-        monkeypatch.setattr(
-            game_routes,
-            "review_game",
-            lambda *a, **k: pytest.fail("review_game не должен вызываться"),
-        )
+        # Один вызов обёртки с both_sides: отчёт за обе стороны
+        # строится за один проход движка.
+        monkeypatch.setattr(game_routes, "review_game_cached", fake_both)
 
         resp = client.post(
             "/api/game/review",
@@ -727,4 +739,38 @@ class TestGameReview:
         assert data["white"]["stars"] == 3
         assert data["black"]["player_color"] == "b"
         assert seen == {"moves": ["e2e4", "e7e5"], "start_fen": None}
+
+    @pytest.mark.asyncio
+    async def test_repeat_review_hits_cache(self, monkeypatch):
+        """Второй разбор той же партии не проходит движок заново."""
+        import backend.services.review_cache as cache
+        from backend.api_gateway.routes.game import (
+            GameReviewRequest,
+            review_finished_game,
+        )
+
+        calls = {"engine": 0}
+
+        def fake_review(moves, player_color="w", start_fen=None):
+            calls["engine"] += 1
+            return {"player_color": player_color, "accuracy": 70.0, "moves": []}
+
+        monkeypatch.setattr(cache, "review_game", fake_review)
+
+        from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+        from backend.db.base import Base
+
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+
+        request = GameReviewRequest(moves=["e2e4", "e7e5"])
+        async with factory() as db:
+            first = await review_finished_game(request, db=db)
+            second = await review_finished_game(request, db=db)
+
+        assert first == second
+        assert calls["engine"] == 1
+        await engine.dispose()
 

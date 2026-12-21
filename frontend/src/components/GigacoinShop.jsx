@@ -4,6 +4,7 @@ import {
   fetchGigacoinShop,
   getAccessToken,
   purchaseGigacoinCosmetic,
+  purchaseGigacoinConsumable,
   unequipGigacoinCosmetic,
 } from "../api.js";
 import "./GigacoinShop.css";

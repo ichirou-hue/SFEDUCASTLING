@@ -868,6 +868,22 @@ textarea {
   animation: boardAnnotationIn 0.12s ease both;
 }
 
+/* Звезда задания collect_stars: та же пометка, что и кружок, только
+   вместо обводки - глиф. Цвет нейтральный (текстовые токены темы), без
+   своей палитры, анимаций и подсветки. Размер глифа задаётся inline -
+   половина клетки, чтобы пометка читалась и на телефоне. */
+.board-star {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  color: var(--muted, #6d6257);
+  font-family: var(--font-ui);
+  pointer-events: none;
+  user-select: none;
+}
+
 .board-annotation-surface {
   position: relative;
 }
@@ -2618,6 +2634,16 @@ svg,
 .chat-bottom-actions .chat-opening-btn {
   margin: 0;
   flex: 1;
+}
+
+/* Счётчик подсказок под кнопками чата: та же мелкая подпись, что у
+   остальных пояснений, без отдельной плашки. */
+.chat-hint-usage {
+  margin: -6px 24px 12px;
+  color: #837053;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  text-align: right;
 }
 
 .chat-opening-btn:disabled {

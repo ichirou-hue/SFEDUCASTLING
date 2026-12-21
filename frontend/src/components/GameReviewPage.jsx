@@ -2,8 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { Link, useParams } from "react-router-dom";
 import { fetchLocalGameHistory, fetchStockfishAnalysis, getAccessToken, getStoredUser, reviewGame } from "../api.js";
+import copyText from "../clipboard.js";
 import { getLocalBotGames } from "../localBotGames.js";
 import { playMoveSound } from "../moveSound.js";
+import { buildPgn } from "../pgn.js";
 import { formatEval, gradeKeyFor, reviewStageText } from "../reviewEval.js";
 import MiniBoard from "./MiniBoard.jsx";
 import "./GameReviewPage.css";
@@ -73,6 +75,27 @@ function formatGameDate(value) {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(date);
+}
+
+// Дата PGN в формате YYYY.MM.DD по местному времени партии.
+function pgnDate(value) {
+  const date = gameTimestamp(value);
+  if (!date) return "";
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}.${month}.${day}`;
+}
+
+// Скачивание готового PGN: та же строка, что уходит в буфер обмена.
+function downloadPgn(name, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: "application/x-chess-pgn" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }
 
 function evalLabel(cp) {
@@ -295,6 +318,7 @@ export default function GameReviewPage() {
   const [bestMove, setBestMove] = useState(null);
   const [practiceMessage, setPracticeMessage] = useState("");
   const [practiceLoading, setPracticeLoading] = useState(false);
+  const [pgnNotice, setPgnNotice] = useState("");
 
   useEffect(() => {
     if (!getAccessToken()) return;
@@ -393,7 +417,37 @@ export default function GameReviewPage() {
   function navigateTo(index) {
     setReviewing(false);
     setPlaying(false);
+    setPgnNotice("");
     setSelected(Math.max(-1, Math.min(plies.length - 1, index)));
+  }
+
+  // PGN собирается из уже загруженного архива: имена и результат лежат в
+  // selectedGame, ходы и стартовая позиция - в уже разобранной партии.
+  function reviewPgnText() {
+    const result = selectedGame?.result;
+    const headers = {
+      Event: "SFEDUCASTLING",
+      Date: pgnDate(selectedGame?.playedAt),
+      White: selectedGame?.white,
+      Black: selectedGame?.black,
+      Result: result,
+    };
+    // Партия из задачи или нестандартной позиции без FEN не восстановится.
+    if (parsed && !startsFromStandardPosition(parsed.startFen)) {
+      headers.SetUp = "1";
+      headers.FEN = parsed.startFen;
+    }
+    return buildPgn({ headers, sanMoves: parsed?.sanMoves || [], result });
+  }
+
+  async function copyReviewPgn() {
+    const copied = await copyText(reviewPgnText());
+    setPgnNotice(copied ? "PGN скопирован" : "Не удалось скопировать PGN");
+  }
+
+  function saveReviewPgn() {
+    downloadPgn(`game-${selectedGame?.id || "review"}.pgn`, reviewPgnText());
+    setPgnNotice("Файл PGN сохранён");
   }
 
   async function startPractice() {
@@ -526,6 +580,13 @@ export default function GameReviewPage() {
               {playing ? "Пауза" : "Воспроизвести"}</button>
             <button type="button" disabled={selected >= plies.length - 1} onClick={() => navigateTo(selected + 1)}>Далее</button>
             <span>{selected < 0 ? "Начало партии" : `${selected + 1} / ${plies.length}`}</span></div>
+          {/* Экспорт PGN: оформление берём у соседней панели действий,
+              чтобы не заводить новые стили. */}
+          <div className="review-practice">
+            <button type="button" onClick={() => void copyReviewPgn()}>Копировать PGN</button>
+            <button type="button" onClick={saveReviewPgn}>Скачать .pgn</button>
+            {pgnNotice && <p role="status">{pgnNotice}</p>}
+          </div>
         </div></div>
     </section>}
   </main>;

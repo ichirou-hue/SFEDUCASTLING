@@ -1,0 +1,104 @@
+.daily-quests {
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 24px;
+  background: rgba(255, 255, 255, 0.8);
+  border-radius: 22px;
+  border: 1px solid rgba(42, 101, 81, 0.15);
+  box-shadow: 0 12px 34px rgba(25, 52, 43, 0.065);
+}
+
+.daily-quests__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 24px;
+  gap: 16px;
+}
+
+.daily-quests__header h2 {
+  margin: 0;
+  color: #21372d;
+  font-size: 23px;
+}
+
+.daily-quests__header p {
+  margin: 6px 0 0;
+  color: #748279;
+  font-size: 13px;
+}
+
+.daily-quests__error {
+  color: #a85f3a;
+  font-size: 13px;
+  margin-bottom: 16px;
+}
+
+.daily-quests__list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.daily-quests__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border: 1px solid rgba(60, 104, 82, 0.11);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.75);
+  margin-bottom: 8px;
+  transition: all 160ms ease;
+}
+
+.daily-quests__item:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 5px 15px rgba(45, 96, 67, 0.08);
+}
+
+.daily-quests__item.is-done {
+  background: rgba(239, 245, 240, 0.72);
+  border-color: rgba(73, 142, 105, 0.35);
+}
+
+.daily-quests__text {
+  flex: 1;
+  font-size: 13px;
+  color: #2e5541;
+  margin-right: 12px;
+}
+
+.daily-quests__hint {
+  font-size: 12px;
+  color: #4e695b;
+  margin-left: 8px;
+}
+
+.daily-quests__mark {
+  font-size: 16px;
+  margin-left: 8px;
+  color: #59a27a;
+}
+
+.daily-quests__bar {
+  display: inline-block;
+  width: 100%;
+  height: 6px;
+  background: rgba(227, 230, 219, 0.3);
+  border-radius: 3px;
+  position: relative;
+  overflow: hidden;
+  margin-left: 8px;
+}
+
+.daily-quests__bar-fill {
+  height: 100%;
+  background: #559773;
+  transition: width 160ms ease;
+  border-radius: 3px;
+}
+
+.daily-quests__bar-fill::-webkit-progress-value {
+  background: #559773;
+}

@@ -1,0 +1,62 @@
+.puzzle-rush-container {
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 20px;
+  font-family: "Roboto", sans-serif;
+}
+
+.puzzle-rush-header {
+  text-align: center;
+  margin-bottom: 20px;
+}
+
+.puzzle-rush-header h2 {
+  margin-top: 0;
+  color: #333;
+  font-size: 2rem;
+}
+
+.timer {
+  font-size: 1.2rem;
+  color: #666;
+  margin: 10px 0;
+}
+
+.score {
+  font-size: 1.5rem;
+  color: #333;
+  margin-bottom: 20px;
+}
+
+.btn-primary {
+  padding: 10px 20px;
+  background-color: #0066cc;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  font-size: 1rem;
+  cursor: pointer;
+  transition: background-color 0.3s;
+}
+
+.btn-primary:hover {
+  background-color: #0055aa;
+}
+
+.btn-primary:disabled {
+  background-color: #999;
+  cursor: not-allowed;
+}
+
+.puzzle-rush-result {
+  text-align: center;
+  margin-top: 40px;
+  font-size: 1.5rem;
+  color: #2e7d32;
+}
+
+.puzzle-rush-error {
+  text-align: center;
+  margin-top: 40px;
+  color: #c62828;
+}

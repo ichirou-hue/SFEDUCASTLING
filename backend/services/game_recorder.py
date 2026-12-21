@@ -17,6 +17,7 @@
 
 import chess
 from fastapi.concurrency import run_in_threadpool
+from sqlalchemy import select
 
 from backend.analysis.classifier import classify_move
 from backend.analysis.engine_eval import ensure_single_line, position_eval
@@ -24,12 +25,47 @@ from backend.api_gateway.state import ensure_stockfish, stockfish_lock
 from backend.db.session import async_session_factory
 from backend.models.game import Game, GameMove
 
+
+def _opening_label(start_fen, moves):
+    # Ленивый импорт: opening_explorer не должен загружаться на импорте
+    # модуля game_recorder (в нём httpx уже импортирован, но запросов нет).
+    from backend.services.opening_explorer import resolve_opening
+
+    try:
+        opening = resolve_opening(start_fen or chess.STARTING_FEN, moves)
+    except Exception:
+        return None
+    if not isinstance(opening, dict):
+        return None
+    eco = opening.get("eco") or ""
+    name = opening.get("name") or opening.get("name_ru") or ""
+    name_ru = opening.get("name_ru") or name
+    # Добавляем Colon для последующего извлеченияfamily в build_opening_stats
+    label = f"{eco}: {name_ru or name}"
+    return str(label)[:128] or None
+
+
 # Время поиска на полуход в фоновой записи. Разбор партии использует
 # 300 мс, здесь чуть больше: запись идёт в фоне и не мешает клиенту.
 SEARCH_MS = 500
 
 
-def _classify_game(moves: list[str]) -> list[dict]:
+def _start_board(start_fen: str | None) -> chess.Board:
+    """Доска с начальной позиции партии, при невалидном FEN - стандартная.
+
+    Ходы приходят от клиента, а FEN мог сохраниться старым или битым:
+    запись партии не должна теряться из-за одной строки, поэтому мусор
+    молча откатывается на стандартную расстановку.
+    """
+    if start_fen:
+        try:
+            return chess.Board(start_fen)
+        except ValueError as exc:
+            print(f"[Game analysis] Invalid start FEN; using standard position: {exc}")
+    return chess.Board()
+
+
+def _classify_game(moves: list[str], start_fen: str | None = None) -> list[dict]:
     """Проигрывает партию и оценивает каждый ход.
 
     Оценка берётся один раз на позицию: стартовая позиция, затем позиция
@@ -40,7 +76,7 @@ def _classify_game(moves: list[str]) -> list[dict]:
         Список записей ходов: fen, uci, san, turn, classification,
         ev_before, ev_after (сантипешки от лица белых), mate.
     """
-    board = chess.Board()
+    board = _start_board(start_fen)
     try:
         engine = ensure_stockfish()
     except Exception as exc:
@@ -116,12 +152,43 @@ async def record_game(
     status: str,
     white: str = "player",
     black: str = "AI",
+    hints_used: int = 0,
+    finish_ref: str | None = None,
+    start_fen: str | None = None,
 ) -> None:
-    """Создаёт Game + GameMove в БД. Идемпотентна для пустого списка ходов."""
+    """Создаёт Game + GameMove в БД. Идемпотентна для пустого списка ходов.
+
+    Подсказки к этому моменту уже засчитаны в ``/api/game/finish``
+    (там же, где начисляются монеты), поэтому здесь только пишется партия
+    и её отпечаток: повторная отправка той же партии не создаёт вторую
+    запись.
+
+    ``start_fen`` - позиция, с которой начата партия (партия из FEN или
+    линии дебюта). Ходы проигрываются с неё; невалидный FEN откатывается
+    на стандартную расстановку, чтобы партия всё равно сохранилась.
+    """
     if not moves:
         return
 
-    classified = await run_in_threadpool(_classify_game, moves)
+    # Повторная отправка той же партии: вторая запись не создаётся и
+    # монеты не начисляются второй раз (проверка до работы движка).
+    async with async_session_factory() as db:
+        if user_id is not None and finish_ref:
+            duplicate = await db.scalar(select(Game.id).where(
+                Game.user_id == user_id,
+                Game.finish_ref == finish_ref,
+            ).limit(1))
+            if duplicate is not None:
+                return
+
+    # Партия с бота идёт с обычной расстановки: лишний аргумент ей не
+    # передаём, чтобы путь записи не менялся.
+    if start_fen:
+        classified = await run_in_threadpool(_classify_game, moves, start_fen)
+    else:
+        classified = await run_in_threadpool(_classify_game, moves)
+
+    opening = _opening_label(start_fen, moves)
 
     async with async_session_factory() as db:
         game = Game(
@@ -132,6 +199,9 @@ async def record_game(
             status=status,
             elo=elo,
             engine=engine,
+            hints_used=hints_used,
+            finish_ref=finish_ref,
+            opening=opening,
         )
         db.add(game)
         await db.flush()
@@ -157,3 +227,4 @@ async def record_game(
             )
 
         await db.commit()
+

@@ -17,6 +17,7 @@ import MiniBoard from "./MiniBoard.jsx";
 import ChatCollapsedStrip from "./ChatCollapsedStrip.jsx";
 import ChatCollapseIcon from "./ChatCollapseIcon.jsx";
 import PuzzleRegisterGate from "./PuzzleRegisterGate.jsx";
+import PuzzleReviewDue from "./PuzzleReviewDue.jsx";
 import PuzzlePreviewGate from "./PuzzlePreviewGate.jsx";
 import PromotionDialog from "./PromotionDialog.jsx";
 import useBoardAnnotations from "../useBoardAnnotations.js";
@@ -1392,6 +1393,30 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
         </div>
 
         <div className="puzzle-instruction">Найдите лучший ход</div>
+
+        {/*
+         * Повтор ошибок: сервер отдаёт пазлы, у которых истёк интервал
+         * повторения или которые были решены неверно. Выбранный пазл
+         * подставляется в текущий список задач, чтобы открыться на доске
+         * тем же путём, что и обычная задача.
+         */}
+        <PuzzleReviewDue
+          onSelect={(item) => {
+            const incoming = {
+              id: item.puzzle_id,
+              fen: item.fen,
+              moves: item.moves,
+              rating: item.rating,
+            };
+            const next = [incoming, ...puzzlesRef.current.filter(
+              (puzzle) => puzzle.id !== incoming.id,
+            )];
+            puzzlesRef.current = next;
+            setPuzzles(next);
+            setCurrentIndex(0);
+            loadPuzzle(0);
+          }}
+        />
 
         {dailyCount > 0 && (
           <div className="puzzle-daily-note">

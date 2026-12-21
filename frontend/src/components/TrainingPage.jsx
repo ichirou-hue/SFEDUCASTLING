@@ -15,6 +15,7 @@ import SiteFooter from "./SiteFooter.jsx";
 import RatingBandProgress from "./RatingBandProgress.jsx";
 import useBoardAnnotations from "../useBoardAnnotations.js";
 import BoardAnnotationCircles from "./BoardAnnotationCircles.jsx";
+import BoardStars from "./BoardStars.jsx";
 import { getCheckState, getKingCheckStyle } from "../chessStatus.js";
 import { playMoveSound } from "../moveSound.js";
 import "./LearningCrossLinks.css";
@@ -45,6 +46,11 @@ const customPieces = Object.fromEntries(
 // ответа (мс): достаточно, чтобы прочитать разбор, но не скучно ждать.
 const AUTO_ADVANCE_DELAY_MS = 2500;
 
+// Текст вместо хода в collect_stars, когда ход не берёт звезду.
+// Показывается обычным текстом задания, без красной подсветки.
+const STAR_MISS_HINT =
+  "Этот ход не собирает звезду - ведите фигуру на звезду.";
+
 const MODULE_ICONS = {
   pawn: "♙",
   knight: "♘",
@@ -66,6 +72,7 @@ const TASK_TYPE_LABELS = {
   select_squares: "Выбор клеток",
   make_move: "Ход на доске",
   choose_option: "Выбор ответа",
+  collect_stars: "Сбор звёзд",
 };
 
 function getApiError(error, fallback) {
@@ -139,11 +146,100 @@ function getTaskHint(task) {
     return `Сначала проверьте самые естественные легальные ходы: шахи, взятия и прямые угрозы.${source}`;
   }
 
+  if (task.task_type === "collect_stars") {
+    return "Звёзды - это пешки соперника: сквозь них пройти нельзя, но их можно взять. Собирайте их одной фигурой - каждый ход должен брать звезду.";
+  }
+
   if (task.task_type === "choose_option") {
     return "Сверьтесь с теорией слева и исключите варианты, которые нарушают разобранное в уроке правило.";
   }
 
   return "Вернитесь к теории урока и разбейте задачу на один простой шаг.";
+}
+
+/*
+ * Клетки звёзд из payload.apples. Звёзды - неподвижные пешки соперника:
+ * сквозь них фигура не проходит, но их можно взять, поэтому на доске
+ * задания они стоят реальными фигурами.
+ */
+function getStarSquares(task) {
+  const apples = task?.payload?.apples;
+  if (!Array.isArray(apples)) return [];
+  const squares = apples.filter(
+    (square) => typeof square === "string" && square,
+  );
+  if (squares.length === 0) return squares;
+
+  // Клетку, уже занятую фигурой из FEN урока, звездой не считаем:
+  // иначе пешка перекрыла бы фигуру и позиция стала бы другой.
+  let game;
+  try {
+    game = new Chess(task.fen);
+  } catch {
+    return squares;
+  }
+  return squares.filter((square) => !game.get(square));
+}
+
+// FEN локальной доски задания: позиция урока плюс пешки соперника на
+// клетках звёзд. Клетка, которую движок не принял, просто пропускается
+// (put вернёт false) - задание должно остаться решаемым.
+function withStarPawns(fen, squares) {
+  let game;
+  try {
+    game = new Chess(fen);
+  } catch {
+    return fen;
+  }
+  const starColor = game.turn() === "w" ? "b" : "w";
+  for (const square of squares) {
+    game.put({ type: "p", color: starColor }, square);
+  }
+  return game.fen();
+}
+
+// Стартовый FEN задания collect_stars: позиция урока плюс звёзды-пешки.
+// У остальных заданий звёзд нет.
+function initialStarFen(task) {
+  if (task?.task_type !== "collect_stars") return null;
+  return withStarPawns(task.fen, getStarSquares(task));
+}
+
+// FEN для отображения: пешки-звёзды (цвета соперника) с доски
+// убираются, потому что на их клетках рисуется пометка BoardStars - как
+// кружочки, без фигуры. Собранные звёзды к этому моменту уже исчезли
+// вместе со взятием, а своя пешка игрока на клетке звезды остаётся.
+function withoutStarPawns(fen, squares) {
+  let game;
+  try {
+    game = new Chess(fen);
+  } catch {
+    return fen;
+  }
+  const starColor = game.turn() === "w" ? "b" : "w";
+  let removed = false;
+  for (const square of squares) {
+    const piece = game.get(square);
+    if (piece && piece.type === "p" && piece.color === starColor) {
+      game.remove(square);
+      removed = true;
+    }
+  }
+  return removed ? game.fen() : fen;
+}
+
+/*
+ * Очередь хода в collect_stars: соперник не отвечает, поэтому после
+ * хода игрока очередь возвращается ему. chess.js после хода отдаёт ход
+ * другой стороне - переключаем обратно и гасим поле взятия на проходе:
+ * оно относилось к уже сделанному ходу.
+ */
+function keepTurnForPlayer(fen, color) {
+  const tokens = fen.split(" ");
+  if (tokens.length < 6 || !color) return fen;
+  tokens[1] = color;
+  tokens[3] = "-";
+  return tokens.join(" ");
 }
 
 export default function TrainingPage({ user, onRegister }) {
@@ -194,6 +290,16 @@ export default function TrainingPage({ user, onRegister }) {
   const [boardWidth, setBoardWidth] = useState(500);
   const [hintsUsed, setHintsUsed] = useState(0);
   const [hintVisible, setHintVisible] = useState(false);
+  // Задание collect_stars: логическая доска со звёздами-пешками и уже
+  // сделанные ходы в UCI. Ответ уходит на сервер одним запросом.
+  const [starBoardFen, setStarBoardFen] = useState(null);
+  const [starMoves, setStarMoves] = useState([]);
+  // Подсказка после хода мимо звезды (см. STAR_MISS_HINT).
+  const [starMoveHint, setStarMoveHint] = useState(null);
+  // Зеркало starBoardFen для двух быстрых ходов подряд: состояние
+  // обновится только к следующему рендеру, а второй ход обязан
+  // считаться от уже изменённой позиции.
+  const starFenRef = useRef(null);
   const taskStartedAtRef = useRef(Date.now());
   const openingModuleRef = useRef(null);
   // Какое задание уже открыто по deep link: защищает от повторного запуска
@@ -243,13 +349,58 @@ export default function TrainingPage({ user, onRegister }) {
     commonTasks.every((task) => solvedTaskIds.has(task.id));
 
   const currentTask = visibleTasks[taskIndex] || null;
-  const boardPosition = boardFen || currentTask?.fen || null;
+  // Доска collect_stars: в starBoardFen лежат пешки-звёзды (по ним
+  // считаются законы ходов), а на доску отдаётся тот же FEN без них -
+  // звезду рисует слой пометок, а не фигура.
+  const starBoard = useMemo(() => {
+    if (currentTask?.task_type !== "collect_stars") {
+      return { fen: null, logicFen: null, squares: [] };
+    }
+    const apples = getStarSquares(currentTask);
+    // Запасной путь на первый рендер: starBoardFen выставляется эффектом
+    // при открытии задания, но доска не должна мигнуть позицией без звёзд.
+    const sourceFen = starBoardFen || withStarPawns(currentTask.fen, apples);
+    let game;
+    try {
+      game = new Chess(sourceFen);
+    } catch {
+      return {
+        fen: currentTask.fen,
+        logicFen: currentTask.fen,
+        squares: apples,
+      };
+    }
+    // Звезда - пешка соперника. Своя пешка игрока, вставшая на
+    // клетку собранной звезды, звездой не считается.
+    const starColor = game.turn() === "w" ? "b" : "w";
+    const squares = apples.filter((square) => {
+      const piece = game.get(square);
+      return Boolean(
+        piece && piece.type === "p" && piece.color === starColor,
+      );
+    });
+    return {
+      fen: withoutStarPawns(game.fen(), squares),
+      logicFen: game.fen(),
+      squares,
+    };
+  }, [currentTask, starBoardFen]);
+  // Целевое число ходов задания: nb_moves из payload, иначе - число
+  // звёзд (собирается одна звезда за ход).
+  const starTotal =
+    Number(currentTask?.payload?.nb_moves) > 0
+      ? Number(currentTask.payload.nb_moves)
+      : starBoard.squares.length + starMoves.length;
+  const boardPosition =
+    starBoard.fen || boardFen || currentTask?.fen || null;
+  // Позиция для расчёта законных ходов: у collect_stars со звёздами-пешками.
+  const logicFen = starBoard.logicFen || boardFen || currentTask?.fen || null;
   const { circles, toggleCircle, handleBoardMouseDown } = useBoardAnnotations({
     fen: boardPosition,
   });
   const checkState = useMemo(
-    () => getCheckState(boardPosition),
-    [boardPosition],
+    () => getCheckState(logicFen),
+    [logicFen],
   );
   // Следим за конкретным пользователем, а не за объектом целиком:
   // обновление профиля (идентичный id) не должно перезагружать курс.
@@ -591,6 +742,11 @@ export default function TrainingPage({ user, onRegister }) {
     setBoardFen(currentTask.fen);
     setHintsUsed(0);
     setHintVisible(false);
+    const starFen = initialStarFen(currentTask);
+    setStarMoves([]);
+    setStarBoardFen(starFen);
+    starFenRef.current = starFen;
+    setStarMoveHint(null);
     taskStartedAtRef.current = Date.now();
   }, [currentTask?.id]);
 
@@ -1039,6 +1195,90 @@ export default function TrainingPage({ user, onRegister }) {
     submitAnswer({ option: selectedOption });
   };
 
+  const handleCheckStarMoves = () => {
+    if (starMoves.length === 0) return;
+    // На сервер уходят только UCI-ходы; SAN хранится лишь для показа.
+    submitAnswer({ moves: starMoves.map((move) => move.uci) });
+  };
+
+  /*
+   * Ход в задании collect_stars. Играем по локальной доске со
+   * звёздами-пешками: chess.js сам не даст пройти сквозь звезду.
+   * Засчитывается только взятие звезды - такой ход остаётся на доске
+   * и попадает в список. Ход, который ничего не собирает, не
+   * отправляется на сервер (сервер считает такую попытку провалом):
+   * доска откатывается, вместо него показывается текст задания.
+   * Очередь хода возвращаем игроку - соперник не отвечает.
+   * Нелегальный ход просто игнорируется.
+   */
+  const playStarMove = useCallback(
+    (from, to) => {
+      if (currentTask?.task_type !== "collect_stars") return false;
+      if (taskResult?.correct || checking) return false;
+
+      const sourceFen = starFenRef.current || initialStarFen(currentTask);
+
+      let game;
+      try {
+        game = new Chess(sourceFen);
+      } catch {
+        return false;
+      }
+      const playerColor = game.turn();
+      const targetPiece = game.get(to);
+      // Засчитывается только взятие звезды - пешки соперника.
+      const starAtTarget = Boolean(
+        targetPiece &&
+          targetPiece.type === "p" &&
+          targetPiece.color !== playerColor,
+      );
+
+      let move;
+      try {
+        move = game.move({ from, to, promotion: "q" });
+      } catch {
+        return false;
+      }
+      if (!move) return false;
+
+      if (!starAtTarget) {
+        // Ход законный, но пустой: на доске ничего не меняем, чтобы
+        // не сбивать позицию задания, и подсказываем, что делать.
+        setStarMoveHint(STAR_MISS_HINT);
+        return false;
+      }
+
+      playMoveSound();
+      setStarMoveHint(null);
+      const nextFen = keepTurnForPlayer(game.fen(), playerColor);
+      starFenRef.current = nextFen;
+      setStarBoardFen(nextFen);
+      setStarMoves((previous) => [
+        ...previous,
+        {
+          uci: `${move.from}${move.to}${move.promotion || ""}`,
+          san: move.san,
+        },
+      ]);
+      return true;
+    },
+    [checking, currentTask, taskResult?.correct],
+  );
+
+  // Сброс задания: звёзды-пешки ставятся заново из FEN урока, список
+  // сделанных ходов очищается.
+  const resetStarTask = () => {
+    if (!currentTask) return;
+    const fen = initialStarFen(currentTask);
+    setStarMoves([]);
+    setStarBoardFen(fen);
+    starFenRef.current = fen;
+    setStarMoveHint(null);
+    setMoveSource(null);
+    setLegalMovesForSelected([]);
+    setTaskResult(null);
+  };
+
   const handleShowTaskHint = () => {
     if (!currentTask || taskResult?.correct) return;
     if (!hintVisible) {
@@ -1064,12 +1304,20 @@ export default function TrainingPage({ user, onRegister }) {
 
   const handlePieceDrop = useCallback(
     (sourceSquare, targetSquare) => {
+      if (currentTask?.task_type === "collect_stars") {
+        // Ход применяется локально сразу: позицию задания двигает
+        // собственное состояние доски, а не ответ сервера.
+        playStarMove(sourceSquare, targetSquare);
+        setMoveSource(null);
+        setLegalMovesForSelected([]);
+        return false;
+      }
       if (currentTask?.task_type !== "make_move") return false;
       submitMove(sourceSquare, targetSquare);
       // Возвращаем false: доску меняем только после подтверждения backend.
       return false;
     },
-    [currentTask?.task_type, submitMove],
+    [currentTask?.task_type, playStarMove, submitMove],
   );
 
   const handleSquareClick = useCallback(
@@ -1086,10 +1334,13 @@ export default function TrainingPage({ user, onRegister }) {
         return;
       }
 
-      if (currentTask.task_type === "make_move") {
+      if (
+        currentTask.task_type === "make_move" ||
+        currentTask.task_type === "collect_stars"
+      ) {
         let game;
         try {
-          game = new Chess(boardFen || currentTask.fen);
+          game = new Chess(logicFen);
         } catch {
           return;
         }
@@ -1119,14 +1370,22 @@ export default function TrainingPage({ user, onRegister }) {
           return;
         }
 
+        if (currentTask.task_type === "collect_stars") {
+          playStarMove(moveSource, square);
+          setMoveSource(null);
+          setLegalMovesForSelected([]);
+          return;
+        }
+
         submitMove(moveSource, square);
       }
     },
     [
-      boardFen,
       checking,
       currentTask,
+      logicFen,
       moveSource,
+      playStarMove,
       submitMove,
       taskResult?.correct,
     ],
@@ -1158,7 +1417,9 @@ export default function TrainingPage({ user, onRegister }) {
     if (legalMovesForSelected.length > 0 && currentTask) {
       let game = null;
       try {
-        game = new Chess(boardFen || currentTask.fen);
+        // Позиция со звёздами-пешками: на занятую клетку рисуется
+        // кольцо взятия, а не точка хода.
+        game = new Chess(logicFen);
       } catch {
         game = null;
       }
@@ -1198,11 +1459,10 @@ export default function TrainingPage({ user, onRegister }) {
 
     return styles;
   }, [
-    boardFen,
     checkState,
-    currentTask?.fen,
     currentTask?.source_square,
     legalMovesForSelected,
+    logicFen,
     moveSource,
     selectedSquares,
   ]);
@@ -1885,6 +2145,10 @@ export default function TrainingPage({ user, onRegister }) {
                   squares={circles}
                   boardWidth={boardWidth}
                 />
+                <BoardStars
+                  squares={starBoard.squares}
+                  boardWidth={boardWidth}
+                />
               </div>
             </div>
           ) : (
@@ -1917,6 +2181,24 @@ export default function TrainingPage({ user, onRegister }) {
                   Перетащите фигуру с выделенного поля или выберите начальную и
                   конечную клетки двумя кликами.
                 </div>
+              )}
+
+              {currentTask.task_type === "collect_stars" && (
+                <>
+                  <div className="training-selected-summary">
+                    <span>
+                      Ходов: {starMoves.length} из {starTotal}
+                    </span>
+                    {starMoves.length > 0 && (
+                      <span className="training-selected-list">
+                        {starMoves.map((move) => move.san).join(", ")}
+                      </span>
+                    )}
+                  </div>
+                  {starMoveHint && (
+                    <div className="training-help-text">{starMoveHint}</div>
+                  )}
+                </>
               )}
 
               {currentTask.task_type === "choose_option" && (
@@ -1960,6 +2242,27 @@ export default function TrainingPage({ user, onRegister }) {
                       setTaskResult(null);
                     }}
                     disabled={checking || selectedSquares.length === 0}
+                  >
+                    Сбросить
+                  </button>
+                </div>
+              )}
+
+              {currentTask.task_type === "collect_stars" && !taskResult?.correct && (
+                <div className="training-actions">
+                  <button
+                    type="button"
+                    className="training-primary-btn"
+                    onClick={handleCheckStarMoves}
+                    disabled={checking || starMoves.length === 0}
+                  >
+                    {checking ? "Проверка..." : "Проверить"}
+                  </button>
+                  <button
+                    type="button"
+                    className="training-secondary-btn"
+                    onClick={resetStarTask}
+                    disabled={checking || starMoves.length === 0}
                   >
                     Сбросить
                   </button>
@@ -2014,6 +2317,12 @@ export default function TrainingPage({ user, onRegister }) {
                   <span className="training-result-score">
                     Результат: {Math.round((taskResult.score || 0) * 100)}%
                   </span>
+                  {currentTask.task_type === "collect_stars" &&
+                    taskResult.details?.stars != null && (
+                      <span className="training-result-score">
+                        Звёзды: {taskResult.details.stars} из 3
+                      </span>
+                    )}
                   {taskResult.correct && taskResult.explanation && (
                     <p>{taskResult.explanation}</p>
                   )}

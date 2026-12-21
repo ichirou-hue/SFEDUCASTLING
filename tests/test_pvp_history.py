@@ -98,9 +98,13 @@ def test_finished_pvp_is_saved_once_for_both_players_and_reviewable(pvp_database
         assert black_history[0]["player_color"] == "b"
         assert black_history[0]["opponent"] == "WhitePlayer"
 
-        monkeypatch.setattr(game_routes, "review_both_sides", lambda moves, **_kwargs: {
-            "moves": moves, "white": {"accuracy": 100}, "black": {"accuracy": 100},
-        })
+        async def fake_review(db, *, moves, **_kwargs):
+            # Заглушка кэширующей обёртки: движок в тесте не запускается.
+            return {
+                "moves": moves, "white": {"accuracy": 100}, "black": {"accuracy": 100},
+            }
+
+        monkeypatch.setattr(game_routes, "review_game_cached", fake_review)
         reviewed = client.post("/api/game/review", json={
             "moves": black_history[0]["moves"], "player_color": "b", "both_sides": True,
         })

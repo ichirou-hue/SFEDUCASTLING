@@ -1,10 +1,12 @@
 """Endpoint'ы базы знаний: дебюты, проверка теории."""
 
+import hashlib
+import json
 import random
 import re
 
 import chess
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from backend.api_gateway import state
 from backend.api_gateway.models import FenRequest
@@ -82,12 +84,39 @@ def _book_move(opening: dict, current: str) -> str | None:
     return None
 
 
+# Отпечаток базы дебютов. Считается один раз: список из 3810 линий
+# сериализуется и хешируется только при первом запросе, дальше отдаётся
+# готовое значение. По нему ETag и ответ 304 на повторный запрос.
+_OPENINGS_ETAG: str | None = None
+
+
+def _openings_etag(openings: list) -> str:
+    global _OPENINGS_ETAG
+    if _OPENINGS_ETAG is None:
+        raw = json.dumps(openings, ensure_ascii=False, sort_keys=True)
+        _OPENINGS_ETAG = '"' + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32] + '"'
+    return _OPENINGS_ETAG
+
+
 @router.get("/api/knowledge/openings")
-def get_openings():
-    """Возвращает список всех дебютов в базе знаний."""
+def get_openings(request: Request, response: Response):
+    """Возвращает список всех дебютов в базе знаний.
+
+    Ответ объёмный (несколько мегабайт), поэтому он сжимается
+    middleware и сопровождается ETag: браузер повторно спрашивает базу
+    при каждом открытии страницы, и 304 экономит и сеть, и разбор JSON.
+    """
     if not state.knowledge_base:
         return {"openings": [], "error": "База знаний не загружена"}
-    return {"openings": state.knowledge_base.get("openings", [])}
+
+    openings = state.knowledge_base.get("openings", [])
+    etag = _openings_etag(openings)
+    # Cache-Control здесь не ставим: SecurityHeadersMiddleware всё равно
+    # перекрывает его на no-store. Условный запрос работает через ETag.
+    response.headers["ETag"] = etag
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304)
+    return {"openings": openings}
 
 
 @router.get("/api/knowledge/opening")

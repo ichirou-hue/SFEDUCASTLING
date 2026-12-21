@@ -1,5 +1,20 @@
 """Fixed cosmetic catalog. Items are permanent and never affect chess play."""
 
+CONSUMABLES = {
+    "streak_freeze": {
+        "title": "Заморозка серии", "slot": "consumable", "price": 20,
+        "description": "сохраняет серию при пропуске дня",
+    },
+    "puzzle_hint": {
+        "title": "Подсказка в задаче", "slot": "consumable", "price": 10,
+        "description": "открывает подсказку без потери серии",
+    },
+    "review_credit": {
+        "title": "Кредит разбора", "slot": "consumable", "price": 15,
+        "description": "один разбор партии без ожидания",
+    },
+}
+
 COSMETICS = {
     "frame_bronze": {
         "title": "Тёплая бронза", "slot": "avatar_frame", "price": 25,
