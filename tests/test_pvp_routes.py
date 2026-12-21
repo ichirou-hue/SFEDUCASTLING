@@ -243,3 +243,30 @@ def test_socket_reports_missing_room_after_websocket_handshake(monkeypatch):
 
     assert closed.value.code == 4404
     assert closed.value.reason == "Комната не найдена"
+
+
+def test_both_clients_receive_same_position_after_takeback(connected_pair):
+    room, white, black = connected_pair
+
+    def send(socket, action, **data):
+        socket.send_json({"action": action, "revision": room.revision, **data})
+        event = white.receive_json()
+        assert event == black.receive_json()
+        return event["data"]
+
+    send(white, "move", move="e2e4")
+    before = send(black, "move", move="d7d5")
+    send(white, "move", move="e4d5")
+    offer = send(white, "takeback_offer")
+    assert offer["takeback_by"] == room.white.user_id
+    white.send_json({"action": "takeback_accept", "revision": offer["revision"]})
+    assert white.receive_json()["type"] == "error"
+    declined = send(black, "takeback_decline")
+    assert declined["takeback_by"] is None and declined["moves"][-1] == "exd5"
+    send(white, "takeback_offer")
+    after = send(black, "takeback_accept")
+    assert after["fen"] == before["fen"]
+    assert after["moves"] == before["moves"]
+    assert after["turn"] == "white" and after["last_move"] == "d7d5"
+    assert after["takeback_by"] is None
+    assert send(white, "move", move="g1f3")["moves"] == ["e4", "d5", "Nf3"]
