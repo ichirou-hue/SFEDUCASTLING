@@ -31,11 +31,8 @@ from backend.api_gateway.state import (
     stockfish_lock,
 )
 from backend.services.game_recorder import record_game
-from backend.services.game_review import (
-    EngineUnavailable,
-    review_both_sides,
-    review_game,
-)
+from backend.services.game_review import EngineUnavailable
+from backend.services.review_cache import review_game_cached
 from backend.services.gigacoin_service import (
     MAIA_DRAW_COINS,
     MAIA_FAIR_GAP,
@@ -850,7 +847,10 @@ def captured_material(req: CapturedMaterialRequest):
 
 
 @router.post("/api/game/review")
-def review_finished_game(req: GameReviewRequest):
+async def review_finished_game(
+    req: GameReviewRequest,
+    db: AsyncSession = Depends(get_db),
+):
     """Разбор партии движком: точность игры, звёзды и оценка ходов.
 
     Оценивается позиция после каждого полухода (для истории с подписями),
@@ -865,13 +865,15 @@ def review_finished_game(req: GameReviewRequest):
         raise HTTPException(status_code=400, detail="Нет ходов для разбора")
 
     try:
-        if req.both_sides:
-            return review_both_sides(req.moves, start_fen=req.start_fen)
-
-        return review_game(
-            req.moves,
+        # Разбор детерминирован для набора ходов, поэтому готовый отчёт
+        # берётся из кэша: страница разбора запрашивает его при каждом
+        # открытии партии, и повторный проход Stockfish не нужен.
+        return await review_game_cached(
+            db,
+            moves=req.moves,
             player_color=req.player_color,
             start_fen=req.start_fen,
+            both_sides=req.both_sides,
         )
     except EngineUnavailable:
         raise HTTPException(

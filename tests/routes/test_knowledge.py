@@ -279,7 +279,7 @@ class TestOpeningsTransport:
         """База дебютов сжимается, но разворачивается в тот же JSON."""
         import json
 
-        plain = client.get("/api/knowledge/openings")
+        plain = client.get("/api/knowledge/openings", headers={"Accept-Encoding": "identity"})
         packed = client.get(
             "/api/knowledge/openings",
             headers={"Accept-Encoding": "gzip"},
@@ -290,3 +290,21 @@ class TestOpeningsTransport:
         packed_size = int(packed.headers["content-length"])
         assert packed_size < len(plain.content) // 2
         assert json.loads(packed.text)["openings"]
+        assert packed.content == plain.content
+
+
+# --- ETag базы дебютов ---
+
+class TestOpeningsEtag:
+    def test_etag_gives_304_on_repeat(self):
+        first = client.get("/api/knowledge/openings")
+        etag = first.headers.get("etag")
+        assert etag
+
+        second = client.get(
+            "/api/knowledge/openings",
+            headers={"If-None-Match": etag},
+        )
+
+        assert second.status_code == 304
+        assert not second.content
