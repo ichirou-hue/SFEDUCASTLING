@@ -104,7 +104,7 @@ async def ensure_user_theme_difficulties(
                 theme_slug=slug,
                 current_difficulty=initial,
             )
-            .on_conflict_do_nothing(constraint="uq_user_theme_difficulty")
+            .on_conflict_do_nothing(index_elements=["user_id", "theme_slug"])
         )
         await db.execute(stmt)
         inserted = True
@@ -178,7 +178,7 @@ async def update_theme_difficulty_after_attempt(
             theme_slug=theme_slug,
             current_difficulty=initial_difficulty_for_rating(player_rating),
         )
-        .on_conflict_do_nothing(constraint="uq_user_theme_difficulty")
+        .on_conflict_do_nothing(index_elements=["user_id", "theme_slug"])
     )
     await db.execute(stmt)
     await db.flush()
