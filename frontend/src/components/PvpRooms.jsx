@@ -19,6 +19,9 @@ export default function PvpRooms({ user, onRegister, onJoined }) {
   const socketRef = useRef(null);
 
   const fetchRooms = useCallback(async () => {
+    // Гостю лобби не нужно: запрос без токена вернул бы 401, а общий
+    // обработчик API считает 401 истёкшей сессией и показывает вход.
+    if (!user) return;
     try {
       const data = await requestPvpApi("get", "/api/pvp/lobby", null);
       setRooms(Array.isArray(data?.rooms) ? data.rooms : []);
@@ -26,14 +29,18 @@ export default function PvpRooms({ user, onRegister, onJoined }) {
     } catch (reason) {
       setError(reason.message || "Не удалось загрузить список комнат");
     }
-  }, []);
+  }, [user]);
 
   // Опрос лобби раз в 5 секунд; таймер очищается при размонтировании.
   useEffect(() => {
+    if (!user) {
+      setRooms([]);
+      return undefined;
+    }
     void fetchRooms();
     const timer = window.setInterval(() => void fetchRooms(), POLL_MS);
     return () => window.clearInterval(timer);
-  }, [fetchRooms]);
+  }, [fetchRooms, user]);
 
   // Закрываем сокет присоединённой комнаты при размонтировании.
   useEffect(() => () => socketRef.current?.close(), []);

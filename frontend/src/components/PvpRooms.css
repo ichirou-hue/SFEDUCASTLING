@@ -17,7 +17,7 @@
 
 .pvp-lobby-header h2 {
   font-family: var(--font-display);
-  font-size: clamp(21px, 2.4vw, 30px);
+  font-size: clamp(16px, 1.6vw, 20px);
   font-weight: 400;
   letter-spacing: 0;
   line-height: 1.05;
@@ -100,8 +100,8 @@
 .pvp-lobby-empty {
   color: #777064;
   text-align: center;
-  font-size: 12px;
-  padding: 20px;
+  font-size: 11px;
+  padding: 10px;
 }
 
 .pvp-lobby-join,
@@ -127,6 +127,72 @@
 .pvp-lobby-quick:disabled {
   cursor: wait;
   opacity: .6;
+}
+
+/* --- Светлая тема --------------------------------------------------------
+   Панель PvP в светлой теме остаётся тёмным стеклом (см. PvpPage.css),
+   а лобби открытых партий - светлая карточка, как остальные карточки
+   сайта в этой теме. */
+
+:root[data-theme="light"] .pvp-lobby {
+  background:
+    radial-gradient(ellipse at 88% 8%, rgba(196, 224, 212, 0.28), transparent 35%),
+    linear-gradient(145deg, #fff 0%, #fbfdfb 65%, #f5f9f6 100%);
+  border-color: rgba(166, 126, 50, 0.35);
+  box-shadow: 0 12px 34px rgba(25, 52, 43, 0.18);
+  color: #21372d;
+}
+
+:root[data-theme="light"] .pvp-lobby-header h2 {
+  color: #21372d;
+}
+
+:root[data-theme="light"] .pvp-lobby-header p {
+  color: #6b7a71;
+}
+
+:root[data-theme="light"] .pvp-lobby-card {
+  background: #fff;
+  border-color: rgba(42, 101, 81, 0.15);
+  box-shadow: 0 6px 18px rgba(25, 52, 43, 0.06);
+}
+
+:root[data-theme="light"] .pvp-lobby-host {
+  color: #21372d;
+}
+
+:root[data-theme="light"] .pvp-lobby-elo,
+:root[data-theme="light"] .pvp-lobby-tc,
+:root[data-theme="light"] .pvp-lobby-waiting {
+  color: #6b7a71;
+}
+
+:root[data-theme="light"] .pvp-lobby-empty,
+:root[data-theme="light"] .pvp-lobby-notice {
+  color: #6b7a71;
+}
+
+:root[data-theme="light"] .pvp-lobby-error {
+  background: #fdecea;
+  border: 1px solid rgba(148, 72, 60, 0.25);
+  color: #94483c;
+}
+
+:root[data-theme="light"] .pvp-lobby-join,
+:root[data-theme="light"] .pvp-lobby-quick {
+  background: #1f4d3a;
+  border-color: #1f4d3a;
+  color: #f6f1e7;
+}
+
+:root[data-theme="light"] .pvp-lobby-join:hover,
+:root[data-theme="light"] .pvp-lobby-quick:hover {
+  background: #2b654b;
+  border-color: #2b654b;
+}
+
+:root[data-theme="light"] .pvp-layout:not(.has-room) .pvp-panel {
+  scrollbar-color: rgba(42, 101, 81, 0.45) transparent;
 }
 
 @media (max-width: 760px) {
