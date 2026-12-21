@@ -1,3 +1,4 @@
+import os
 import queue
 import threading
 import pytest
@@ -33,16 +34,29 @@ def test_engine_pool_creation():
 
 def test_acquire_returns_different_fakes_on_concurrent_access():
     """Два одновременных acquire() должны вернуть разные объекты."""
-    def worker(pool, result_list):
+    def worker(pool, result_list, sync):
         with pool.acquire() as engine:
+            # Оба потока держат движки одновременно: иначе второй успел бы
+            # получить освобождённый первый, и проверка была бы бессмысленной.
+            sync.wait(timeout=5)
             result_list.append(id(engine))
 
     pool = EnginePool()
+
+    created = []
+    barrier = threading.Barrier(2)
+
+    def fake_engine():
+        engine = FakeStockfish(f"engine-{len(created)}")
+        created.append(engine)
+        return engine
+
+    pool._create_engine = fake_engine
     results = []
     
     # Запускаем два потока
-    t1 = threading.Thread(target=worker, args=(pool, results))
-    t2 = threading.Thread(target=worker, args=(pool, results))
+    t1 = threading.Thread(target=worker, args=(pool, results, barrier))
+    t2 = threading.Thread(target=worker, args=(pool, results, barrier))
     
     t1.start()
     t2.start()
@@ -87,7 +101,7 @@ def test_acquire_returns_engine_after_exception():
 
 def test_engine_pool_size_limited_by_cpu_count():
     """N не превышает cpu_count() и не меньше 1."""
-    cpu_count = max(1, threading.cpu_count())
+    cpu_count = max(1, os.cpu_count() or 1)
     assert engine_pool._max_workers <= cpu_count
     assert engine_pool._max_workers >= 1
 

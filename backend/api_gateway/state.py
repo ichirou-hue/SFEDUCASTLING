@@ -13,6 +13,7 @@
 
 import json
 import os
+import queue
 import shutil
 import subprocess
 import sys
@@ -417,6 +418,61 @@ manager = ModelManager()
 # Один экземпляр Stockfish нельзя одновременно использовать
 # несколькими HTTP-запросами.
 stockfish_lock = threading.RLock()
+
+
+class EnginePoolContext:
+    """Контекст одного движка из пула: возвращает его в очередь на выходе."""
+
+    def __init__(self, pool, engine):
+        self._pool = pool
+        self._engine = engine
+
+    def __enter__(self):
+        return self._engine
+
+    def __exit__(self, exc_type, exc, tb):
+        self._pool._release(self._engine)
+        return False
+
+
+class EnginePool:
+    """Пул экземпляров Stockfish для параллельных запросов.
+
+    Глобальный ``stockfish_lock`` сериализует все обращения к одному
+    движку: разбор партии блокирует eval для остальных. Пул даёт по
+    одному движку на параллельный запрос (не больше четырёх).
+    """
+
+    def __init__(self, max_workers: int | None = None):
+        limit = min(4, os.cpu_count() or 1)
+        self._max_workers = max(1, max_workers or limit)
+        self._queue = queue.Queue()
+        self._lock = threading.Lock()
+        self._created = 0
+
+    def _create_engine(self):
+        """Отдельный экземпляр движка; None, если бинарник недоступен."""
+        return manager.get_stockfish()
+
+    def acquire(self):
+        with self._lock:
+            try:
+                engine = self._queue.get_nowait()
+            except queue.Empty:
+                engine = None
+            if engine is None and self._created < self._max_workers:
+                engine = self._create_engine()
+                if engine is not None:
+                    self._created += 1
+        if engine is None:
+            raise RuntimeError("Stockfish недоступен")
+        return EnginePoolContext(self, engine)
+
+    def _release(self, engine):
+        self._queue.put(engine)
+
+
+engine_pool = EnginePool()
 
 
 def ensure_stockfish():
