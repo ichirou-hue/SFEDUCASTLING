@@ -25,6 +25,15 @@ class TrainingCheckResult:
     details: dict[str, Any]
 
 
+# Сбор звёзд (механика lichess «learn»): звёзды - это чужие пешки, которые
+# стоят на доске невидимо для игрока. Сбор звезды = взятие этой пешки,
+# поэтому каждый ход ответа обязан быть взятием ещё не собранной звезды.
+MAX_COLLECT_MOVES = 40
+# Ограничение поиска при проверке решаемости задания: позиции курса
+# маленькие, лимит защищает только от патологического payload.
+_MAX_REACHABILITY_STATES = 20000
+
+
 def _board_for_task(task: TrainingTask) -> chess.Board:
     try:
         board = chess.Board(task.fen)
@@ -229,6 +238,207 @@ def _check_choose_option(
     )
 
 
+def _star_squares(task: TrainingTask) -> list[int]:
+    """Клетки звёзд из payload.apples."""
+    payload = task.payload or {}
+    apples = payload.get("apples")
+    if not isinstance(apples, list) or not apples:
+        raise TrainingCheckError("Для collect_stars не заданы звёзды (payload.apples)")
+
+    squares: list[int] = []
+    for item in apples:
+        if not isinstance(item, str):
+            raise TrainingCheckError("Клетки звёзд должны быть строками")
+        name = item.strip().lower()
+        try:
+            square = chess.parse_square(name)
+        except ValueError as exc:
+            raise TrainingCheckError(f"Некорректная клетка звезды: {item}") from exc
+        if square in squares:
+            raise TrainingCheckError(f"Клетка звезды повторяется: {name}")
+        # chess.js отказывается строить FEN с пешкой на 1-й или 8-й
+        # горизонтали («some pawns are on the edge rows»), поэтому звёзды
+        # там запрещены: такое задание нерешаемо в UI.
+        if chess.square_rank(square) in (0, 7):
+            raise TrainingCheckError(
+                f"Звезда не может стоять на крайней горизонтали: {name}"
+            )
+        squares.append(square)
+
+    if len(squares) > MAX_COLLECT_MOVES:
+        raise TrainingCheckError(f"Слишком много звёзд: максимум {MAX_COLLECT_MOVES}")
+    return squares
+
+
+def _nb_moves(task: TrainingTask) -> int:
+    """Целевое число ходов задания collect_stars."""
+    payload = task.payload or {}
+    value = payload.get("nb_moves")
+    if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+        raise TrainingCheckError(
+            "Для collect_stars nb_moves должно быть положительным целым"
+        )
+    return value
+
+
+def _board_with_stars(board: chess.Board, squares: list[int]) -> chess.Board:
+    """Ставит на клетки звёзд пешки соперника (цвет против хода игрока)."""
+    for square in squares:
+        if board.piece_at(square) is not None:
+            raise TrainingCheckError(
+                f"Звезда на клетке {chess.square_name(square)} занята фигурой"
+            )
+
+    star = chess.Piece(chess.PAWN, not board.turn)
+    result = board.copy()
+    for square in squares:
+        # Дублирует проверку _star_squares: метод может быть вызван напрямую
+        # с произвольным списком клеток.
+        if chess.square_rank(square) in (0, 7):
+            raise TrainingCheckError(
+                "Звезда не может стоять на крайней горизонтали: "
+                f"{chess.square_name(square)}"
+            )
+        result.set_piece_at(square, star)
+    return result
+
+
+def _play_player_move(board: chess.Board, move: chess.Move) -> None:
+    """Играет ход игрока и возвращает ему очередь хода.
+
+    Звёзды - неподвижные пешки соперника, поэтому после хода игрока
+    соперник «пропускает ход» (null move). Иначе второй ход ответа
+    достался бы другой стороне.
+    """
+    board.push(move)
+    board.push(chess.Move.null())
+
+
+def _all_stars_collectable(board: chess.Board, stars: frozenset[int]) -> bool:
+    """Есть ли последовательность ходов, собирающая все звёзды.
+
+    Перебираются только взятия звёзд: проверка ответа не принимает
+    «пустых» ходов, поэтому задание, где фигуре нужно сначала
+    перестроиться, нерешаемо. Взятие на проходе звезду не собирает -
+    так же считает и проверка ответа.
+    """
+    seen: set[tuple[str, frozenset[int]]] = set()
+    stack: list[tuple[chess.Board, frozenset[int]]] = [(board, stars)]
+
+    while stack and len(seen) < _MAX_REACHABILITY_STATES:
+        current, remaining = stack.pop()
+        if not remaining:
+            return True
+        key = (current.fen(), remaining)
+        if key in seen:
+            continue
+        seen.add(key)
+        for move in current.legal_moves:
+            if not current.is_capture(move) or move.to_square not in remaining:
+                continue
+            next_board = current.copy()
+            _play_player_move(next_board, move)
+            stack.append((next_board, remaining - {move.to_square}))
+
+    return False
+
+
+def _check_collect_stars(
+    board: chess.Board,
+    task: TrainingTask,
+    answer: dict[str, Any],
+) -> TrainingCheckResult:
+    stars = _star_squares(task)
+    nb_moves = _nb_moves(task)
+    if nb_moves < len(stars):
+        raise TrainingCheckError(
+            f"Задание collect_stars некорректно: nb_moves ({nb_moves}) "
+            f"меньше количества звёзд ({len(stars)})"
+        )
+    board = _board_with_stars(board, stars)
+    remaining = frozenset(stars)
+
+    if not _all_stars_collectable(board, remaining):
+        raise TrainingCheckError(
+            "Задание collect_stars некорректно: не все звёзды достижимы"
+        )
+
+    moves = answer.get("moves")
+    if not isinstance(moves, list) or not moves:
+        raise TrainingCheckError("Ожидается непустой массив moves в формате UCI")
+    if len(moves) > MAX_COLLECT_MOVES:
+        raise TrainingCheckError(f"Слишком много ходов: максимум {MAX_COLLECT_MOVES}")
+
+    collected: list[str] = []
+    for index, raw in enumerate(moves, start=1):
+        if not isinstance(raw, str):
+            raise TrainingCheckError(f"Ход {index} должен быть строкой UCI")
+        uci = raw.strip().lower()
+        try:
+            move = chess.Move.from_uci(uci)
+        except ValueError as exc:
+            raise TrainingCheckError(f"Ход {index}: некорректный UCI") from exc
+        if move not in board.legal_moves:
+            raise TrainingCheckError(f"Ход {index} ({uci}) нелегален")
+
+        if move.to_square not in remaining:
+            return TrainingCheckResult(
+                correct=False,
+                score=0.0,
+                feedback=f"Ход {index} не собирает звезду",
+                expected={"nb_moves": nb_moves},
+                details={
+                    "failed_move": index,
+                    "collected": collected,
+                    "remaining": sorted(
+                        chess.square_name(square) for square in remaining
+                    ),
+                },
+            )
+
+        _play_player_move(board, move)
+        remaining = remaining - {move.to_square}
+        collected.append(chess.square_name(move.to_square))
+
+    if remaining:
+        missing = sorted(chess.square_name(square) for square in remaining)
+        return TrainingCheckResult(
+            correct=False,
+            score=0.0,
+            feedback="Собраны не все звёзды: остались " + ", ".join(missing),
+            expected={"nb_moves": nb_moves},
+            details={
+                "collected": collected,
+                "remaining": missing,
+                "moves_used": len(moves),
+                "nb_moves": nb_moves,
+            },
+        )
+
+    # Оценка как в lichess: три звезды за сбор в nb_moves ходов, две - с
+    # небольшим запасом, иначе одна.
+    slack = max(1, nb_moves // 8)
+    if len(moves) <= nb_moves:
+        stars_earned = 3
+    elif len(moves) <= nb_moves + slack:
+        stars_earned = 2
+    else:
+        stars_earned = 1
+
+    return TrainingCheckResult(
+        correct=True,
+        score=round(stars_earned / 3, 2),
+        feedback="Верно. Все звёзды собраны.",
+        expected={"nb_moves": nb_moves},
+        details={
+            "stars": stars_earned,
+            "collected": collected,
+            "moves_used": len(moves),
+            "nb_moves": nb_moves,
+        },
+    )
+
+
 def check_training_task(
     task: TrainingTask,
     answer: dict[str, Any],
@@ -247,5 +457,7 @@ def check_training_task(
         return _check_make_move(board, task, answer)
     if task.task_type == "choose_option":
         return _check_choose_option(task, answer)
+    if task.task_type == "collect_stars":
+        return _check_collect_stars(board, task, answer)
 
     raise TrainingCheckError(f"Тип задания {task.task_type!r} пока не поддерживается")

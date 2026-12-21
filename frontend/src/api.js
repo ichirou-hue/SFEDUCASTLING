@@ -465,11 +465,14 @@ export async function fetchStockfishAnalysis(fen) {
   return data;
 }
 
-export async function fetchCompareMoves(fen, elo, moves = []) {
+export async function fetchCompareMoves(fen, elo, moves = [], gameUid = null) {
+  // gameUid связывает подсказки с конкретной партией на сервере:
+  // клиент не передаёт число подсказок, сервер считает их сам.
   const { data } = await api.post("/api/compare-moves", {
     fen,
     elo,
     moves,
+    game_uid: gameUid,
   });
   return data;
 }
@@ -503,7 +506,15 @@ export async function saveMoveToDataset(move, userId, gameId) {
   return data;
 }
 
-export async function finishGame({ moves, elo, engine, result, status, playerColor = "w" }) {
+export async function finishGame({
+  moves,
+  elo,
+  engine,
+  result,
+  status,
+  playerColor = "w",
+  gameUid = null,
+}) {
   const { data } = await api.post("/api/game/finish", {
     moves,
     elo: elo ?? null,
@@ -511,6 +522,7 @@ export async function finishGame({ moves, elo, engine, result, status, playerCol
     result: result || "*",
     status: status || "playing",
     player_color: playerColor,
+    game_uid: gameUid,
   });
   announceGigacoinReward(data);
   if (getAccessToken() && typeof window !== "undefined") {
