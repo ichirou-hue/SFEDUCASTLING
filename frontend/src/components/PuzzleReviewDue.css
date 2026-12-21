@@ -1,0 +1,43 @@
+.puzzle-review {
+  margin-top: 18px;
+  padding: 18px 20px;
+  border: 1px solid rgba(42, 101, 81, 0.15);
+  border-radius: 18px;
+  color: #21372d;
+  background: linear-gradient(145deg, #fff 0%, #fbfdfb 65%, #f5f9f6 100%);
+  box-shadow: 0 10px 26px rgba(25, 52, 43, 0.065);
+}
+
+.puzzle-review-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.puzzle-review-title {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: -0.025em;
+}
+
+.puzzle-review-hint {
+  margin: 8px 0 0;
+  color: #748279;
+  font-size: 13px;
+}
+
+.puzzle-review-button {
+  padding: 9px 16px;
+  border: 1px solid rgba(63, 119, 96, 0.22);
+  border-radius: 10px;
+  color: #386a52;
+  background: #f1f7f2;
+  font: inherit;
+  cursor: pointer;
+}
+
+.puzzle-review-button:hover {
+  border-color: rgba(63, 119, 96, 0.4);
+}
