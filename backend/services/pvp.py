@@ -46,6 +46,7 @@ class PvpRoom:
     result: str | None = None
     reason: str | None = None
     draw_offered_by: int | None = None
+    rematch_offered_by: int | None = None
     rematch_id: str | None = None
     spectators: dict[int, WebSocket] = field(default_factory=dict)
     created_at: float = field(default_factory=time.monotonic)
@@ -131,6 +132,7 @@ class PvpRoom:
         return None
 
     def end(self, result: str, reason: str) -> None:
+        self.draw_offered_by = None
         self.game_over, self.result, self.reason = True, result, reason
         self.last_move_at = None
         self.touch()
@@ -157,6 +159,7 @@ class PvpRoom:
             "host_id": self.host_id, "moves": self.san_moves(),
             "last_move": self.board.peek().uci() if self.board.move_stack else None,
             "clock_running": self.last_move_at is not None and not self.game_over,
+            "rematch_offered_by": self.rematch_offered_by,
             "draw_offered_by": self.draw_offered_by, "rematch_id": self.rematch_id,
         }
 

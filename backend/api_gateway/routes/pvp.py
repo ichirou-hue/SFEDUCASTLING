@@ -122,9 +122,11 @@ async def pvp_socket(websocket: WebSocket, game_id: str):
             pvp_manager.claim(room, user.id, user.nickname or user.login, user.elo)
         player = room.white if room.white.user_id == user.id else room.black if room.black.user_id == user.id else None
         if player:
+            previous = player.websocket
             player.websocket = websocket
             room.accepted.add(user.id)
         else:
+            previous = room.spectators.get(user.id)
             room.spectators[user.id] = websocket
         room.touch()
         await websocket.send_json({"type": "game_state", "data": room.public()})
@@ -132,6 +134,11 @@ async def pvp_socket(websocket: WebSocket, game_id: str):
                                            "connected": True, "data": room.public()}, exclude=websocket)
 
     try:
+        if previous is not None:
+            try:
+                await previous.close(code=4409, reason="Игра открыта в другой вкладке.")
+            except (RuntimeError, WebSocketDisconnect, OSError):
+                pass
         while True:
             try:
                 raw = await asyncio.wait_for(websocket.receive_json(), timeout=1.0)
@@ -149,9 +156,14 @@ async def pvp_socket(websocket: WebSocket, game_id: str):
             action = raw.get("action")
             async with pvp_manager.lock:
                 color = room.color_of(user.id)
-                if color is None:
+                if color is None or player is None or player.websocket is not websocket:
                     continue
                 room.touch()
+                if room.update_clock(asyncio.get_running_loop().time()):
+                    await pvp_manager.send_room(room, {"type": "game_over", "result": room.result,
+                                                       "reason": room.reason, "data": room.public()})
+                    await _save_finished_room(room)
+                    continue
                 if action == "move":
                     if room.waiting or room.game_over or room.board.turn != (color == "white"):
                         await websocket.send_json({
@@ -173,7 +185,7 @@ async def pvp_socket(websocket: WebSocket, game_id: str):
                     await pvp_manager.send_room(room, {"type": "game_over", "result": room.result,
                                                        "reason": room.reason, "data": room.public()})
                     await _save_finished_room(room)
-                elif action == "draw_offer" and not room.waiting and not room.game_over:
+                elif action == "draw_offer" and not room.waiting and not room.game_over and room.draw_offered_by is None:
                     room.draw_offered_by = user.id
                     await pvp_manager.send_room(room, {"type": "draw_offered", "by": user.id, "data": room.public()})
                 elif action == "draw_decline" and room.draw_offered_by not in (None, user.id):
@@ -184,16 +196,24 @@ async def pvp_socket(websocket: WebSocket, game_id: str):
                     await pvp_manager.send_room(room, {"type": "game_over", "result": room.result,
                                                        "reason": room.reason, "data": room.public()})
                     await _save_finished_room(room)
+                elif action == "rematch_decline" and room.rematch_offered_by not in (None, user.id):
+                    room.rematch_offered_by = None
+                    await pvp_manager.send_room(room, {"type": "rematch_declined", "by": user.id, "data": room.public()})
                 elif action == "rematch" and room.game_over and room.open_seat is None:
-                    if room.rematch_id not in pvp_manager.rooms:
-                        code = pvp_manager.new_code()
-                        white = PvpPlayer(room.black.user_id, room.black.name, room.black.elo)
-                        black = PvpPlayer(room.white.user_id, room.white.name, room.white.elo)
-                        rematch = PvpRoom(code, white, black, user.id, room.base_time, room.increment, True)
-                        pvp_manager.rooms[code] = rematch
-                        room.rematch_id = code
-                    room.touch()
-                    await pvp_manager.send_room(room, {"type": "rematch", "game_id": room.rematch_id,
+                    if room.rematch_id or room.rematch_offered_by == user.id:
+                        continue
+                    if room.rematch_offered_by is None:
+                        room.rematch_offered_by = user.id
+                        await pvp_manager.send_room(room, {"type": "rematch_offered", "by": user.id,
+                                                           "data": room.public()})
+                        continue
+                    code = pvp_manager.new_code()
+                    white = PvpPlayer(room.black.user_id, room.black.name, room.black.elo)
+                    black = PvpPlayer(room.white.user_id, room.white.name, room.white.elo)
+                    pvp_manager.rooms[code] = PvpRoom(code, white, black, user.id, room.base_time, room.increment, True)
+                    room.rematch_id = code
+                    room.rematch_offered_by = None
+                    await pvp_manager.send_room(room, {"type": "rematch", "game_id": code,
                                                        "by": user.id, "data": room.public()})
     except WebSocketDisconnect:
         pass
@@ -205,6 +225,7 @@ async def pvp_socket(websocket: WebSocket, game_id: str):
                 room.black.websocket = None
             if room.spectators.get(user.id) is websocket:
                 room.spectators.pop(user.id, None)
-            room.touch()
-            await pvp_manager.send_room(room, {"type": "player_status", "user_id": user.id,
+            if (player and player.websocket is None) or (not player and user.id not in room.spectators):
+                room.touch()
+                await pvp_manager.send_room(room, {"type": "player_status", "user_id": user.id,
                                                "connected": False, "data": room.public()})
