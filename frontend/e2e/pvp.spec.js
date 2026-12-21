@@ -201,8 +201,11 @@ test('draw stays in the room and a confirmed rematch switches exactly once', asy
   await page.getByRole('button', { name: /Реванш/ }).click();
   await expect(page).toHaveURL(/FGHJK$/);
   await expect(page.locator('.pvp-meta')).toContainText('FGHJK');
-  await page.getByRole('button', { name: 'С роботом' }).click();
-  await page.getByRole('button', { name: 'С человеком' }).click();
+  await page.getByRole('button', { name: 'С роботом', pressed: false }).click();
+  await expect(page).toHaveURL(/\/play#pvp\/FGHJK$/);
+  await expect(page.locator('.pvp-page')).toBeHidden();
+  await page.getByRole('button', { name: 'С человеком', pressed: false }).click();
+  await expect(page).toHaveURL(/\/play\?mode=human#pvp\/FGHJK$/);
   await expect(page.locator('.pvp-meta')).toContainText('FGHJK');
   await expect(page.locator('.pvp-error')).toHaveCount(0);
   expect(connections).toEqual(['ABCDE', 'FGHJK']);
