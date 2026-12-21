@@ -8,6 +8,7 @@ import "./AdminPage.css";
  *   /admin             -> AdminUsersPanel (index)
  *   /admin/documents   -> AdminDocumentsPanel
  *   /admin/analytics   -> AdminAnalyticsPanel
+ *   /admin/database    -> AdminDatabasePanel
  *   /admin/ai          -> AdminAiPanel
  *   /admin/logs        -> AdminLogsPanel
  * Выбранный пользователь хранится в query (?user=), см. AdminUsersPanel.
@@ -17,6 +18,7 @@ const ADMIN_SECTIONS = [
   { to: "/admin", label: "Пользователи", end: true },
   { to: "/admin/documents", label: "Внутренние документы" },
   { to: "/admin/analytics", label: "Аналитика" },
+  { to: "/admin/database", label: "База данных" },
   { to: "/admin/ai", label: "ИИ" },
   { to: "/admin/logs", label: "Логи" },
 ];

@@ -905,6 +905,12 @@ export async function fetchAdminAnalytics(months = 12) {
   return data;
 }
 
+// === Админ: обзор базы данных ===
+export async function fetchAdminDatabase(days = 30) {
+  const { data } = await api.get("/api/admin/database", { params: { days } });
+  return data;
+}
+
 // === Админ: журнал сервера и действия пользователей ===
 export async function fetchAdminAppLogs({
   days = 7,
