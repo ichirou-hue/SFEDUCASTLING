@@ -21,6 +21,9 @@ import GigacoinShopPage from "./components/GigacoinShopPage.jsx";
 import AdminPage from "./components/AdminPage.jsx";
 import LevelTestPage from "./components/LevelTestPage.jsx";
 import PvpPage from "./components/PvpPage.jsx";
+import Leaderboard from "./components/Leaderboard.jsx";
+import Achievements from "./components/Achievements.jsx";
+import DailyQuests from "./components/DailyQuests.jsx";
 import PlayModeSwitcher, { getPlayMode } from "./components/PlayModeSwitcher.jsx";
 import UserRecordsWidget from "./components/UserRecordsWidget.jsx";
 import "./home.css";
@@ -562,6 +565,19 @@ export default function App() {
           path="/gigacoins"
           element={!authChecked ? null : user ? (
             <GigacoinShopPage onUserChange={setUser} />
+          ) : (
+            <Navigate to="/profile" replace />
+          )}
+        />
+        <Route
+          path="/rewards"
+          element={!authChecked ? null : user ? (
+            <main className="user-profile-page rewards-page">
+              <Leaderboard />
+              <Achievements />
+              <DailyQuests />
+              <SiteFooter />
+            </main>
           ) : (
             <Navigate to="/profile" replace />
           )}
