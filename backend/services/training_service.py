@@ -236,8 +236,8 @@ async def get_training_progress(
     модулю - счётчики заданий и список уроков. Она нужна фронту для
     прогресс-баров на карточках модулей и для отметки решённых заданий
     в списке уроков. Разбивка лежит внутри ``modules``, а не на верхнем
-    уровне: контракт /api/training/progress фиксирует ровно три ключа
-    (modules, attempts, streak) - см. test_training_progress_contract.
+    уровне: контракт /api/training/progress включает четыре ключа
+    (modules, attempts, streak, stars) - см. test_training_progress_contract.
 
     Точность по темам курса здесь НЕ считается: единственный источник
     совмещённого профиля (training + puzzles) - build_weakness_profile,
@@ -264,6 +264,9 @@ async def get_training_progress(
     ]
 
     module_ids = [module.id for module in modules]
+    star_bests: dict[int, int] = {}
+    star_tasks = []
+    previous_by_lesson = {}
     tasks_by_module: dict[int, set[int]] = {module.id: set() for module in modules}
     tasks_by_lesson: dict[int, set[int]] = {}
 
@@ -272,6 +275,9 @@ async def get_training_progress(
             await db.execute(
                 select(
                     TrainingTask.id,
+                    TrainingTask.task_type,
+                    TrainingTask.title,
+                    TrainingTask.payload["piece"].as_string(),
                     TrainingLesson.id,
                     TrainingLesson.module_id,
                 )
@@ -281,9 +287,14 @@ async def get_training_progress(
                     TrainingLesson.enabled.is_(True),
                     TrainingTask.enabled.is_(True),
                 )
+                .order_by(TrainingLesson.id, TrainingTask.sort_order, TrainingTask.id)
             )
         ).all()
-        for task_id, lesson_id, module_id in task_rows:
+        for task_id, kind, title, piece, lesson_id, module_id in task_rows:
+            if kind == "collect_stars":
+                star_bests[task_id] = 0
+                star_tasks.append((task_id, title, piece, previous_by_lesson.get(lesson_id)))
+            previous_by_lesson[lesson_id] = task_id
             tasks_by_module[module_id].add(task_id)
             tasks_by_lesson.setdefault(lesson_id, set()).add(task_id)
 
@@ -309,7 +320,7 @@ async def get_training_progress(
                 TrainingAttempt.task_id,
                 TrainingAttempt.correct,
                 TrainingAttempt.created_at,
-                TrainingLesson.module_id,
+                TrainingAttempt.score,
             )
             .join(TrainingTask, TrainingAttempt.task_id == TrainingTask.id)
             .join(TrainingLesson, TrainingTask.lesson_id == TrainingLesson.id)
@@ -333,13 +344,15 @@ async def get_training_progress(
 
     total_attempts = 0
     total_correct = 0
-    for task_id, correct, created_at, _module_id in attempt_rows:
+    for task_id, correct, created_at, score in attempt_rows:
+        if task_id in star_bests:
+            star_bests[task_id] = max(star_bests[task_id], min(3, round(3 * (score or 0))))
         total_attempts += 1
         if correct:
             total_correct += 1
             correct_task_ids.add(task_id)
 
-        if created_at is not None:
+        if correct and created_at is not None:
             activity_dates.add(to_local_date(created_at))
 
     # Паззлы: день занятий - не меньше трёх РАЗНЫХ верно решённых задач.
@@ -426,6 +439,21 @@ async def get_training_progress(
             "total": total_attempts,
             "correct": total_correct,
             "accuracy": overall_accuracy,
+        },
+        "stars": {
+            "by_task": star_bests,
+            "items": [
+                {
+                    "id": task_id,
+                    "title": title,
+                    "piece": piece,
+                    "completed": task_id in correct_task_ids,
+                    "unlocked": previous is None or previous in correct_task_ids or task_id in correct_task_ids,
+                }
+                for task_id, title, piece, previous in star_tasks
+            ],
+            "earned": sum(star_bests.values()),
+            "possible": len(star_bests) * 3,
         },
         "streak": _current_streak(activity_dates, today=local_today()),
     }

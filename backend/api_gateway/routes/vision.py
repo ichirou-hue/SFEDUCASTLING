@@ -15,7 +15,10 @@ from backend.services.ai_error_log import record_ai_error
 router = APIRouter(tags=["vision"])
 
 
-@router.post("/api/analyze-image")
+from backend.api_gateway.usage import quota
+from fastapi import Depends as UsageDepends
+
+@router.post("/api/analyze-image", dependencies=[UsageDepends(quota("vision"))])
 async def analyze_image(
     file: UploadFile = File(...),
     _actor: User = Depends(get_current_admin),

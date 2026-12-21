@@ -1,9 +1,12 @@
+import { ArchiveImport } from "./Club.jsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { Link, useParams } from "react-router-dom";
-import { fetchLocalGameHistory, fetchStockfishAnalysis, getAccessToken, getStoredUser, reviewGame } from "../api.js";
+import { requestPvpApi as api, fetchStockfishAnalysis, getAccessToken, getStoredUser, reviewGame } from "../api.js";
+import copyText from "../clipboard.js";
 import { getLocalBotGames } from "../localBotGames.js";
 import { playMoveSound } from "../moveSound.js";
+import { buildPgn } from "../pgn.js";
 import { formatEval, gradeKeyFor, reviewStageText } from "../reviewEval.js";
 import MiniBoard from "./MiniBoard.jsx";
 import "./GameReviewPage.css";
@@ -33,8 +36,11 @@ const startsFromStandardPosition = (fen) => (fen || "").startsWith(STANDARD_STAR
 const REVIEW_STEP_MS = 320;
 
 function fromServerGame(saved) {
-  const chess = new Chess();
-  try { saved.moves.forEach((move) => chess.move(move)); } catch { return null; }
+  let chess;
+  try {
+    chess = new Chess(saved.start_fen || undefined);
+    saved.moves.forEach((move) => chess.move(move));
+  } catch { return null; }
   if (chess.history().length < 2) return null;
   if (saved.white) chess.header("White", saved.white);
   if (saved.black) chess.header("Black", saved.black);
@@ -48,7 +54,7 @@ function fromServerGame(saved) {
 }
 
 function moveSignature(game) {
-  try { return parsePgn(game.pgn).moves.join(" "); } catch { return null; }
+  try { const parsed = parsePgn(game.pgn); return [parsed.startFen, ...parsed.moves].join(" "); } catch { return null; }
 }
 
 function finalPosition(game) {
@@ -73,6 +79,27 @@ function formatGameDate(value) {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(date);
+}
+
+// Дата PGN в формате YYYY.MM.DD по местному времени партии.
+function pgnDate(value) {
+  const date = gameTimestamp(value);
+  if (!date) return "";
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}.${month}.${day}`;
+}
+
+// Скачивание готового PGN: та же строка, что уходит в буфер обмена.
+function downloadPgn(name, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: "application/x-chess-pgn" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }
 
 function evalLabel(cp) {
@@ -295,26 +322,45 @@ export default function GameReviewPage() {
   const [bestMove, setBestMove] = useState(null);
   const [practiceMessage, setPracticeMessage] = useState("");
   const [practiceLoading, setPracticeLoading] = useState(false);
+  const [pgnNotice, setPgnNotice] = useState("");
 
+  const [kind,filter] = useState("all");
+  const [cursor,page] = useState("");
+  const [next,setNext] = useState(null);
+  const [revision,refresh] = useState(0);
+  const [loadingArchive,setLoadingArchive] = useState(false);
   useEffect(() => {
     if (!getAccessToken()) return;
     let active = true;
-    fetchLocalGameHistory().then((saved) => {
-      if (!active) return;
-      const serverGames = saved.map(fromServerGame).filter(Boolean);
-      const localGames = getLocalBotGames(userId);
-      const merged = [...localGames];
-      const signatures = new Set(localGames.map(moveSignature).filter(Boolean));
-      for (const game of serverGames) {
-        const signature = moveSignature(game);
-        if (!signatures.has(signature)) { merged.push(game); signatures.add(signature); }
-      }
-      merged.sort((a, b) => new Date(b.playedAt || 0) - new Date(a.playedAt || 0));
-      setGames(merged);
-      if (gameId) setSelectedGame((current) => current || serverGames.find((game) => game.id === gameId) || null);
-    }).catch(() => { if (active && gameId && !selectedGame) setError("Не удалось загрузить партию из архива."); });
-    return () => { active = false; };
-  }, [gameId, userId]);
+    if (gameId) {
+      if (!/^server-[0-9]+$/.test(gameId)) return;
+      api("GET","/api/game/"+gameId.slice(7)).then(row=>{
+        if (!active) return;
+        const game=fromServerGame({...row,moves:row.moves.map(move=>move.uci)});
+        if (!game) throw new Error();
+        setSelectedGame(game);
+      }).catch(()=>{if(active)setError("Не удалось открыть партию.")});
+      return ()=>{active=false};
+    }
+    setLoadingArchive(true);
+    api("GET","/api/game/local-history?limit=20&kind="+kind+(cursor?"&cursor="+cursor:"")).then(data=>{
+      if(!active)return;
+      const saved=(data.items||[]).map(fromServerGame).filter(Boolean);
+      setGames(previous=>{
+        const local=kind==="pvp"?[]:getLocalBotGames(userId);
+        const merged=cursor?[...previous]:[...local];
+        const signatures=new Set(local.map(moveSignature).filter(Boolean));
+        for(const game of saved){
+          if(game.engine!=="maia3" || !signatures.has(moveSignature(game)))merged.push(game);
+        }
+        return merged.sort((a,b)=>new Date(b.playedAt)-new Date(a.playedAt));
+      });
+      setNext(data.next_cursor);
+      setError("");
+    }).catch(()=>{if(active)setError("Не удалось загрузить архив.")})
+      .finally(()=>{if(active)setLoadingArchive(false)});
+    return ()=>{active=false};
+  }, [gameId,userId,kind,cursor,revision]);
 
   useEffect(() => {
     if (!detail || !selectedGame) return;
@@ -393,7 +439,37 @@ export default function GameReviewPage() {
   function navigateTo(index) {
     setReviewing(false);
     setPlaying(false);
+    setPgnNotice("");
     setSelected(Math.max(-1, Math.min(plies.length - 1, index)));
+  }
+
+  // PGN собирается из уже загруженного архива: имена и результат лежат в
+  // selectedGame, ходы и стартовая позиция - в уже разобранной партии.
+  function reviewPgnText() {
+    const result = selectedGame?.result;
+    const headers = {
+      Event: "SFEDUCASTLING",
+      Date: pgnDate(selectedGame?.playedAt),
+      White: selectedGame?.white,
+      Black: selectedGame?.black,
+      Result: result,
+    };
+    // Партия из задачи или нестандартной позиции без FEN не восстановится.
+    if (parsed && !startsFromStandardPosition(parsed.startFen)) {
+      headers.SetUp = "1";
+      headers.FEN = parsed.startFen;
+    }
+    return buildPgn({ headers, sanMoves: parsed?.sanMoves || [], result });
+  }
+
+  async function copyReviewPgn() {
+    const copied = await copyText(reviewPgnText());
+    setPgnNotice(copied ? "PGN скопирован" : "Не удалось скопировать PGN");
+  }
+
+  function saveReviewPgn() {
+    downloadPgn(`game-${selectedGame?.id || "review"}.pgn`, reviewPgnText());
+    setPgnNotice("Файл PGN сохранён");
   }
 
   async function startPractice() {
@@ -427,11 +503,17 @@ export default function GameReviewPage() {
   if (!detail) return <main className="review-page review-page--archive">
     <header className="review-heading">
       <h1>История партий</h1><p>Откройте партию, чтобы просмотреть ходы и оценки.</p></header>
+    {getAccessToken() && <div className="club archive-tools">
+      <div className="club-choice">{[["all","Все"],["bot","С Maia"],["pvp","С людьми"]].map(([value,label])=>
+        <button key={value} aria-pressed={kind===value} onClick={()=>{filter(value);page("");setNext(null)}}>{label}</button>)}</div>
+      <ArchiveImport refresh={()=>{filter("all");page("");refresh(v=>v+1)}}/>
+      {error && <p role="alert">{error}</p>}
+    </div>}
     <section className="review-archive">
       {games.length ? games.map((game) => <Link key={game.id} className="review-game-row"
         to={`/review/game/${encodeURIComponent(game.id)}`} target="_blank" rel="noopener noreferrer">
         <div className="review-game-info"><strong>{resultLabel(game)}</strong>
-          <span>{game.engine === "pvp" ? `PvP · ${game.opponent || "соперник"}` : `Maia ${game.elo ?? "—"}`} · {game.playerColor === "b" ? "игра чёрными" : "игра белыми"}</span>
+          <span>{game.engine === "pvp" ? `PvP · ${game.opponent || "соперник"}` : game.engine==="import" ? "Импорт" : `Maia ${game.elo ?? "—"}`} · {game.playerColor === "b" ? "игра чёрными" : "игра белыми"}</span>
           <span>{formatGameDate(game.playedAt)}</span>
           <span className="review-game-open">Открыть разбор ↗</span></div>
         <div className="review-game-board" aria-label="Финальная позиция партии">
@@ -439,6 +521,7 @@ export default function GameReviewPage() {
         </div>
       </Link>) : <p className="review-empty">Завершённых партий пока нет. Сыграйте партию на странице «Игра» или «PvP».</p>}
     </section>
+    {next && <div className="club"><button disabled={loadingArchive} onClick={()=>page(next)}>Показать ещё</button></div>}
   </main>;
 
   return <main className="review-page review-page--detail">
@@ -447,7 +530,7 @@ export default function GameReviewPage() {
       {selectedGame && <p className="review-meta">
         <span className="review-meta-elo">{selectedGame.engine === "pvp"
           ? `${selectedGame.white || "Белые"} — ${selectedGame.black || "Чёрные"}`
-          : `Maia ${selectedGame.elo ?? "—"}`}</span>
+          : game.engine==="import" ? "Импорт" : `Maia ${selectedGame.elo ?? "—"}`}</span>
         <span className="review-meta-divider" aria-hidden="true" />
         <time className="review-meta-date" dateTime={gameTimestamp(selectedGame.playedAt)?.toISOString()}
           title={gameTimestamp(selectedGame.playedAt)?.toLocaleString("ru-RU")}>{formatGameDate(selectedGame.playedAt)}</time>
@@ -526,6 +609,13 @@ export default function GameReviewPage() {
               {playing ? "Пауза" : "Воспроизвести"}</button>
             <button type="button" disabled={selected >= plies.length - 1} onClick={() => navigateTo(selected + 1)}>Далее</button>
             <span>{selected < 0 ? "Начало партии" : `${selected + 1} / ${plies.length}`}</span></div>
+          {/* Экспорт PGN: оформление берём у соседней панели действий,
+              чтобы не заводить новые стили. */}
+          <div className="review-practice">
+            <button type="button" onClick={() => void copyReviewPgn()}>Копировать PGN</button>
+            <button type="button" onClick={saveReviewPgn}>Скачать .pgn</button>
+            {pgnNotice && <p role="status">{pgnNotice}</p>}
+          </div>
         </div></div>
     </section>}
   </main>;

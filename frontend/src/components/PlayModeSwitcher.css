@@ -1,0 +1,86 @@
+.play-mode-picker {
+  box-sizing: border-box;
+  color: #f6f4ef;
+  display: grid;
+  gap: 7px;
+  justify-items: center;
+  margin: 0 auto 14px;
+  max-width: 440px;
+  padding: 13px 12px 0;
+  width: 100%;
+}
+
+.play-mode-picker__label {
+  color: rgba(246, 244, 239, .62);
+  font: 800 9px/1.2 var(--font-ui, Manrope, sans-serif);
+  letter-spacing: .15em;
+}
+
+.play-mode-picker__options {
+  background: rgba(4, 12, 14, .78);
+  border: 1px solid rgba(213, 180, 118, .32);
+  border-radius: 13px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .2);
+  display: grid;
+  gap: 4px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 4px;
+  width: 100%;
+}
+
+.play-mode-picker__button {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: rgba(246, 244, 239, .76);
+  cursor: pointer;
+  display: flex;
+  font: 600 13px/1.2 var(--font-ui, Manrope, sans-serif);
+  gap: 8px;
+  justify-content: center;
+  min-height: 40px;
+  padding: 7px 10px;
+  transition: background-color .16s ease, border-color .16s ease, color .16s ease;
+}
+
+.play-mode-picker__button svg {
+  fill: none;
+  flex: 0 0 19px;
+  height: 19px;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+  width: 19px;
+}
+
+.play-mode-picker__button[aria-pressed="true"] {
+  background: rgba(213, 180, 118, .14);
+  border-color: rgba(213, 180, 118, .68);
+  color: #f0d39a;
+  box-shadow: inset 0 0 0 1px rgba(213, 180, 118, .16);
+}
+
+.play-mode-picker__button:hover {
+  color: #fffdf8;
+}
+
+.play-mode-picker__button:focus-visible {
+  outline: 2px solid #e9cd97;
+  outline-offset: 2px;
+}
+
+@media (max-width: 760px) {
+  .play-mode-picker {
+    gap: 6px;
+    margin-bottom: 11px;
+    padding-top: 9px;
+  }
+
+  .play-mode-picker__button {
+    font-size: 12px;
+    min-height: 38px;
+    padding: 6px 5px;
+  }
+}

@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { Chess } from 'chess.js';
 
 const user = { id: 41, login: 'test-player', nickname: 'Тестовый игрок', elo: 1200, role: 'learner', onboarding_completed: true };
 
@@ -14,7 +16,7 @@ function roomState() {
   };
 }
 
-async function setUpSignedInPage(page, { active = false } = {}) {
+async function setUpSignedInPage(page, { active = false, onSocket } = {}) {
   const state = roomState();
   if (active) {
     state.waiting_opponent = false;
@@ -26,6 +28,8 @@ async function setUpSignedInPage(page, { active = false } = {}) {
     localStorage.setItem('gigachess_user', JSON.stringify(profile));
     localStorage.setItem('gigachess_last_ui_activity', String(Date.now()));
   }, user);
+  await page.route('**/api/eval', route => route.fulfill({ json: {} }));
+  await page.route('**/api/game/maia-achievements', route => route.fulfill({ json: {} }));
   await page.route('**/api/auth/me', (route) => route.fulfill({ json: { user } }));
   await page.route('**/api/auth/activity', (route) => route.fulfill({ json: { ok: true } }));
   await page.route('**/api/pvp/rooms', (route) => route.fulfill({
@@ -33,6 +37,7 @@ async function setUpSignedInPage(page, { active = false } = {}) {
   }));
   await page.route('**/api/pvp/rooms/ABCDE', (route) => route.fulfill({ json: state }));
   await page.routeWebSocket('**/ws/pvp/**', (socket) => {
+    if (onSocket) return onSocket(socket, state);
     socket.send(JSON.stringify({ type: 'game_state', data: state }));
     socket.onMessage((raw) => {
       const event = JSON.parse(raw);
@@ -43,15 +48,24 @@ async function setUpSignedInPage(page, { active = false } = {}) {
   });
 }
 
-test('PvP lobby adapts to viewport and shows the shared GigaChess navigation', async ({ page }, testInfo) => {
+test('legacy PvP route opens the human mode in the shared play screen', async ({ page }, testInfo) => {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.route('**/api/**', (route) => route.fulfill({ status: 401, contentType: 'application/json', body: '{"detail":"Not authenticated"}' }));
   await page.goto('/pvp');
+  await expect(page).toHaveURL(/\/play\?mode=human$/);
   await expect(page.getByRole('heading', { name: /Партия с другом/ })).toBeVisible();
+  const heading = await page.locator('.pvp-heading h1').boundingBox();
+  const picker = await page.locator('.pvp-topline .play-mode-picker__options').boundingBox();
+  const center = await page.evaluate(() => document.documentElement.clientWidth / 2);
+  for (const box of [heading, picker]) {
+    expect(Math.abs(box.x + box.width / 2 - center)).toBeLessThan(2);
+  }
+  expect(picker.y).toBeGreaterThan(heading.y + heading.height);
   await expect(page.getByText('GIGACHESS · ИГРА ВДВОЁМ')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'PvP' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Создать ·/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Игра' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'С человеком' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Создать комнату' })).toBeVisible();
   await expect(page.locator('.pvp-board-host img[src="/pieces/white_king.svg"]')).toBeVisible();
   if (testInfo.project.name === 'desktop') {
     const fit = await page.evaluate(() => ({
@@ -66,7 +80,7 @@ test('PvP lobby adapts to viewport and shows the shared GigaChess navigation', a
     expect(fit.layoutBottom).toBeLessThanOrEqual(fit.viewportHeight + 1);
     expect(fit.documentHeight).toBeLessThanOrEqual(fit.viewportHeight + 1);
     expect(Math.abs(fit.boardTop - fit.panelTop)).toBeLessThan(2);
-    expect(Math.abs(fit.boardBottom - fit.panelBottom)).toBeLessThan(2);
+    expect(fit.panelBottom).toBeLessThanOrEqual(fit.boardBottom + 2);
   }
   const viewport = await page.evaluate(() => ({ width: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
   expect(viewport.width).toBeLessThanOrEqual(viewport.client);
@@ -84,10 +98,12 @@ test('PvP lobby adapts to viewport and shows the shared GigaChess navigation', a
 test('signed-in player can create a room and gets invite controls', async ({ page }, testInfo) => {
   await setUpSignedInPage(page);
   await page.goto('/pvp');
-  await page.getByRole('button', { name: /Создать ·/ }).click();
+  await page.getByRole('button', { name: 'Создать комнату' }).waitFor();
+  await page.screenshot({path:testInfo.outputPath('setup.png'), fullPage:true, scale:'css'});
+  await page.getByRole('button', { name: 'Создать комнату' }).click();
   await expect(page.getByLabel('Код комнаты ABCDE')).toBeVisible();
   await expect(page.locator('.pvp-code-cell')).toHaveCount(5);
-  await expect(page.getByText('Передайте код другу. Партия начнётся, когда он займёт свободное место.')).toBeVisible();
+  await expect(page.locator('.pvp-invite svg')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Скопировать ссылку' })).toBeVisible();
   await expect(page.getByRole('status').getByText('Ожидаем соперника')).toBeVisible();
   await expect(page.locator('.pvp-player-copy small').filter({ hasText: 'Свободное место' })).toBeVisible();
@@ -118,7 +134,7 @@ test('signed-in player can create a room and gets invite controls', async ({ pag
     expect(geometry.bottomDelta).toBeLessThan(2);
     expect(geometry.boardWithinCard).toBe(true);
   }
-  await page.screenshot({ path: testInfo.outputPath('pvp-room.png'), fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('pvp-room.png'), fullPage: true, scale: 'css' });
 });
 
 test('active PvP game sends a draw offer and reflects the pending state', async ({ page }) => {
@@ -145,10 +161,12 @@ test('finished PvP game opens the shared archive and full-move review', async ({
   }, user);
   await context.route('**/api/auth/me', (route) => route.fulfill({ json: { user } }));
   await context.route('**/api/auth/activity', (route) => route.fulfill({ json: { ok: true } }));
-  await context.route('**/api/game/local-history', (route) => route.fulfill({ json: [{
+  const archived = {
     id: 7001, played_at: '2026-12-03T12:00:00Z', result: '0-1', player_color: 'w',
     engine: 'pvp', opponent: 'Соперник', white: 'Тестовый игрок', black: 'Соперник', moves,
-  }] }));
+  };
+  await context.route('**/api/game/local-history?*', route => route.fulfill({ json:{items:[archived],next_cursor:null} }));
+  await context.route('**/api/game/7001', route => route.fulfill({json:{...archived,moves:moves.map(uci=>({uci}))}}));
   await context.route('**/api/game/review', (route) => route.fulfill({ json: { white: sideReport, black: sideReport } }));
 
   await page.goto('/review');
@@ -162,4 +180,148 @@ test('finished PvP game opens the shared archive and full-move review', async ({
   await expect(review.getByRole('heading', { name: 'Ходы партии' })).toBeVisible();
   await expect(review.getByText('Тестовый игрок — Соперник')).toBeVisible();
   await expect(review.getByText('f3')).toBeVisible();
+});
+
+test('draw stays in the room and a confirmed rematch switches exactly once', async ({ page }, testInfo) => {
+  const connections = [];
+  const loads = [];
+  page.on('request', request => {
+    if (request.url().includes('/api/pvp/rooms/')) loads.push(request.url().slice(-5));
+  });
+  let next;
+  await setUpSignedInPage(page, { active: true, onSocket(socket, state) {
+    const code = socket.url().slice(-5);
+    connections.push(code);
+    const emit = (type, data, extra = {}) => socket.send(JSON.stringify({ type, data, ...extra }));
+    if (code === 'FGHJK') return emit('game_state', next);
+    const finished = { ...state, moves: ['Nf3', 'Nf6'], game_over: true, result: '1/2-1/2', reason: 'draw_agreement' };
+    next = { ...state, game_id: 'FGHJK', white_player: state.black_player, black_player: state.white_player };
+    emit('game_state', { ...state, draw_offered_by: 52, moves: Array(12).fill(['Nf3','Nf6','Ng1','Ng8']).flat().concat(['Nf3','Nf6']) });
+    socket.onMessage(raw => {
+      const { action } = JSON.parse(raw);
+      if (action === 'draw_accept') emit('game_over', finished);
+      if (action === 'rematch') emit('rematch', { ...finished, rematch_id: 'FGHJK' }, { game_id: 'FGHJK' });
+    });
+  } });
+  await page.route('**/api/pvp/rooms/FGHJK', route => route.fulfill({ json: next }));
+  await page.goto('/play?mode=human#pvp/ABCDE');
+  await expect(page.locator('.pvp-moves li')).toHaveCount(25);
+  await expect(page.getByRole('button', { name: /Предложить ничью/ })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('draw.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Принять', exact: true }).click();
+  await expect(page.getByText('Ничья по соглашению')).toBeVisible();
+  await expect(page.getByRole('status', { name: 'Итог партии' })).toContainText('Вы договорились о ничьей');
+  await page.getByRole('button', { name: 'Посмотреть доску' }).click();
+  await expect(page).toHaveURL(/ABCDE$/);
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Скачать PGN' }).click();
+  const file = await downloaded;
+  expect(file.suggestedFilename()).toBe('pvp-ABCDE.pgn');
+  const replay = new Chess();
+  replay.loadPgn(await readFile(await file.path(), 'utf8'));
+  expect(replay.history()).toEqual(['Nf3', 'Nf6']);
+  expect(replay.header().Result).toBe('1/2-1/2');
+  await page.getByRole('button', { name: /Реванш/ }).click();
+  await expect(page).toHaveURL(/FGHJK$/);
+  await expect(page.locator('.pvp-meta')).toContainText('FGHJK');
+  await page.getByRole('button', { name: 'С роботом', pressed: false }).click();
+  await expect(page).toHaveURL(/\/play#pvp\/FGHJK$/);
+  await expect(page.locator('.pvp-page')).toBeHidden();
+  await page.getByRole('button', { name: 'С человеком', pressed: false }).click();
+  await expect(page).toHaveURL(/\/play\?mode=human#pvp\/FGHJK$/);
+  await expect(page.locator('.pvp-meta')).toContainText('FGHJK');
+  await expect(page.locator('.pvp-error')).toHaveCount(0);
+  expect(connections).toEqual(['ABCDE', 'FGHJK']);
+  expect(loads).toEqual(connections);
+});
+
+test('disconnect, manual retry and lobby exit leave no stale connection', async ({ page }) => {
+  let count = 0;
+  await setUpSignedInPage(page, { active: true, onSocket(socket, state) {
+    socket.send(JSON.stringify({ type: 'game_state', data: state }));
+    if (++count === 1) void socket.close({ code: 1011 });
+  } });
+  await page.goto('/play?mode=human#pvp/ABCDE');
+  await page.getByRole('button', { name: 'Подключиться снова' }).click();
+  await expect(page.locator('.pvp-panel[data-connected=true]')).toBeVisible();
+  await expect(page.getByText('Связь с сервером установлена')).toHaveCount(0);
+  await expect(page.locator('.pvp-error')).toHaveCount(0);
+  await page.getByRole('button', { name: /Вернуться в лобби/ }).click();
+  await expect(page.getByRole('button', { name: 'Создать комнату' })).toBeVisible();
+  await expect(page).toHaveURL(/mode=human$/);
+  expect(count).toBe(2);
+});
+
+test('side, time and invitation controls update without opening another screen', async ({ page }) => {
+  await setUpSignedInPage(page);
+  await page.goto('/play?mode=human');
+  await page.locator('.pvp-sides label').filter({ hasText: 'Чёрные' }).click();
+  await expect(page.getByRole('radio', { name: 'Чёрные' })).toBeChecked();
+  const top = await page.locator('.pvp-board-host [data-square="h1"]').boundingBox();
+  const bottom = await page.locator('.pvp-board-host [data-square="a8"]').boundingBox();
+  expect(top.y).toBeLessThan(bottom.y);
+  await page.locator('.pvp-speeds label').filter({ hasText: 'Рапид' }).click();
+  await page.locator('.pvp-presets label').filter({hasText: '15+10'}).click();
+  await expect(page.getByText('15 мин каждому, +10 сек за ход')).toBeVisible();
+  await page.locator('#pvp-code').fill('https://gigachess.ru/play?mode=human#pvp/abcde');
+  await expect(page.locator('#pvp-code')).toHaveValue('ABCDE');
+  await page.getByRole('button', { name: 'Войти в комнату' }).click();
+  await expect(page).toHaveURL(/ABCDE$/);
+});
+
+test('legal targets, click capture, history, agreed takeback and victory', async ({ page }, testInfo) => {
+  const chess = new Chess();
+  chess.move('e4');
+  chess.move('d5');
+  const sent = [];
+  let sendState;
+  await setUpSignedInPage(page, {active:true, onSocket(socket, state) {
+    let revision = 2;
+    sendState = (type, extra = {}) => socket.send(JSON.stringify({type, data:{
+      ...state, revision, fen:chess.fen(), moves:chess.history(), turn:chess.turn()==='w'?'white':'black', ...extra,
+    }}));
+    sendState('game_state');
+    socket.onMessage(raw => {
+      const msg = JSON.parse(raw);
+      sent.push(msg);
+      if (msg.action === 'move') {
+        chess.move(msg.move);
+        revision++;
+        sendState('move_made');
+      } else if (msg.action === 'takeback_offer') {
+        revision++;
+        sendState('takeback_offer', {takeback_by:user.id});
+      }
+    });
+  }});
+  await page.goto('/play?mode=human#pvp/ABCDE');
+  const button = name => page.getByRole('button', {name});
+  const square = sq => page.locator('.pvp-board-host [data-square="' + sq + '"]');
+  await expect(page.locator('.pvp-panel[data-connected=true]')).toBeVisible();
+  await square('e4').click();
+  await expect(square('e5').locator(':scope > div')).toHaveCSS('background-image', /radial-gradient/);
+  await expect(square('d5').locator(':scope > div')).toHaveCSS('background-image', /radial-gradient/);
+  await square('d5').click();
+  await expect(page.locator('.pvp-material b')).toHaveText('+1');
+  await button('Предыдущий ход').click();
+  await expect(page.locator('.pvp-material b')).toHaveCount(0);
+  await button('Начальная позиция').click();
+  await square('e2').click();
+  await square('e4').click();
+  await button('Следующий ход').click();
+  await page.locator('.pvp-moves button').filter({hasText:'exd5'}).click();
+  await button(/Попросить отмену/).click();
+  await expect(button('Отозвать')).toBeVisible();
+  expect(sent).toEqual([{ action:'move', move:'e4d5' }, {action:'takeback_offer', revision:3}]);
+  chess.undo();
+  sendState('takeback_accept', {revision:5});
+  await expect(page.locator('.pvp-material b')).toHaveCount(0);
+  await expect(page.getByText('Ход отменён')).toBeVisible();
+  sendState('game_over', {result:'1-0',reason:'resignation',game_over:true});
+  await expect(page.getByRole('heading', { name:'Победа!' })).toBeVisible();
+  await expect(button(/Попросить отмену/)).toHaveCount(0);
+  await page.screenshot({path:testInfo.outputPath('winner.png'),scale:'css'});
+  await button('Посмотреть доску').click();
+  await button('Предыдущий ход').click();
+  await expect(page.locator('.pvp-live')).toBeVisible();
 });

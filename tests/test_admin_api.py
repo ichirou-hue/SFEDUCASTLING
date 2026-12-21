@@ -130,7 +130,8 @@ def test_admin_user_stats_ok_for_admin():
     assert r.status_code == 200, r.text
     body = r.json()
     assert set(body) == {"user", "training", "learning", "weaknesses", "pvp"}
-    assert set(body["training"]) == {"modules", "attempts", "streak"}
+    assert set(body["training"]) == {"modules", "attempts", "streak", "stars"}
+    assert body["training"]["stars"]["earned"] == 0
     assert set(body["learning"]) == {
         "attempted",
         "solved",

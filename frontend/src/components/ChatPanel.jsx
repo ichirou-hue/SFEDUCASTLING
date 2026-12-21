@@ -120,6 +120,7 @@ export default function ChatPanel({
   currentFen,
   currentMoves,
   isComparing,
+  hintUsage = null,
   collapsed = false,
   onToggleCollapsed,
   boardOrientation = "white",
@@ -512,7 +513,7 @@ export default function ChatPanel({
     <div className="chat-section" ref={rootRef}>
       <div className="chat-header">
         <div className="chat-avatar">
-          <span className="chat-avatar-glyph" aria-hidden="true"><span>♘</span></span>
+          <span className="chat-avatar-glyph" aria-hidden="true">♘</span>
         </div>
         <div className="chat-title-block">
           <h2 className="chat-panel-title">Шахматный гуру</h2>
@@ -710,6 +711,17 @@ export default function ChatPanel({
           {isComparing ? "Анализ..." : "Подсказка"}
         </button>
       </div>
+      {/*
+        Счётчик подсказок: одна строка мелким текстом, без плашки.
+        Число приходит с сервера, а не считается на клиенте.
+      */}
+      {hintUsage && (
+        <div className="chat-hint-usage" aria-live="polite">
+          {hintUsage.limited
+            ? `Подсказок: ${hintUsage.used}. Партия пойдёт без зачёта уровня.`
+            : `Подсказок: ${hintUsage.used} из ${hintUsage.limit}`}
+        </div>
+      )}
     </div>
   );
 }

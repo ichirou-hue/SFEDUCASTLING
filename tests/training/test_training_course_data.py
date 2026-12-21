@@ -125,8 +125,10 @@ def test_course_has_program_topics_with_expected_task_count():
     assert len(topics) == PROGRAM_TOPICS
     for lesson in topics:
         task_count = len(lesson["tasks"])
-        assert 12 <= task_count <= 15, (
-            f"{lesson['slug']}: {task_count} заданий, ожидалось 12-15"
+        # Верхняя граница учитывает шесть заданий collect_stars в уроке
+        # «Как ходят фигуры» (по одному на фигуру).
+        assert 12 <= task_count <= 18, (
+            f"{lesson['slug']}: {task_count} заданий, ожидалось 12-18"
         )
 
 
@@ -137,6 +139,49 @@ def test_lesson_slugs_are_unique():
         for lesson in lessons
     ]
     assert len(slugs) == len(set(slugs))
+
+
+def _check_stars_task(task, board):
+    """Проверка задания collect_stars: звёзды пустые и все собираемы."""
+    payload = task["payload"]
+    assert task["source_square"] is None, task["title"]
+
+    apples = payload["apples"]
+    assert isinstance(apples, list) and apples, task["title"]
+    assert len(set(apples)) == len(apples), task["title"]
+    nb_moves = payload["nb_moves"]
+    assert isinstance(nb_moves, int) and nb_moves > 0, task["title"]
+    assert payload["piece"] in "NBRQKP", task["title"]
+
+    stars = set()
+    for name in apples:
+        square = chess.parse_square(name)
+        stars.add(square)
+        assert board.piece_at(square) is None, (
+            f"Звезда {name} стоит на занятой клетке: {task['title']}"
+        )
+
+    # Звёзды - пешки соперника: их расставляет проверка задания.
+    star_board = board.copy()
+    for square in stars:
+        star_board.set_piece_at(square, chess.Piece(chess.PAWN, not board.turn))
+
+    def collect_all(current, remaining):
+        if not remaining:
+            return True
+        for move in current.legal_moves:
+            if not current.is_capture(move) or move.to_square not in remaining:
+                continue
+            nxt = current.copy()
+            nxt.push(move)
+            nxt.push(chess.Move.null())
+            if collect_all(nxt, remaining - {move.to_square}):
+                return True
+        return False
+
+    assert collect_all(star_board, frozenset(stars)), (
+        f"Звёзды не собираются за ходы фигурой: {task['title']}"
+    )
 
 
 def test_all_course_positions_and_payloads_are_valid():
@@ -157,6 +202,10 @@ def test_all_course_positions_and_payloads_are_valid():
                     assert len(ids) >= 2, task["title"]
                     assert payload["correct_option"] in ids, task["title"]
                     assert all(option["label"] for option in payload["options"])
+                    continue
+
+                if task["task_type"] == "collect_stars":
+                    _check_stars_task(task, board)
                     continue
 
                 assert task["task_type"] in {"select_squares", "make_move"}
@@ -291,3 +340,10 @@ def test_opening_branch_tasks_follow_intro(lesson):
 
         # Задания ветки сгруппированы и не пересекаются с общей линией.
         assert all(task["sort_order"] >= 100 for task in branch_tasks)
+
+
+def test_new_star_tasks_preserve_existing_piece_movement_attempts():
+    lesson = next(item for item in LESSONS_BY_MODULE["pieces"] if item["slug"] == "piece-movement")
+    tasks = lesson["tasks"]
+    assert [task["sort_order"] for task in tasks[:12]] == list(range(1, 13))
+    assert [task["sort_order"] for task in tasks if task["task_type"] == "collect_stars"] == list(range(13, 19))

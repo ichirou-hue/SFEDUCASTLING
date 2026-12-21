@@ -13,6 +13,7 @@ configure_app_logging()  # File journal for admin Logs tab; reattached on startu
 from backend.api_gateway.security_headers import SecurityHeadersMiddleware
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
@@ -68,6 +69,14 @@ from backend.api_gateway.routes.admin_logs import router as admin_logs_router
 from backend.api_gateway.routes.admin import router as admin_router
 from backend.api_gateway.routes.health import router as health_router
 from backend.api_gateway.routes.gigacoins import router as gigacoins_router
+from backend.api_gateway.routes.leaderboard import router as leaderboard_router
+from backend.api_gateway.routes.arena import router as arena_router
+from backend.api_gateway.routes.progress import router as progress_router
+from backend.api_gateway.routes.week_plan import router as week_plan_router
+from backend.api_gateway.routes.achievements import router as achievements_router
+from backend.api_gateway.routes.quests import router as quests_router
+from backend.api_gateway.routes.puzzle_review import router as puzzle_review_router
+from backend.api_gateway.routes.lichess_import import router as lichess_import_router
 from backend.api_gateway.routes.pvp import router as pvp_router
 
 app = FastAPI(title="SFEDUCASTLING API")
@@ -127,6 +136,12 @@ app.add_middleware(
 # Apply to every HTTP response (including CORS preflight and SPA files).
 app.add_middleware(SecurityHeadersMiddleware)
 
+# Сжатие ответов. База дебютов отдаётся одним JSON на 3.5 МБ, а
+# разбор партии на 60 ходов легко переходит 100 КБ: без gzip страница
+# ждёт сеть, а не расчёт. Мелкие ответы (health, ошибки) не сжимаются
+# из-за порога, потоковые ответы (SSE) middleware пропускает.
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
+
 # Подключаем маршруты, разбитые по доменам
 app.include_router(game_router)
 app.include_router(analysis_router)
@@ -153,6 +168,14 @@ app.include_router(legal_documents_router)
 app.include_router(health_router)
 app.include_router(gigacoins_router)
 app.include_router(pvp_router)
+app.include_router(arena_router)
+app.include_router(progress_router)
+app.include_router(week_plan_router)                       # /api/learning/week-plan
+app.include_router(leaderboard_router)                       # /api/leaderboard, /api/users/{id}/public
+app.include_router(achievements_router)                      # /api/achievements
+app.include_router(quests_router)                            # /api/quests
+app.include_router(puzzle_review_router)                     # /api/learning/puzzles/review-*
+app.include_router(lichess_import_router)                    # /api/integrations/lichess
 
 class SPAStaticFiles(StaticFiles):
     """StaticFiles с SPA-fallback: при 404 отдаёт index.html.
@@ -222,6 +245,8 @@ async def startup_event():
 
 @app.on_event("shutdown")
 async def shutdown_event():
+    from backend.api_gateway.state import engine_pool
+    engine_pool.close()
     shutdown_maia3()
     shutdown_ai_error_writer()
     shutdown_audit_writer()

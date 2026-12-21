@@ -69,6 +69,7 @@ from backend.services.gigacoin_service import (
 from backend.services.local_time import LOCAL_TZ, local_today
 from backend.services.phase_accuracy import load_user_phase_accuracy
 from backend.services.user_records import build_user_records
+from backend.services.opening_stats import build_opening_stats
 
 router = APIRouter(tags=["learning"])
 
@@ -631,11 +632,11 @@ async def record_puzzle_attempt(
         player_rating=effective_player_rating(user),
     )
 
-    already_solved = await db.scalar(select(PuzzleAttempt.id).where(
-        PuzzleAttempt.user_id == user.id,
-        PuzzleAttempt.puzzle_id == req.puzzle_id,
+    solved_count = await db.scalar(select(func.count(PuzzleAttempt.id)).where(
+        PuzzleAttempt.user_id == user.id, PuzzleAttempt.puzzle_id == req.puzzle_id,
         PuzzleAttempt.correct.is_(True),
-    ).limit(1)) is not None
+    )) or 0
+    already_solved = solved_count > 0
     # Пазл, на котором уже была ошибка, больше не может расти серию:
     # его последующее верное решение не даёт прибавку к стрику.
     already_failed = await db.scalar(select(PuzzleAttempt.id).where(
@@ -644,7 +645,9 @@ async def record_puzzle_attempt(
         PuzzleAttempt.correct.is_(False),
     ).limit(1)) is not None
 
+    from backend.services.puzzle_review import schedule_next
     attempt = PuzzleAttempt(
+        next_review_at=schedule_next(req.correct, req.used_hint, solved_count + 1),
         user_id=user.id,
         puzzle_id=req.puzzle_id,
         correct=req.correct,
@@ -669,7 +672,9 @@ async def record_puzzle_attempt(
     if not already_solved and not already_failed:
         if not req.correct or req.used_hint:
             # Первая ошибка или решение с подсказкой обрывает серию.
-            user.puzzle_streak = 0
+            from backend.services.consumables import spend
+            if not user.puzzle_streak or not await spend(db, user.id, "streak_freeze"):
+                user.puzzle_streak = 0
         else:
             user.puzzle_streak = int(user.puzzle_streak or 0) + 1
             streak_incremented = True
@@ -757,6 +762,24 @@ async def learning_phase_accuracy(
 ):
     """Возвращает точность ходов пользователя по этапам завершённых партий."""
     return await load_user_phase_accuracy(db, user_id=user.id)
+
+
+@router.get("/api/learning/opening-stats")
+async def learning_opening_stats(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Возвращает статистику дебютов игрока по завершённым партиям."""
+    games = await db.scalars(
+        select(Game)
+        .where(
+            Game.user_id == user.id,
+            Game.result.in_({"1-0", "0-1", "1/2-1/2"}),
+            Game.engine != "pvp",
+        )
+        .order_by(Game.created_at, Game.id)
+    )
+    return build_opening_stats(games.all())
 
 
 @router.get("/api/learning/level-progress")

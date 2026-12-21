@@ -269,8 +269,8 @@ export default function OnboardingModal({ isOpen, onClose, onDone }) {
         q7: a.q7,
         q8: a.q8,
         parental_consent:
-          a.q7 === "u10"
-            ? { granted: true, contact: a.consentContact.trim() || null }
+          ["u10", "age10_16"].includes(a.q7)
+            ? { granted: a.consent, contact: a.consentContact.trim() || null }
             : null,
       };
       const user = await saveOnboarding(payload);
@@ -483,7 +483,7 @@ export default function OnboardingModal({ isOpen, onClose, onDone }) {
             <h3 className="onb-q-title">7. Возрастная группа?</h3>
             <RadioGroup name="q7" value={a.q7} options={Q7} onChange={(v) => set({ q7: v })} />
 
-            {a.q7 === "u10" && (
+            {["u10", "age10_16"].includes(a.q7) && (
               <div className="onb-consent">
                 <label className="onb-check">
                   <input
@@ -491,7 +491,7 @@ export default function OnboardingModal({ isOpen, onClose, onDone }) {
                     checked={a.consent}
                     onChange={(e) => set({ consent: e.target.checked })}
                   />
-                  Есть согласие родителя/опекуна на участие
+                  Родитель или опекун разрешает пользоваться чатом и играть с другими участниками
                 </label>
                 <input
                   className="onb-input"

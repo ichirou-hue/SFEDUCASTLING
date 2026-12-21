@@ -789,6 +789,8 @@ async def save_onboarding(
         onboarding["linked_account"] = linked_account
     if placement:
         onboarding["placement"] = placement
+    from backend.services.parental_consent import apply_onboarding
+    await apply_onboarding(user, payload, db, commit=False)
     user.onboarding = onboarding
     user.prior_band = prior_band
     user.rating_estimate = rating_estimate

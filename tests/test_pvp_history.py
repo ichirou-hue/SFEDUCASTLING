@@ -12,6 +12,9 @@ from sqlalchemy.pool import NullPool
 
 from backend.api_gateway.dependecies import get_current_user
 from backend.api_gateway.routes import game as game_routes
+from backend.models.rating_history import RatingHistory
+from backend.models.game_review import GameReview
+from backend.services import review_cache
 from backend.db.base import Base
 from backend.db.session import get_db
 from backend.models.game import Game, GameMove
@@ -29,7 +32,7 @@ def pvp_database(tmp_path, monkeypatch):
         async with engine.begin() as connection:
             await connection.run_sync(
                 lambda sync: Base.metadata.create_all(
-                    sync, tables=[User.__table__, Game.__table__, GameMove.__table__]
+                    sync, tables=[User.__table__, Game.__table__, GameMove.__table__, GameReview.__table__, RatingHistory.__table__]
                 )
             )
         async with factory() as db:
@@ -66,6 +69,8 @@ def test_finished_pvp_is_saved_once_for_both_players_and_reviewable(pvp_database
     async def verify_archive():
         async with pvp_database() as db:
             game = await db.scalar(select(Game).where(Game.engine == "pvp"))
+            points = (await db.scalars(select(RatingHistory).order_by(RatingHistory.user_id))).all()
+            assert len(points) == 2 and points[0].rating < points[1].rating
             count = await db.scalar(select(func.count(GameMove.id)).where(GameMove.game_id == game.id))
             return game, count
 
@@ -87,6 +92,14 @@ def test_finished_pvp_is_saved_once_for_both_players_and_reviewable(pvp_database
     with TestClient(app) as client:
         white_history = client.get("/api/game/local-history").json()
         assert len(white_history) == 1
+        game_url = f"/api/game/{white_history[0]['id']}"
+        assert client.get(game_url).json()["moves"][0]["uci"] == "f2f3"
+        assert client.get("/api/game/local-history?limit=20").json()["items"] == white_history
+        original = current_user["value"]
+        current_user["value"] = User(id=9185)
+        assert client.get("/api/game/local-history").json() == []
+        assert client.get(game_url).status_code == 404
+        current_user["value"] = original
         assert white_history[0]["moves"] == ["f2f3", "e7e5", "g2g4", "d8h4"]
         assert white_history[0]["player_color"] == "w"
         assert white_history[0]["engine"] == "pvp"
@@ -98,7 +111,7 @@ def test_finished_pvp_is_saved_once_for_both_players_and_reviewable(pvp_database
         assert black_history[0]["player_color"] == "b"
         assert black_history[0]["opponent"] == "WhitePlayer"
 
-        monkeypatch.setattr(game_routes, "review_both_sides", lambda moves, **_kwargs: {
+        monkeypatch.setattr(review_cache, "review_both_sides", lambda moves, **_kwargs: {
             "moves": moves, "white": {"accuracy": 100}, "black": {"accuracy": 100},
         })
         reviewed = client.post("/api/game/review", json={
@@ -106,3 +119,8 @@ def test_finished_pvp_is_saved_once_for_both_players_and_reviewable(pvp_database
         })
         assert reviewed.status_code == 200
         assert reviewed.json()["moves"] == black_history[0]["moves"]
+        monkeypatch.setattr(review_cache, "review_both_sides", lambda *a, **k: pytest.fail("cache miss"))
+        repeated = client.post("/api/game/review", json={
+            "moves": black_history[0]["moves"], "player_color": "b", "both_sides": True,
+        })
+        assert repeated.json() == reviewed.json()

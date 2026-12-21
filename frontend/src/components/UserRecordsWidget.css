@@ -437,3 +437,62 @@
     font-size: 20px;
   }
 }
+
+.record-day { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; margin: 14px 0; font-size: 13px; color: var(--sf-ink, inherit); }
+.record-day time { font-weight: 700; min-width: 52px; }
+.record-day b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.user-record-chart button.user-record-chart__column {
+  padding: 5px 0; border: 0; border-radius: 8px; background: transparent; width: 100%; color: inherit; cursor: pointer;
+}
+.user-record-chart button.user-record-chart__column[aria-pressed=true] { background: rgba(202,167,94,.17); box-shadow: inset 0 -2px #caa75e; }
+.user-record-chart__column:focus-visible { outline: 2px solid #ca9845; }
+.user-record-chart__empty { pointer-events: none; }
+.user-record-chart__bar, .user-record-chart__segment { min-height: 0; }
+.user-record-chart__bar { width: min(80%, 29px); }
+.user-record-chart__segment { flex-shrink: 0; }
+.user-record-chart__count, .user-record-chart__date { font-size: clamp(10px, 1vw, 12px); }
+@media (prefers-reduced-motion: no-preference) {
+  .user-record-chart__column { transition: background .2s, box-shadow .2s; }
+  .user-record-chart__bar, .user-record-chart__segment { transition: height 440ms cubic-bezier(.22,.75,.24,1); }
+}
+@media (prefers-reduced-motion: reduce) { .user-record-chart__bar { transition: none; } }
+@media (max-width: 560px) {
+  .record-day { font-size: 11px; gap: 5px 9px; }
+  .user-record-chart__plot { column-gap: 2px; padding-inline: 0; }
+  .user-records__activity-heading { flex-wrap: wrap; }
+}
+
+.record-inspector { display:grid; grid-template-columns: minmax(154px, 21%) minmax(0,1fr); align-items:center; gap:clamp(16px,3vw,40px); margin-top:14px; }
+.record-filters { display:flex; flex-wrap:wrap; gap:8px; }
+.record-dial { display:grid; place-content:center; text-align:center; position:relative; width:140px; aspect-ratio:1; margin:0 auto 12px; }
+.record-dial svg { position:absolute; inset:0; transform:rotate(-90deg); fill:none; stroke-width:10; }
+.record-dial strong { font-size:clamp(17px,2vw,26px); font-variant-numeric:tabular-nums; }
+.record-dial small { font-size:11px; }
+.record-split { display:grid; gap:6px; font-size:13px; }
+.record-split span { display:grid; grid-template-columns:10px 1fr auto; gap:6px; align-items:center; }
+.record-split i { height:10px; border-radius:3px; }
+.record-split b { font-variant-numeric:tabular-nums; }
+.record-inspector .user-record-chart__footer { font-size:12px; }
+.record-inspector .user-record-chart__plot { height:176px; }
+.record-inspector .user-record-chart__bar { border-radius:5px 5px 0 0; }
+.record-inspector .user-record-chart__bar, .record-inspector .user-record-chart__segment { min-height:0; }
+.record-inspector .user-record-chart__segment { border-radius:0; }
+.record-inspector .user-record-chart__track { border-bottom:1px solid #81938945; }
+.record-inspector .user-record-chart__column[aria-pressed=true] .user-record-chart__count { font-weight:800; }
+@media (prefers-reduced-motion:no-preference) {
+  .record-dial circle { transition:stroke-dasharray .45s, stroke-dashoffset .45s; }
+  .record-inspector .user-record-chart__column { transition:background .22s; }
+}
+@media (max-width:760px) {
+  .record-inspector { grid-template-columns:1fr; gap:6px; }
+  .record-mix { display:grid; grid-template-columns:110px 1fr; gap:16px; align-items:center; }
+  .record-dial { width:110px; margin:0; }
+  .record-dial small { font-size:10px; }
+  .record-split { font-size:12px; }
+  .record-filters { justify-content:space-between; width:100%; }
+  .record-filters .user-records__tabs button { padding:7px; font-size:11px; min-width:0; }
+  .record-inspector .user-record-chart__plot { height:138px; }
+  .user-records--profile .user-record-card { display:grid; grid-template-columns:1fr auto; gap:6px; min-height:0; padding:13px; }
+  .user-records--profile .user-record-card__value { font-size:21px; margin:0; }
+  .user-records--profile .user-record-card__detail { grid-column:1/-1; }
+}

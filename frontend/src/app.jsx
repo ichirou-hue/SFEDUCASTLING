@@ -27,6 +27,13 @@ import AdminAiPanel from "./components/AdminAiPanel.jsx";
 import AdminLogsPanel from "./components/AdminLogsPanel.jsx";
 import LevelTestPage from "./components/LevelTestPage.jsx";
 import PvpPage from "./components/PvpPage.jsx";
+import WeekPlan from "./components/WeekPlan.jsx";
+import Arena from "./components/Arena.jsx";
+import "./components/Club.css";
+import Leaderboard from "./components/Leaderboard.jsx";
+import Achievements from "./components/Achievements.jsx";
+import DailyQuests from "./components/DailyQuests.jsx";
+import PlayModeSwitcher, { getPlayMode } from "./components/PlayModeSwitcher.jsx";
 import UserRecordsWidget from "./components/UserRecordsWidget.jsx";
 import "./home.css";
 import "./mobile.css";
@@ -150,6 +157,7 @@ function MainPage({ user, active = true }) {
     // Своя скролл-колонка: футер в потоке контента (внизу при проскролле),
     // а не зафиксированной полосой поверх страницы.
     <div className="main-page-scroll">
+      <PlayModeSwitcher />
       <div
         className={`main-area${mobileGamePanel ? ` main-area--mobile-${mobileGamePanel}` : ""}`}
       >
@@ -196,6 +204,7 @@ function MainPage({ user, active = true }) {
           currentFen={boardState.fen}
           currentMoves={boardState.moveHistory}
           isComparing={boardState.isComparing}
+          hintUsage={boardState.hintUsage}
           // Мини-доска подсказки разворачивается вместе с главной доской:
           // иначе стрелка в чате показывает ход «наоборот».
           boardOrientation={boardState.boardFlipped ? "black" : "white"}
@@ -305,7 +314,9 @@ function HomePage({ user, onRegister, onOpenOnboarding }) {
             <UserRecordsWidget variant="home" />
           ) : (
             <section className="home-stats-guest">
-              <span className="home-stats-guest__mark" aria-hidden="true">♞</span>
+              <span className="home-stats-guest__mark" aria-hidden="true">
+                <span className="home-stats-guest__mark-glyph">♞</span>
+              </span>
               <div>
                 <div className="user-profile-kicker">Твой прогресс</div>
                 <h2>Твои партии и рекорды в одном месте</h2>
@@ -328,6 +339,9 @@ export default function App() {
   const navigate = useNavigate();
   const location = useLocation();
   const playActive = isPlayRoute(location.pathname);
+  const playMode = getPlayMode(location);
+  const robotModeActive = playActive && playMode === "robot";
+  const humanModeActive = playActive && playMode === "human";
   // Lazy keep-alive: don't mount a game before the user first opens /play.
   // After first visit, hide it instead of unmounting on internal navigation.
   const [playWasOpened, setPlayWasOpened] = useState(playActive);
@@ -502,12 +516,19 @@ export default function App() {
           }
         />
         <Route path="/play" element={null} />
-        <Route path="/pvp" element={<PvpPage user={user} onRegister={openRegister} />} />
+        <Route
+          path="/pvp"
+          element={<Navigate to={`/play?mode=human${location.hash}`} replace />}
+        />
         <Route path="/review" element={<GameReviewPage />} />
         <Route path="/review/game/:gameId" element={<GameReviewPage />} />
         <Route
           path="/oauth/callback"
           element={<OAuthCallbackPage onSuccess={setUser} />}
+        />
+        <Route
+          path="/arena"
+          element={!authChecked ? null : user ? <Arena /> : <Navigate to="/profile" replace />}
         />
         <Route
           path="/puzzles"
@@ -557,6 +578,20 @@ export default function App() {
           path="/gigacoins"
           element={!authChecked ? null : user ? (
             <GigacoinShopPage onUserChange={setUser} />
+          ) : (
+            <Navigate to="/profile" replace />
+          )}
+        />
+        <Route
+          path="/rewards"
+          element={!authChecked ? null : user ? (
+            <main className="user-profile-page rewards-page">
+              <Leaderboard />
+              <Achievements />
+              <DailyQuests />
+              <WeekPlan />
+              <SiteFooter />
+            </main>
           ) : (
             <Navigate to="/profile" replace />
           )}
@@ -619,16 +654,29 @@ export default function App() {
         </Route>
       </Routes>
       {shouldKeepPlayMounted(playActive, playWasOpened) && (
-        // Hidden route is kept alive to preserve chess.js, move history, Maia
-        // requests, chat, pre-moves and the result overlay. Change of account
-        // forces a fresh game and prevents one user's board leaking to another.
+        // Keep both opponent modes mounted so switching tabs preserves boards,
+        // move history, chat, PvP room state and its live connection. Changing
+        // the account forces fresh game trees to prevent cross-account leakage.
         <div
           data-gigachess-retained-play=""
           aria-hidden={!playActive}
           inert={!playActive}
           style={{ display: playActive ? "contents" : "none" }}
         >
-          <MainPage key={playOwnerKey(user)} user={user} active={playActive} />
+          <div
+            aria-hidden={!robotModeActive}
+            inert={!robotModeActive}
+            style={{ display: robotModeActive ? "contents" : "none" }}
+          >
+            <MainPage key={playOwnerKey(user)} user={user} active={robotModeActive} />
+          </div>
+          <div
+            aria-hidden={!humanModeActive}
+            inert={!humanModeActive}
+            style={{ display: humanModeActive ? "contents" : "none" }}
+          >
+            <PvpPage key={playOwnerKey(user)} user={user} onRegister={openRegister} active={humanModeActive} />
+          </div>
         </div>
       )}
       <RegisterModal

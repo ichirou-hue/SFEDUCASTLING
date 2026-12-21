@@ -1,5 +1,3 @@
-"""Per-process room state for live player-vs-player games."""
-
 from __future__ import annotations
 
 import asyncio
@@ -46,8 +44,12 @@ class PvpRoom:
     result: str | None = None
     reason: str | None = None
     draw_offered_by: int | None = None
+    revision: int = 0
+    takeback_by: int | None = None
+    rematch_offered_by: int | None = None
     rematch_id: str | None = None
     spectators: dict[int, WebSocket] = field(default_factory=dict)
+    matchmaking: bool = False
     created_at: float = field(default_factory=time.monotonic)
     last_activity_at: float = field(default_factory=time.monotonic)
 
@@ -118,6 +120,8 @@ class PvpRoom:
             self.black_time += self.increment
         self.last_move_at = now
         self.draw_offered_by = None
+        self.takeback_by = None
+        self.revision += 1
         if self.board.is_checkmate():
             self.end("1-0" if self.board.turn == chess.BLACK else "0-1", "checkmate")
         elif self.board.is_stalemate():
@@ -130,7 +134,39 @@ class PvpRoom:
             self.end("1/2-1/2", "threefold_repetition")
         return None
 
+    def takeback(self, action: str, user_id: int, revision: int, now: float) -> bool:
+        """Only the last mover can ask. Time spent deciding is never refunded."""
+        color = self.color_of(user_id)
+        if (not color or self.game_over or self.waiting or not self.board.move_stack
+                or revision != self.revision or self.draw_offered_by is not None):
+            return False
+        if action == "takeback_offer":
+            if self.takeback_by is not None or self.board.turn == (color == "white"):
+                return False
+            self.takeback_by = user_id
+        elif self.takeback_by is None:
+            return False
+        elif action == "takeback_cancel" and user_id == self.takeback_by:
+            self.takeback_by = None
+        elif action == "takeback_decline" and user_id != self.takeback_by:
+            self.takeback_by = None
+        elif action == "takeback_accept" and user_id != self.takeback_by:
+            self.board.pop()
+            if self.board.turn == chess.WHITE:
+                self.white_time -= self.increment
+            else:
+                self.black_time -= self.increment
+            self.takeback_by = None
+            self.last_move_at = now
+        else:
+            return False
+        self.revision += 1
+        self.touch()
+        return True
+
     def end(self, result: str, reason: str) -> None:
+        self.draw_offered_by = None
+        self.takeback_by = None
         self.game_over, self.result, self.reason = True, result, reason
         self.last_move_at = None
         self.touch()
@@ -148,6 +184,7 @@ class PvpRoom:
         self.update_clock(now)
         return {
             "game_id": self.game_id, "fen": self.board.fen(),
+            "revision": self.revision, "takeback_by": self.takeback_by,
             "turn": "white" if self.board.turn else "black", "is_check": self.board.is_check(),
             "white_time": round(self.white_time, 1), "black_time": round(self.black_time, 1),
             "game_over": self.game_over, "result": self.result, "reason": self.reason,
@@ -157,6 +194,7 @@ class PvpRoom:
             "host_id": self.host_id, "moves": self.san_moves(),
             "last_move": self.board.peek().uci() if self.board.move_stack else None,
             "clock_running": self.last_move_at is not None and not self.game_over,
+            "rematch_offered_by": self.rematch_offered_by,
             "draw_offered_by": self.draw_offered_by, "rematch_id": self.rematch_id,
         }
 
@@ -182,6 +220,7 @@ class PvpManager:
         color: str,
         base_time: int,
         increment: int,
+        *, matchmaking: bool = False,
     ) -> tuple[PvpRoom, str]:
         self.cleanup()
         if color == "random":
@@ -191,6 +230,7 @@ class PvpManager:
         vacant = PvpPlayer(None, "", None)
         white, black = (host, vacant) if color == "white" else (vacant, host)
         room = PvpRoom(room_id, white, black, user_id, base_time, increment)
+        room.matchmaking = matchmaking
         self.rooms[room_id] = room
         return room, color
 
@@ -231,6 +271,58 @@ class PvpManager:
             )
             if now - room.last_activity_at > ttl and no_connections:
                 self.rooms.pop(code, None)
+
+    async def list_open(self, *, time_control: int | None = None) -> list[dict]:
+        """Return list of open rooms (free seat, not finished), sorted by creation time.
+
+        Rooms waiting for a second player older than 30 minutes are excluded.
+        Read-only snapshot under the lock, no mutations.
+        """
+        async with self.lock:
+            now = time.monotonic()
+            rooms = []
+            for room in self.rooms.values():
+                if not room.matchmaking or room.game_over or time.monotonic() - room.created_at > 1800:
+                    continue
+                if room.open_seat is None:
+                    continue
+                if time_control is not None and room.base_time != time_control:
+                    continue
+                # host is the creator of the room
+                host = room.white if room.white.user_id == room.host_id else room.black
+                rooms.append({
+                    "game_id": room.game_id,
+                    "host_name": host.name,
+                    "host_elo": host.elo,
+                    "time_control": room.base_time,
+                    "increment": room.increment,
+                    "created_at": room.created_at,
+                    "waiting_seconds": int(now - room.created_at),
+                })
+            # sort by created_at ascending (oldest first)
+            rooms.sort(key=lambda x: x["created_at"])
+            return rooms
+
+    async def join_open(self, user_id: int, name: str, elo: int | None, *, time_control: int | None = None) -> tuple[PvpRoom, str] | None:
+        """Find first suitable open room and seat the user as second player."""
+        async with self.lock:
+            for room in self.rooms.values():
+                if not room.matchmaking or room.game_over or time.monotonic() - room.created_at > 1800:
+                    continue
+                if room.open_seat is None:
+                    continue
+                if time_control is not None and room.base_time != time_control:
+                    continue
+                if room.color_of(user_id) is not None:
+                    continue
+                if room.host_id == user_id:
+                    continue
+                # capture the free seat before claiming (claim clears open_seat)
+                color = room.open_seat
+                if not self.claim(room, user_id, name, elo):
+                    continue
+                return room, color
+            return None
 
 
 pvp_manager = PvpManager()

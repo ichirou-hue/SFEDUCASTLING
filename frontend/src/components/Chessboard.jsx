@@ -20,6 +20,7 @@ import { promotionColorForMove } from "../promotion.js";
 import useBoardAnnotations from "../useBoardAnnotations.js";
 import BoardAnnotationCircles from "./BoardAnnotationCircles.jsx";
 import PromotionDialog from "./PromotionDialog.jsx";
+import BotClock from "./BotClock.jsx";
 import {
   fetchMaiaMove,
   fetchEval,
@@ -79,13 +80,10 @@ const START_POSITION =
   "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 /*
- * История ходов в SAN -> список UCI от начальной позиции.
- * Нужен и для сохранения партии, и для разбора: сервер работает
- * только с UCI. Если история начинается не с начальной позиции
- * (загружен FEN), разбор прекращается на первом же несоответствии.
+ * Воспроизводим SAN с той позиции, с которой действительно начали игру.
  */
-function toUciMoves(sanMoves) {
-  const replay = new Chess();
+function toUciMoves(sanMoves, startFen) {
+  const replay = new Chess(startFen);
   const moves = [];
 
   for (const san of sanMoves) {
@@ -352,6 +350,22 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
   const [isAiThinking, setIsAiThinking] = useState(false);
   const [maiaError, setMaiaError] = useState("");
 
+  /*
+   * Часы партии против Maia3. Четыре режима: без часов и три фиксированных
+   * контроля времени (базовое время + инкремент, секунды).
+   */
+  const CLOCK_PRESETS = [
+    { label: "Без часов", baseSeconds: 0, increment: 0 },
+    { label: "3+2", baseSeconds: 180, increment: 2 },
+    { label: "5+0", baseSeconds: 300, increment: 0 },
+    { label: "10+0", baseSeconds: 600, increment: 0 },
+  ];
+
+  const [clockPreset, setClockPreset] = useState(CLOCK_PRESETS[0]);
+  const [clockRunning, setClockRunning] = useState(false);
+  const [clockActiveSide, setClockActiveSide] = useState("player");
+  const botClockRef = useRef(null);
+
   const [lastMove, setLastMove] = useState(null);
 
   const [positionSnapshots, setPositionSnapshots] = useState([]);
@@ -428,6 +442,38 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
   const [maiaArrow, setMaiaArrow] = useState(null);
 
   const [isComparing, setIsComparing] = useState(false);
+
+  /*
+   * Идентификатор текущей партии для серверного учёта подсказок.
+   * Сервер сам считает, сколько подсказок выдано в этой партии:
+   * клиент присылает только uid, а число берёт из ответа. Новый uid
+   * создаётся при каждой новой партии и при загрузке чужого FEN,
+   * поэтому счётчик не перетекает из партии в партию.
+   */
+  const gameUidRef = useRef(null);
+  const [hintsUsed, setHintsUsed] = useState(0);
+  const [hintsLimited, setHintsLimited] = useState(false);
+  // Лимит приходит с сервера вместе со счётчиком: в интерфейсе не
+  // должно быть своей копии этого числа.
+  const [hintLimit, setHintLimit] = useState(3);
+
+  const newGameUid = useCallback(() => {
+    const uid =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    gameUidRef.current = uid;
+    setHintsUsed(0);
+    setHintsLimited(false);
+    if (typeof onStateChange === "function") {
+      // Новая партия - новый счётчик: строка о подсказках прошлой
+      // партии в чате не должна переходить в эту.
+      onStateChange((prev) => ({ ...prev, hintUsage: null }));
+    }
+    return uid;
+  }, [onStateChange]);
+
+  const ensureGameUid = useCallback(() => gameUidRef.current || newGameUid(), [newGameUid]);
 
   /*
    * Номер партии для отложенного ответа Maia3: если начали новую партию
@@ -944,7 +990,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
      * позиции: после загрузки FEN история начинается с середины и
      * повтор собрать нельзя.
      */
-    const uciMoves = toUciMoves(moveHistory);
+    const uciMoves = toUciMoves(moveHistory, startFenRef.current);
 
     if (uciMoves.length === 0 || uciMoves.length !== moveHistory.length) return;
 
@@ -968,6 +1014,8 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       result,
       status,
       playerColor,
+      gameUid: gameUidRef.current,
+      startFen: startFenRef.current === START_POSITION ? null : startFenRef.current,
     }).then((data) => {
       if (finishGeneration === gameGenRef.current) setCoinChange(Number(data.gigacoins_earned || 0));
     }).catch(() => {
@@ -983,6 +1031,44 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
    * инвалидируем отложенный/текущий запрос Maia и вручную отправляем
    * /api/game/finish со статусом "resigned".
    */
+  /*
+   * Просрочка на часах. Сдаваться серверу не нужно отдельным статусом:
+   * "timeout" проверяется по реплею так же, как "resigned", а победа по
+   * таймауту не даёт монет - для этого серверу достаточно статуса.
+   */
+  const handleFlagFall = useCallback(
+    (side) => {
+      if (finishSentRef.current || gameResult) return;
+      finishSentRef.current = true;
+      setClockRunning(false);
+
+      const playerLost = side === "player";
+      const result = playerLost
+        ? (playerColor === "w" ? "0-1" : "1-0")
+        : (playerColor === "w" ? "1-0" : "0-1");
+      const uciMoves = toUciMoves(moveHistory, startFenRef.current);
+      if (uciMoves.length === 0 || uciMoves.length !== moveHistory.length) return;
+
+      finishGame({
+        moves: uciMoves,
+        elo: gameLevelRef.current ?? elo,
+        engine: "maia3",
+        result,
+        status: "timeout",
+        playerColor,
+        gameUid: gameUidRef.current,
+      })
+        .then((data) => setCoinChange(Number(data.gigacoins_earned || 0)))
+        .catch(() => setCoinChange("unavailable"));
+
+      setGameResult({
+        outcome: playerLost ? "loss" : "win",
+        reason: playerLost ? "Время вышло" : "У Maia3 упал флаг",
+      });
+    },
+    [gameResult, playerColor, moveHistory, elo],
+  );
+
   const handleResign = useCallback(() => {
     if (!canResign) return;
     setResignConfirmOpen(false);
@@ -1013,7 +1099,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     setResultCardDismissed(false);
 
     const result = playerColor === "w" ? "0-1" : "1-0";
-    const uciMoves = toUciMoves(moveHistory);
+    const uciMoves = toUciMoves(moveHistory, startFenRef.current);
 
     if (uciMoves.length === 0 || uciMoves.length !== moveHistory.length) {
       return;
@@ -1039,6 +1125,8 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       result,
       status: "resigned",
       playerColor,
+      gameUid: gameUidRef.current,
+      startFen: startFenRef.current === START_POSITION ? null : startFenRef.current,
     }).then((data) => {
       if (resignGeneration === gameGenRef.current) setCoinChange(Number(data.gigacoins_earned || 0));
     }).catch(() => {
@@ -1064,7 +1152,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
   const handleReviewGame = useCallback(() => {
     if (reviewLoading) return;
 
-    const uciMoves = toUciMoves(moveHistory);
+    const uciMoves = toUciMoves(moveHistory, startFenRef.current);
 
     if (uciMoves.length === 0) {
       setReviewError("Партию, начатую с загруженной позиции, разобрать нельзя");
@@ -1081,7 +1169,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
      */
     const gen = gameGenRef.current;
 
-    reviewGame(uciMoves, playerColor)
+    reviewGame(uciMoves, playerColor, startFenRef.current === START_POSITION ? null : startFenRef.current)
       .then((data) => {
         if (gen === gameGenRef.current) {
           resetForReviewRef.current = true;
@@ -1416,6 +1504,16 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     clearPremove();
     game.reset();
 
+    /*
+     * Новая партия - новый серверный счётчик подсказок: подсказки
+     * прошлой партии не должны обнулять зачёт этой.
+     */
+    newGameUid();
+
+    /* Новая партия - часы с нуля, идут с первого хода. */
+    setClockRunning(false);
+    setClockActiveSide("player");
+
     const startFen = game.fen();
     startFenRef.current = startFen;
 
@@ -1478,7 +1576,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         isComparing: false,
       }));
     }
-  }, [game, onStateChange, clearPremove]);
+  }, [game, onStateChange, clearPremove, newGameUid]);
 
   /*
    * Ход Maia3.
@@ -1519,7 +1617,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
        * истории играет вслепую: не видит, что было в партии, и её
        * уровень резко падает.
        */
-      const uciMoves = toUciMoves(game.history());
+      const uciMoves = toUciMoves(game.history(), startFenRef.current);
 
       const data = await fetchMaiaMove(
         game.fen(),
@@ -1619,6 +1717,11 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     } finally {
       if (gen === gameGenRef.current) {
         setIsAiThinking(false);
+        /* Ход соперника вернул очередь игроку: инкремент и передача часов. */
+        if (clockPreset.baseSeconds > 0 && !game.isGameOver()) {
+          botClockRef.current?.addIncrement("ai");
+          setClockActiveSide("player");
+        }
       }
     }
   }, [
@@ -1668,7 +1771,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       try {
         // Важно: сохраняем результат ДО сброса доски. Сервер уже умеет
         // проверять сдачу и списывать GigaCoin при status="resigned".
-        const uciMoves = toUciMoves(moveHistory);
+        const uciMoves = toUciMoves(moveHistory, startFenRef.current);
         const forfeit = buildNewGameForfeit({
           playerMovesPlayed,
           positionImported,
@@ -1681,7 +1784,11 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         });
 
         if (forfeit) {
-          const response = await finishGame(forfeit);
+          const response = await finishGame({
+            ...forfeit,
+            gameUid: gameUidRef.current,
+            startFen: startFenRef.current === START_POSITION ? null : startFenRef.current,
+          });
           if (response?.ok !== true) {
             throw new Error("Сервер не подтвердил завершение партии.");
           }
@@ -1754,6 +1861,9 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
          */
         gameGenRef.current += 1;
         setBoardKey((key) => key + 1);
+
+        /* Загруженный FEN - тоже новая партия со своим счётчиком. */
+        newGameUid();
 
         setFen(validFen);
         setMoveHistory([]);
@@ -1878,7 +1988,7 @@ const fetchBestMove = useCallback(
        * React может отставать на ход, и тогда позиция на сервере не
        * сойдётся с присланным FEN.
        */
-      const uciMoves = toUciMoves(game.history());
+      const uciMoves = toUciMoves(game.history(), startFenRef.current);
 
       /*
        * ============================================================
@@ -1894,6 +2004,7 @@ const fetchBestMove = useCallback(
         positionFen,
         elo,
         uciMoves,
+        ensureGameUid(),
       );
 
       if (!data || data.error) {
@@ -1906,6 +2017,26 @@ const fetchBestMove = useCallback(
         setMaiaArrow(null);
 
         return;
+      }
+
+      /*
+       * Сервер вернул счётчик подсказок за эту партию: клиент доверяет
+       * только ему. Когда лимит превышен, партия помечается «с
+       * подсказками» и зачёт за победу над ботом не идёт - об этом
+       * пишет карточка итога, отдельной плашки нет.
+       */
+      if (typeof data.hints_used === "number") {
+        const limit = typeof data.hint_limit === "number" ? data.hint_limit : 3;
+        const limited = data.hints_used > limit;
+        setHintsUsed(data.hints_used);
+        setHintLimit(limit);
+        setHintsLimited(limited);
+        if (typeof onStateChange === "function") {
+          onStateChange((prev) => ({
+            ...prev,
+            hintUsage: { used: data.hints_used, limit, limited },
+          }));
+        }
       }
 
       /*
@@ -2239,6 +2370,7 @@ const fetchBestMove = useCallback(
     elo,
     isComparing,
     onStateChange,
+    ensureGameUid,
   ],
 );
 
@@ -2365,6 +2497,17 @@ const fetchBestMove = useCallback(
 
       buildMoveHistory(move.san);
       takeSnapshot();
+
+      /*
+       * Часы: первый ход игрока запускает отсчёт, дальше на каждом
+       * своём ходу игрок получает инкремент, а время переходит к Maia.
+       * Если контроль времени не выбран, всё это ничего не делает.
+       */
+      if (clockPreset.baseSeconds > 0 && !game.isGameOver()) {
+        if (!clockRunning) setClockRunning(true);
+        botClockRef.current?.addIncrement("player");
+        setClockActiveSide("ai");
+      }
 
       updateStatus();
       showGameOverCard();
@@ -2944,6 +3087,8 @@ const fetchBestMove = useCallback(
     },
     // Кнопка «Подсказка» живёт в ChatPanel - дёргает анализ через ref.
     requestBestMove: () => fetchBestMove(),
+    // Серверный счётчик подсказок и признак «лимит превышен».
+    getHintStatus: () => ({ used: hintsUsed, limited: hintsLimited }),
   }));
 
   /*
@@ -3351,19 +3496,57 @@ const fetchBestMove = useCallback(
   return (
     <div className="board-section">
       {/*
-       * Перевес верхней стороны находится над карточкой доски.
-       * Фиксированная высота строки не сдвигает поле при взятии.
+       * Полоса перевеса находится внутри рамки доски, чтобы её верхний
+       * край совпадал с колонками истории и чата. Фиксированная высота
+       * строки не сдвигает поле при взятии.
        */}
-      <div className="board-material-row">
-        <MaterialDisplay
-          {...materialByColor[boardFlipped ? "w" : "b"]}
-        />
-        <MaterialDisplay
-          {...materialByColor[boardFlipped ? "b" : "w"]}
-        />
-      </div>
-
       <div className="board-wrapper" data-logo-anchor>
+        <div className="board-material-row">
+          <MaterialDisplay
+            {...materialByColor[boardFlipped ? "w" : "b"]}
+          />
+          <MaterialDisplay
+            {...materialByColor[boardFlipped ? "b" : "w"]}
+          />
+        </div>
+
+        {/*
+         * Выбор контроля времени - одна компактная строка рядом с
+         * уровнем Maia3. Пока партия идёт (есть ходы игрока), выбор
+         * зафиксирован, как и уровень.
+         */}
+        <div className="bot-clock-picker" role="radiogroup" aria-label="Контроль времени">
+          {CLOCK_PRESETS.map((preset) => {
+            const selected = preset.label === clockPreset.label;
+            return (
+              <button
+                key={preset.label}
+                type="button"
+                className={`bot-clock-option${selected ? " is-selected" : ""}`}
+                aria-pressed={selected}
+                disabled={levelLocked || clockRunning}
+                title={levelLocked ? "Контроль времени нельзя менять после первого хода" : preset.label}
+                onClick={() => {
+                  if (levelLocked) return;
+                  setClockPreset(preset);
+                }}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {clockPreset.baseSeconds > 0 && !sidePickerOpen && (
+          <BotClock
+            ref={botClockRef}
+            baseSeconds={clockPreset.baseSeconds}
+            increment={clockPreset.increment}
+            running={clockRunning && !gameResult && !isViewMode}
+            activeSide={clockActiveSide}
+            onFlag={handleFlagFall}
+          />
+        )}
 
         {maiaError && (
           <div className="maia-engine-error" role="alert">
@@ -3748,6 +3931,18 @@ const fetchBestMove = useCallback(
                         : `${coinChange > 0 ? "+" : ""}${coinChange} GigaCoin`}
                 </div>
 
+                {/*
+                 * Правило подсказок: больше трёх за партию - партия
+                 * не идёт в зачёт уровня. Строка появляется только
+                 * в этом случае, отдельной панели нет.
+                 */}
+                {hintsLimited && (
+                  <div className="gameover-review-note">
+                    Подсказок: {hintsUsed}. Лимит {hintLimit}: победа
+                    над этим уровнем не засчитана.
+                  </div>
+                )}
+
                 {reviewError && (
                   <div className="gameover-review-note gameover-review-note--error">
                     {reviewError}
@@ -3862,4 +4057,3 @@ const fetchBestMove = useCallback(
 });
 
 export default ChessboardComponent;
-

@@ -13,6 +13,8 @@
 
 import json
 import os
+from contextlib import contextmanager
+from queue import LifoQueue, Empty
 import shutil
 import subprocess
 import sys
@@ -1220,3 +1222,46 @@ rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1
         return (
             f"ERROR: {str(e)}"
         )
+
+
+
+
+class EnginePool:
+    """Lazy bounded pool. A failed operation retires its engine."""
+    def __init__(self, factory=ModelManager, size=None):
+        self._max_workers = min(4, max(1, size or (os.cpu_count() or 1) // 2))
+        self._queue = LifoQueue(self._max_workers)
+        self.factory = factory
+        for _ in range(self._max_workers):
+            self._queue.put(None)
+
+    @contextmanager
+    def acquire(self):
+        try:
+            manager = self._queue.get(timeout=12)
+        except Empty as exc:
+            raise RuntimeError("Все движки заняты") from exc
+        try:
+            manager = manager or self.factory()
+            engine = manager.get_stockfish()
+            if engine is None:
+                raise RuntimeError("Stockfish недоступен")
+            yield engine
+        except BaseException:
+            failed, manager = manager, None
+            if failed:
+                failed.reset_stockfish()
+            raise
+        finally:
+            self._queue.put(manager)
+
+    def close(self):
+        for _ in range(self._queue.qsize()):
+            manager = self._queue.get_nowait()
+            if manager:
+                manager.reset_stockfish()
+        for _ in range(self._max_workers - self._queue.qsize()):
+            self._queue.put_nowait(None)
+
+
+engine_pool = EnginePool()

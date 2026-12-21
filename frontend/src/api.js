@@ -465,11 +465,14 @@ export async function fetchStockfishAnalysis(fen) {
   return data;
 }
 
-export async function fetchCompareMoves(fen, elo, moves = []) {
+export async function fetchCompareMoves(fen, elo, moves = [], gameUid = null) {
+  // gameUid связывает подсказки с конкретной партией на сервере:
+  // клиент не передаёт число подсказок, сервер считает их сам.
   const { data } = await api.post("/api/compare-moves", {
     fen,
     elo,
     moves,
+    game_uid: gameUid,
   });
   return data;
 }
@@ -503,7 +506,16 @@ export async function saveMoveToDataset(move, userId, gameId) {
   return data;
 }
 
-export async function finishGame({ moves, elo, engine, result, status, playerColor = "w" }) {
+export async function finishGame({
+  moves,
+  elo,
+  engine,
+  result,
+  status,
+  playerColor = "w",
+  gameUid = null,
+  startFen = null,
+}) {
   const { data } = await api.post("/api/game/finish", {
     moves,
     elo: elo ?? null,
@@ -511,6 +523,8 @@ export async function finishGame({ moves, elo, engine, result, status, playerCol
     result: result || "*",
     status: status || "playing",
     player_color: playerColor,
+    game_uid: gameUid,
+    ...(startFen ? { start_fen: startFen } : {}),
   });
   announceGigacoinReward(data);
   if (getAccessToken() && typeof window !== "undefined") {
@@ -766,9 +780,18 @@ export async function searchOpeningLines(query, limit = 20) {
   return data;
 }
 
+// Only the public opening book is reused. Keep the API no-store policy intact.
+let openingBook;
 export async function fetchOpenings() {
-  const { data } = await api.get("/api/knowledge/openings");
-  return data;
+  const cached = openingBook;
+  const response = await api.get("/api/knowledge/openings", {
+    headers: cached ? { "If-None-Match": cached.etag } : {},
+    validateStatus: status => status === 200 || (status === 304 && Boolean(cached)),
+  });
+  if (response.status === 304) return cached.data;
+  const etag = response.headers.etag;
+  openingBook = etag ? { etag, data: response.data } : undefined;
+  return response.data;
 }
 
 export async function checkOpeningMove(fen) {
