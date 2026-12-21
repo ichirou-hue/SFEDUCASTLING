@@ -721,7 +721,7 @@ async def maia_achievements(
 async def local_game_history(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-    limit: int = 20,
+    limit: int | None = None,
     cursor: str | None = None,
     kind: str = "all",
 ):
@@ -732,11 +732,9 @@ async def local_game_history(
     - cursor: курсёр по id (возвращаются записи с id < cursor)
     - kind: фильтр по engine (all | bot | pvp)
     """
-    if limit < 1 or limit > 100:
-        limit = 20
-    
-    # Если параметры не заданы, сохраняем обратную совместимость: отдаём весь список
-    has_explicit_params = limit != 20 or cursor is not None or kind != "all"
+    # Без limit - старое поведение: полный список, чтобы не сломать клиентов.
+    has_explicit_params = limit is not None or cursor is not None or kind != "all"
+    limit = 20 if limit is None else max(1, min(100, limit))
     
     query = select(Game).options(selectinload(Game.moves))
     
@@ -750,11 +748,17 @@ async def local_game_history(
         )
         query = query.where(and_(Game.engine == "pvp", is_pvp_participant))
     else:
-        # kind == "all" — возвращаем и bot, и pvp
+        # kind == "all": партии с ботом плюс PvP, где пользователь участник.
+        # Фильтр участника обязателен - без него в историю попадали чужие
+        # PvP-партии всех игроков.
+        is_pvp_participant = or_(
+            Game.meta["white_user_id"].as_integer() == user.id,
+            Game.meta["black_user_id"].as_integer() == user.id,
+        )
         query = query.where(
             or_(
-                and_(Game.user_id == user.id, Game.engine == "maia3"),
-                and_(Game.engine == "pvp"),
+                and_(Game.user_id == user.id, Game.engine != "pvp"),
+                and_(Game.engine == "pvp", is_pvp_participant),
             )
         )
     
@@ -773,9 +777,9 @@ async def local_game_history(
             query.order_by(Game.id.desc()).limit(limit)
         )).all()
         # Получаем следующий курсор (id последнего элемента)
-        next_cursor = None
-        if games:
-            next_cursor = str(games[-1].id)
+        # Курсор отдаём только для полной страницы: если вернулось меньше
+        # limit, следующая страница заведомо пустая.
+        next_cursor = str(games[-1].id) if len(games) == limit else None
         history = []
         for game in games:
             meta = game.meta or {}
@@ -820,6 +824,7 @@ async def local_game_history(
                 "black": meta.get("black_name", game.black),
                 "moves": [move.uci for move in game.moves],
             })
+        return history
 
 
 @router.get("/api/game/{game_id}")
@@ -832,8 +837,11 @@ async def get_game(
     
     Права: владелец user_id или участник PvP по meta. Иначе 404.
     """
-    # Находим игру
-    game = await db.get(Game, game_id)
+    # select с selectinload: в async ленивая загрузка ходов падает
+    # (MissingGreenlet), поэтому связи подтягиваются запросом.
+    game = await db.scalar(
+        select(Game).options(selectinload(Game.moves)).where(Game.id == game_id)
+    )
     if game is None:
         raise HTTPException(status_code=404, detail="Game not found")
     
