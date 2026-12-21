@@ -1,0 +1,88 @@
+.gigacoin-history {
+  display: grid;
+  gap: 14px;
+  margin-top: 22px;
+  padding: 22px;
+  border: 1px solid rgba(213, 180, 118, 0.22);
+  border-radius: 22px;
+  color: #f6f4ef;
+  background: linear-gradient(145deg, rgba(7, 18, 22, 0.97), rgba(10, 25, 27, 0.96));
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.24);
+}
+
+.gigacoin-history h2 {
+  margin: 0;
+  color: #f6f4ef;
+  font-size: clamp(18px, 2vw, 22px);
+}
+
+.gigacoin-history__empty,
+.gigacoin-history__error {
+  margin: 0;
+  font-size: 13px;
+}
+
+.gigacoin-history__empty { color: rgba(246, 244, 239, 0.58); }
+.gigacoin-history__error { color: #f0aaa1; }
+
+.gigacoin-history__list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gigacoin-history__row {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr) 64px;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 2px;
+  border-bottom: 1px solid rgba(246, 244, 239, 0.07);
+  font-size: 13px;
+}
+
+.gigacoin-history__row:last-child { border-bottom: none; }
+
+.gigacoin-history__date {
+  color: rgba(246, 244, 239, 0.52);
+  font-size: 12px;
+}
+
+.gigacoin-history__title {
+  overflow: hidden;
+  color: rgba(246, 244, 239, 0.9);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Списание - та же строка, только со знаком минус: без красных плашек. */
+.gigacoin-history__amount {
+  color: #e2c68e;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.gigacoin-history__amount.is-negative { color: rgba(246, 244, 239, 0.62); }
+
+.gigacoin-history__more {
+  justify-self: start;
+  min-height: 34px;
+  padding: 0 16px;
+  border: 1px solid rgba(213, 180, 118, 0.38);
+  border-radius: 10px;
+  color: #e8d6ad;
+  background: rgba(213, 180, 118, 0.09);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.gigacoin-history__more:hover:not(:disabled) { background: rgba(213, 180, 118, 0.18); }
+.gigacoin-history__more:disabled { opacity: 0.55; cursor: default; }
+
+@media (max-width: 640px) {
+  .gigacoin-history__row { grid-template-columns: 1fr 56px; }
+  .gigacoin-history__date { grid-column: 1 / -1; }
+}

@@ -642,7 +642,10 @@ def _verified_maia_loss(req: FinishGameRequest) -> bool:
     if req.start_fen or req.engine != "maia3" or maia_loss_penalty(req.elo) <= 0:
         return False
     expected = "0-1" if req.player_color == "w" else "1-0"
-    if req.result != expected or req.status not in ("resigned", "checkmate"):
+    # Таймаут - поражение игрока, аналогично сдаче: время кончилось у него,
+    # реплей при этом обязан быть легальным (см. ниже). Победа по таймауту
+    # невозможна: _replay_maia_result для победы требует терминальный мат.
+    if req.result != expected or req.status not in ("resigned", "checkmate", "timeout"):
         return False
     if req.status == "checkmate":
         return _replay_maia_result(req, MAIA_LOSS_COINS, minimum_moves=1) == expected
@@ -720,23 +723,30 @@ async def maia_achievements(
 async def local_game_history(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    limit: int | None = None,
+    cursor: int | None = None,
+    kind: str = "all",
 ):
-    """Сохранённые партии пользователя против бота и завершённые PvP-партии."""
+    paged = limit is not None or cursor is not None or kind != "all"
+    if kind not in {"all","bot","pvp"} or (limit is not None and not 1 <= limit <= 100):
+        raise HTTPException(422, "Invalid history filter")
+    limit = limit or 20
     is_pvp_participant = or_(
         Game.meta["white_user_id"].as_integer() == user.id,
         Game.meta["black_user_id"].as_integer() == user.id,
     )
-    games = (await db.scalars(
-        select(Game)
-        .options(selectinload(Game.moves))
-        .where(
-            or_(
-                and_(Game.user_id == user.id, Game.engine == "maia3"),
-                and_(Game.engine == "pvp", is_pvp_participant),
-            )
-        )
-        .order_by(Game.id.desc())
-    )).all()
+    bot = and_(Game.user_id == user.id, Game.engine == "maia3")
+    pvp = and_(Game.engine == "pvp", is_pvp_participant)
+    imported = and_(Game.user_id == user.id, Game.engine == "import")
+    query = select(Game).options(selectinload(Game.moves)).where(
+        {"bot": bot, "pvp": pvp, "all": or_(bot, pvp, imported)}[kind]
+    ).order_by(Game.id.desc())
+    if cursor is not None:
+        query = query.where(Game.id < cursor)
+    games = (await db.scalars(query.limit(limit + 1) if paged else query)).all()
+    next_cursor = str(games[limit-1].id) if paged and len(games) > limit else None
+    if paged:
+        games = games[:limit]
     history = []
     for game in games:
         meta = game.meta or {}
@@ -757,7 +767,55 @@ async def local_game_history(
             "start_fen": meta.get("start_fen"),
             "moves": [move.uci for move in game.moves],
         })
-    return history
+    return {"items": history, "next_cursor": next_cursor} if paged else history
+
+
+@router.get("/api/game/{game_id}")
+async def get_game(
+    game_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Возвращает одну партию с ходами (uci, san, classification).
+
+    Права: владелец user_id или участник PvP по meta. Иначе 404.
+    """
+    # Находим игру
+    game = await db.get(Game, game_id, options=[selectinload(Game.moves)])
+    if game is None:
+        raise HTTPException(status_code=404, detail="Game not found")
+
+    # Проверка прав: владелец или участник PvP
+    is_owner = game.user_id == user.id
+    is_pvp_participant = False
+    if game.engine == "pvp":
+        is_pvp_participant = (
+            game.meta and (
+                game.meta.get("white_user_id") == user.id or
+                game.meta.get("black_user_id") == user.id
+            )
+        )
+
+    if not is_owner and not is_pvp_participant:
+        raise HTTPException(status_code=404, detail="Game not found")
+
+    # Формируем ответ с ходами
+    meta = game.meta or {}
+    history = [
+        {"uci": move.uci, "san": move.san, "classification": move.classification}
+        for move in game.moves
+    ]
+    return {
+        "id": game.id,
+        "played_at": game.created_at,
+        "elo": game.elo,
+        "result": game.result,
+        "engine": game.engine,
+        "user_id": game.user_id,
+        "white": meta.get("white_name", game.white),
+        "black": meta.get("black_name", game.black),
+        "moves": history,
+    }
 
 
 @router.post("/api/game/finish")
@@ -946,7 +1004,8 @@ def new_game(req: NewGameRequest):
     """Стартовая позиция новой партии за выбранную сторону игрока.
 
     Возвращает FEN, сторону игрока и сторону AI, а также ``ai_to_move``:
-    если игрок играет чёрными, первый ход делает AI.
+    если игрок играет чёрными, первый ход делает AI. ``clock_enabled``
+    показывает, что партия играется с контролем времени (time_control > 0).
     """
     board = chess.Board()
     ai_color = "b" if req.player_color == "w" else "w"
@@ -956,6 +1015,9 @@ def new_game(req: NewGameRequest):
         "ai_color": ai_color,
         "turn": "w" if board.turn == chess.WHITE else "b",
         "ai_to_move": ai_color == "w",
+        "time_control": req.time_control,
+        "increment": req.increment,
+        "clock_enabled": req.time_control > 0,
     }
 
 

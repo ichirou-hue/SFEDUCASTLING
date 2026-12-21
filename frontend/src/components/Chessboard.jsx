@@ -20,6 +20,7 @@ import { promotionColorForMove } from "../promotion.js";
 import useBoardAnnotations from "../useBoardAnnotations.js";
 import BoardAnnotationCircles from "./BoardAnnotationCircles.jsx";
 import PromotionDialog from "./PromotionDialog.jsx";
+import BotClock from "./BotClock.jsx";
 import {
   fetchMaiaMove,
   fetchEval,
@@ -348,6 +349,22 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
 
   const [isAiThinking, setIsAiThinking] = useState(false);
   const [maiaError, setMaiaError] = useState("");
+
+  /*
+   * Часы партии против Maia3. Четыре режима: без часов и три фиксированных
+   * контроля времени (базовое время + инкремент, секунды).
+   */
+  const CLOCK_PRESETS = [
+    { label: "Без часов", baseSeconds: 0, increment: 0 },
+    { label: "3+2", baseSeconds: 180, increment: 2 },
+    { label: "5+0", baseSeconds: 300, increment: 0 },
+    { label: "10+0", baseSeconds: 600, increment: 0 },
+  ];
+
+  const [clockPreset, setClockPreset] = useState(CLOCK_PRESETS[0]);
+  const [clockRunning, setClockRunning] = useState(false);
+  const [clockActiveSide, setClockActiveSide] = useState("player");
+  const botClockRef = useRef(null);
 
   const [lastMove, setLastMove] = useState(null);
 
@@ -1014,6 +1031,44 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
    * инвалидируем отложенный/текущий запрос Maia и вручную отправляем
    * /api/game/finish со статусом "resigned".
    */
+  /*
+   * Просрочка на часах. Сдаваться серверу не нужно отдельным статусом:
+   * "timeout" проверяется по реплею так же, как "resigned", а победа по
+   * таймауту не даёт монет - для этого серверу достаточно статуса.
+   */
+  const handleFlagFall = useCallback(
+    (side) => {
+      if (finishSentRef.current || gameResult) return;
+      finishSentRef.current = true;
+      setClockRunning(false);
+
+      const playerLost = side === "player";
+      const result = playerLost
+        ? (playerColor === "w" ? "0-1" : "1-0")
+        : (playerColor === "w" ? "1-0" : "0-1");
+      const uciMoves = toUciMoves(moveHistory, startFenRef.current);
+      if (uciMoves.length === 0 || uciMoves.length !== moveHistory.length) return;
+
+      finishGame({
+        moves: uciMoves,
+        elo: gameLevelRef.current ?? elo,
+        engine: "maia3",
+        result,
+        status: "timeout",
+        playerColor,
+        gameUid: gameUidRef.current,
+      })
+        .then((data) => setCoinChange(Number(data.gigacoins_earned || 0)))
+        .catch(() => setCoinChange("unavailable"));
+
+      setGameResult({
+        outcome: playerLost ? "loss" : "win",
+        reason: playerLost ? "Время вышло" : "У Maia3 упал флаг",
+      });
+    },
+    [gameResult, playerColor, moveHistory, elo],
+  );
+
   const handleResign = useCallback(() => {
     if (!canResign) return;
     setResignConfirmOpen(false);
@@ -1455,6 +1510,10 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
      */
     newGameUid();
 
+    /* Новая партия - часы с нуля, идут с первого хода. */
+    setClockRunning(false);
+    setClockActiveSide("player");
+
     const startFen = game.fen();
     startFenRef.current = startFen;
 
@@ -1658,6 +1717,11 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     } finally {
       if (gen === gameGenRef.current) {
         setIsAiThinking(false);
+        /* Ход соперника вернул очередь игроку: инкремент и передача часов. */
+        if (clockPreset.baseSeconds > 0 && !game.isGameOver()) {
+          botClockRef.current?.addIncrement("ai");
+          setClockActiveSide("player");
+        }
       }
     }
   }, [
@@ -2433,6 +2497,17 @@ const fetchBestMove = useCallback(
 
       buildMoveHistory(move.san);
       takeSnapshot();
+
+      /*
+       * Часы: первый ход игрока запускает отсчёт, дальше на каждом
+       * своём ходу игрок получает инкремент, а время переходит к Maia.
+       * Если контроль времени не выбран, всё это ничего не делает.
+       */
+      if (clockPreset.baseSeconds > 0 && !game.isGameOver()) {
+        if (!clockRunning) setClockRunning(true);
+        botClockRef.current?.addIncrement("player");
+        setClockActiveSide("ai");
+      }
 
       updateStatus();
       showGameOverCard();
@@ -3434,6 +3509,44 @@ const fetchBestMove = useCallback(
             {...materialByColor[boardFlipped ? "b" : "w"]}
           />
         </div>
+
+        {/*
+         * Выбор контроля времени - одна компактная строка рядом с
+         * уровнем Maia3. Пока партия идёт (есть ходы игрока), выбор
+         * зафиксирован, как и уровень.
+         */}
+        <div className="bot-clock-picker" role="radiogroup" aria-label="Контроль времени">
+          {CLOCK_PRESETS.map((preset) => {
+            const selected = preset.label === clockPreset.label;
+            return (
+              <button
+                key={preset.label}
+                type="button"
+                className={`bot-clock-option${selected ? " is-selected" : ""}`}
+                aria-pressed={selected}
+                disabled={levelLocked || clockRunning}
+                title={levelLocked ? "Контроль времени нельзя менять после первого хода" : preset.label}
+                onClick={() => {
+                  if (levelLocked) return;
+                  setClockPreset(preset);
+                }}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {clockPreset.baseSeconds > 0 && !sidePickerOpen && (
+          <BotClock
+            ref={botClockRef}
+            baseSeconds={clockPreset.baseSeconds}
+            increment={clockPreset.increment}
+            running={clockRunning && !gameResult && !isViewMode}
+            activeSide={clockActiveSide}
+            onFlag={handleFlagFall}
+          />
+        )}
 
         {maiaError && (
           <div className="maia-engine-error" role="alert">

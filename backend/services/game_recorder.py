@@ -25,6 +25,28 @@ from backend.api_gateway.state import ensure_stockfish, stockfish_lock
 from backend.db.session import async_session_factory
 from backend.models.game import Game, GameMove
 
+
+def _opening_label(start_fen, moves):
+    # Ленивый импорт: opening_explorer не должен загружаться на импорте
+    # модуля game_recorder (в нём httpx уже импортирован, но запросов нет).
+    from backend.services.opening_explorer import resolve_opening
+
+    try:
+        board = chess.Board(start_fen or chess.STARTING_FEN)
+        for move in moves:
+            board.push_uci(move)
+        opening = resolve_opening(board.fen(), moves if not start_fen else None)
+    except Exception:
+        return None
+    if not isinstance(opening, dict):
+        return None
+    eco = opening.get("eco") or ""
+    name = opening.get("name") or opening.get("name_ru") or ""
+    name_ru = opening.get("name_ru") or name
+    label = f"{eco}: {name_ru or name}"
+    return str(label)[:128] or None
+
+
 # Время поиска на полуход в фоновой записи. Разбор партии использует
 # 300 мс, здесь чуть больше: запись идёт в фоне и не мешает клиенту.
 SEARCH_MS = 500
@@ -135,7 +157,7 @@ async def record_game(
     start_fen: str | None = None,
     hints_used: int = 0,
     finish_ref: str | None = None,
-) -> None:
+) -> bool:
     """Создаёт Game + GameMove в БД. Идемпотентна для пустого списка ходов.
 
     Подсказки к этому моменту уже засчитаны в ``/api/game/finish``
@@ -144,7 +166,7 @@ async def record_game(
     запись.
     """
     if not moves:
-        return
+        return False
 
     # Повторная отправка той же партии: вторая запись не создаётся и
     # монеты не начисляются второй раз (проверка до работы движка).
@@ -155,7 +177,7 @@ async def record_game(
                 Game.finish_ref == finish_ref,
             ).limit(1))
             if duplicate is not None:
-                return
+                return False
 
     if start_fen:
         classified = await run_in_threadpool(_classify_game, moves, start_fen)
@@ -164,6 +186,7 @@ async def record_game(
 
     async with async_session_factory() as db:
         game = Game(
+            opening=_opening_label(start_fen, moves),
             user_id=user_id,
             white=white,
             black=black,
@@ -199,3 +222,4 @@ async def record_game(
             )
 
         await db.commit()
+        return True

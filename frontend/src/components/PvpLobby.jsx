@@ -12,7 +12,7 @@ function Icon({ name }) {
     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={symbols[name]} /></svg>;
 }
 
-export default function PvpLobby({ modes, mode, onMode, preset, onPreset, side, onSide, pending, create, code, setCode, join }) {
+export default function PvpLobby({ quick, modes, mode, onMode, preset, onPreset, side, onSide, pending, create, code, setCode, join }) {
   const [minutes, increment] = mode.presets[preset];
   return <div className="pvp-setup">
     <fieldset>
@@ -45,9 +45,12 @@ export default function PvpLobby({ modes, mode, onMode, preset, onPreset, side, 
       </div>
       <p aria-live="polite">{minutes} мин каждому{increment ? `, +${increment} сек за ход` : ", без добавления"}</p>
     </fieldset>
+    <div className="pvp-start-options">
     <button className="pvp-create" disabled={pending} onClick={create}>
       Создать комнату <Icon name="arrow" />
     </button>
+    <button type="button" className="pvp-quick" disabled={pending} onClick={quick}>Подбор 5+2</button>
+    </div>
     <form onSubmit={join}>
       <label htmlFor="pvp-code">Есть код от друга?</label>
       <div className="pvp-enter">

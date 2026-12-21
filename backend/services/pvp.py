@@ -1,5 +1,3 @@
-"""Per-process room state for live player-vs-player games."""
-
 from __future__ import annotations
 
 import asyncio
@@ -51,6 +49,7 @@ class PvpRoom:
     rematch_offered_by: int | None = None
     rematch_id: str | None = None
     spectators: dict[int, WebSocket] = field(default_factory=dict)
+    matchmaking: bool = False
     created_at: float = field(default_factory=time.monotonic)
     last_activity_at: float = field(default_factory=time.monotonic)
 
@@ -221,6 +220,7 @@ class PvpManager:
         color: str,
         base_time: int,
         increment: int,
+        *, matchmaking: bool = False,
     ) -> tuple[PvpRoom, str]:
         self.cleanup()
         if color == "random":
@@ -230,6 +230,7 @@ class PvpManager:
         vacant = PvpPlayer(None, "", None)
         white, black = (host, vacant) if color == "white" else (vacant, host)
         room = PvpRoom(room_id, white, black, user_id, base_time, increment)
+        room.matchmaking = matchmaking
         self.rooms[room_id] = room
         return room, color
 
@@ -270,6 +271,58 @@ class PvpManager:
             )
             if now - room.last_activity_at > ttl and no_connections:
                 self.rooms.pop(code, None)
+
+    async def list_open(self, *, time_control: int | None = None) -> list[dict]:
+        """Return list of open rooms (free seat, not finished), sorted by creation time.
+
+        Rooms waiting for a second player older than 30 minutes are excluded.
+        Read-only snapshot under the lock, no mutations.
+        """
+        async with self.lock:
+            now = time.monotonic()
+            rooms = []
+            for room in self.rooms.values():
+                if not room.matchmaking or room.game_over or time.monotonic() - room.created_at > 1800:
+                    continue
+                if room.open_seat is None:
+                    continue
+                if time_control is not None and room.base_time != time_control:
+                    continue
+                # host is the creator of the room
+                host = room.white if room.white.user_id == room.host_id else room.black
+                rooms.append({
+                    "game_id": room.game_id,
+                    "host_name": host.name,
+                    "host_elo": host.elo,
+                    "time_control": room.base_time,
+                    "increment": room.increment,
+                    "created_at": room.created_at,
+                    "waiting_seconds": int(now - room.created_at),
+                })
+            # sort by created_at ascending (oldest first)
+            rooms.sort(key=lambda x: x["created_at"])
+            return rooms
+
+    async def join_open(self, user_id: int, name: str, elo: int | None, *, time_control: int | None = None) -> tuple[PvpRoom, str] | None:
+        """Find first suitable open room and seat the user as second player."""
+        async with self.lock:
+            for room in self.rooms.values():
+                if not room.matchmaking or room.game_over or time.monotonic() - room.created_at > 1800:
+                    continue
+                if room.open_seat is None:
+                    continue
+                if time_control is not None and room.base_time != time_control:
+                    continue
+                if room.color_of(user_id) is not None:
+                    continue
+                if room.host_id == user_id:
+                    continue
+                # capture the free seat before claiming (claim clears open_seat)
+                color = room.open_seat
+                if not self.claim(room, user_id, name, elo):
+                    continue
+                return room, color
+            return None
 
 
 pvp_manager = PvpManager()

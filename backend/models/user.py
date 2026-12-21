@@ -68,6 +68,11 @@ class User(Base):
     assessment_completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # Согласие родителя (методика, раздел 8): обязательно для групп
+    # «до 10» и «10-16» без него доступ к чату и PvP ограничен.
+    parental_consent: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    # Контакт родителя (email/телефон) для уведомлений и подтверждения.
+    parental_contact: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     role: Mapped[str] = mapped_column(
         String(32), default=ROLE_LEARNER, server_default=ROLE_LEARNER, nullable=False

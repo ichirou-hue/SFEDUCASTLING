@@ -3,6 +3,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { Chess } from "chess.js";
 import { Chessboard } from "react-chessboard";
 import { useLocation, useNavigate } from "react-router-dom";
+import { requestPvpApi } from "../api.js";
 import { cancelRoom, connectRoom, createRoom, getRoom } from "../pvpApi.js";
 import { getAccessToken } from "../api.js";
 import { buildPgn } from "../pgn.js";
@@ -301,6 +302,16 @@ export default function PvpPage({ user, onRegister, active = true }) {
     return () => window.clearInterval(timer);
   }, [active, room?.clock_running]);
 
+  const quick = async () => {
+    if (!user) { onRegister?.(); return; }
+    setPending(true); setError(""); setNotice("");
+    try {
+      const match = await requestPvpApi("post", "/api/pvp/quick?time_control=300");
+      await openRoom(match.game_id, match.joined ? "" : "Ищем соперника. Можно пригласить друга по коду.");
+    } catch (reason) { setError(reason.message); }
+    finally { setPending(false); }
+  };
+
   const create = async () => {
     if (!user) { onRegister?.(); return; }
     setPending(true); setError(""); setNotice("");
@@ -495,9 +506,10 @@ export default function PvpPage({ user, onRegister, active = true }) {
       </section>
       <aside className="pvp-panel" data-connected={socketConnected}>
         {!room ? <>
-          <PvpLobby modes={MODES} mode={activeMode} onMode={id => { setModeId(id); setPresetIndex(0); }}
+          <PvpLobby quick={quick} modes={MODES} mode={activeMode} onMode={id => { setModeId(id); setPresetIndex(0); }}
             preset={presetIndex} onPreset={setPresetIndex} side={side} onSide={setSide}
             pending={pending} create={create} code={code} setCode={setCode} join={join} />
+
           {!user && <p className="pvp-login-note">Чтобы создать комнату или подключиться к другу, <button type="button" onClick={onRegister}>войдите в аккаунт</button>.</p>}
         </> : <>
           {room.waiting_opponent && room.open_seat ? <div className="pvp-room-heading">

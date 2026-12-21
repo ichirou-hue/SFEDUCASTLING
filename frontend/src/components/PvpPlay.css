@@ -173,3 +173,7 @@
   .pvp-setup fieldset label, .pvp-side-art img { transition: none; }
   .pvp-sides label:hover .pvp-side-art { translate: none; }
 }
+
+.pvp-start-options { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.pvp-start-options .pvp-quick { border: 1px solid #b59758; color: #f5d490; padding: 0 10px; background: transparent; border-radius: 12px; cursor: pointer; }
+.pvp-start-options .pvp-quick:hover { background: #e8bb6020; }

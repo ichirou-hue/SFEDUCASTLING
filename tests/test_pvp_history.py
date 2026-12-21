@@ -89,6 +89,14 @@ def test_finished_pvp_is_saved_once_for_both_players_and_reviewable(pvp_database
     with TestClient(app) as client:
         white_history = client.get("/api/game/local-history").json()
         assert len(white_history) == 1
+        game_url = f"/api/game/{white_history[0]['id']}"
+        assert client.get(game_url).json()["moves"][0]["uci"] == "f2f3"
+        assert client.get("/api/game/local-history?limit=20").json()["items"] == white_history
+        original = current_user["value"]
+        current_user["value"] = User(id=9185)
+        assert client.get("/api/game/local-history").json() == []
+        assert client.get(game_url).status_code == 404
+        current_user["value"] = original
         assert white_history[0]["moves"] == ["f2f3", "e7e5", "g2g4", "d8h4"]
         assert white_history[0]["player_color"] == "w"
         assert white_history[0]["engine"] == "pvp"

@@ -58,6 +58,12 @@ from backend.api_gateway.routes.admin_analytics import router as admin_analytics
 from backend.api_gateway.routes.admin import router as admin_router
 from backend.api_gateway.routes.health import router as health_router
 from backend.api_gateway.routes.gigacoins import router as gigacoins_router
+from backend.api_gateway.routes.leaderboard import router as leaderboard_router
+from backend.api_gateway.routes.week_plan import router as week_plan_router
+from backend.api_gateway.routes.achievements import router as achievements_router
+from backend.api_gateway.routes.quests import router as quests_router
+from backend.api_gateway.routes.puzzle_review import router as puzzle_review_router
+from backend.api_gateway.routes.lichess_import import router as lichess_import_router
 from backend.api_gateway.routes.pvp import router as pvp_router
 
 app = FastAPI(title="SFEDUCASTLING API")
@@ -144,6 +150,12 @@ app.include_router(admin_documents_router)
 app.include_router(health_router)
 app.include_router(gigacoins_router)
 app.include_router(pvp_router)
+app.include_router(week_plan_router)                       # /api/learning/week-plan
+app.include_router(leaderboard_router)                       # /api/leaderboard, /api/users/{id}/public
+app.include_router(achievements_router)                      # /api/achievements
+app.include_router(quests_router)                            # /api/quests
+app.include_router(puzzle_review_router)                     # /api/learning/puzzles/review-*
+app.include_router(lichess_import_router)                    # /api/integrations/lichess
 
 class SPAStaticFiles(StaticFiles):
     """StaticFiles с SPA-fallback: при 404 отдаёт index.html.
