@@ -425,6 +425,16 @@ def ensure_stockfish():
     return manager.get_stockfish()
 
 
+def is_stockfish_loaded() -> bool:
+    """Загружен ли процесс Stockfish (без попытки запуска)."""
+    return manager._stockfish is not None
+
+
+def stockfish_binary_exists() -> bool:
+    """Существует ли файл движка Stockfish по найденному пути."""
+    return os.path.exists(ModelManager._stockfish_path())
+
+
 def reset_stockfish():
     """Сбрасывает Stockfish."""
 
@@ -721,6 +731,11 @@ def maia3_lock():
     """Возвращает mutex Maia3."""
 
     return _maia3_lock
+
+
+def is_maia3_loaded() -> bool:
+    """Запущен ли процесс Maia3 (без попытки загрузки)."""
+    return _maia3_engine is not None
 
 
 # Границы шкалы температуры: до WEAK_ELO включительно играем «шумно»,

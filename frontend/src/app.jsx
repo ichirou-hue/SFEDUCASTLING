@@ -22,6 +22,7 @@ import AdminPage from "./components/AdminPage.jsx";
 import AdminUsersPanel from "./components/AdminUsersPanel.jsx";
 import AdminDocumentsPanel from "./components/AdminDocumentsPanel.jsx";
 import AdminAnalyticsPanel from "./components/AdminAnalyticsPanel.jsx";
+import AdminAiPanel from "./components/AdminAiPanel.jsx";
 import LevelTestPage from "./components/LevelTestPage.jsx";
 import PvpPage from "./components/PvpPage.jsx";
 import UserRecordsWidget from "./components/UserRecordsWidget.jsx";
@@ -609,6 +610,7 @@ export default function App() {
           <Route index element={<AdminUsersPanel user={user} onUserChange={setUser} />} />
           <Route path="documents" element={<AdminDocumentsPanel />} />
           <Route path="analytics" element={<AdminAnalyticsPanel />} />
+          <Route path="ai" element={<AdminAiPanel />} />
           <Route path="*" element={<Navigate to="/admin" replace />} />
         </Route>
       </Routes>

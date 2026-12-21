@@ -14,6 +14,10 @@ import requests
 class OpenAICompatError(RuntimeError):
     """Ошибка обращения к [OI]-совместимому API."""
 
+    def __init__(self, message: str = "", *, status_code: int | None = None):
+        super().__init__(message)
+        self.status_code = status_code
+
 
 class OpenAICompatClient:
     """HTTP-клиент [OI]-совместимого Chat Completions API."""
@@ -103,7 +107,8 @@ class OpenAICompatClient:
             raise OpenAICompatError(
                 "Резервная LLM вернула ошибку "
                 f"{response.status_code}: "
-                f"{response.text[:2000]}"
+                f"{response.text[:2000]}",
+                status_code=response.status_code,
             )
 
         try:
@@ -119,12 +124,14 @@ class OpenAICompatClient:
         ) as exc:
             raise OpenAICompatError(
                 "Некорректный ответ резервной LLM: "
-                f"{response.text[:2000]}"
+                f"{response.text[:2000]}",
+                status_code=response.status_code,
             ) from exc
 
         if not isinstance(content, str) or not content.strip():
             raise OpenAICompatError(
-                "Резервная LLM вернула пустой ответ"
+                "Резервная LLM вернула пустой ответ",
+                status_code=response.status_code,
             )
 
         return content.strip()

@@ -31,6 +31,7 @@ from backend.llm.explainer.repair import (
 )
 from backend.llm.explainer.stockfish import _stockfish_analysis
 from backend.llm.explainer.validation import _validate_llm_explanation
+from backend.services.ai_error_log import new_ai_request_id, record_ai_error
 
 
 # ============================================================
@@ -164,6 +165,13 @@ def explain_move(
         maia_move = _maia3_move_strict(req, board.copy())
     except Exception as e:
         print(f"[ChessExplainer] Maia3 error: {e}")
+        record_ai_error(
+            component="explain",
+            provider="maia3",
+            message=str(e),
+            exc=e,
+            endpoint="/api/explain-move",
+        )
         maia_move = None
 
     maia3 = {
@@ -254,6 +262,13 @@ def explain_move(
     # ========================================================
     client = get_gigachess()
     if client is None:
+        record_ai_error(
+            component="explain",
+            provider="gigachess",
+            category="not_configured",
+            message="Gigachess не настроен: объяснение построено детерминированно.",
+            endpoint="/api/explain-move",
+        )
         base_result["gigachess"] = {
             "available": False,
             "used": False,
@@ -264,6 +279,8 @@ def explain_move(
         base_result["explanation_source"] = "deterministic"
         base_result["explanation"] = deterministic_explanation
         return base_result
+
+    explain_request_id = new_ai_request_id()
 
     from backend.config.settings import settings
 
@@ -388,6 +405,19 @@ def explain_move(
                 print(
                     "[ChessExplainer] "
                     f"{error_message}"
+                )
+                record_ai_error(
+                    component="explain",
+                    provider="gigachess",
+                    message=str(e),
+                    exc=e,
+                    endpoint="/api/explain-move",
+                    request_id=explain_request_id,
+                    meta={
+                        "attempt": transport_attempt,
+                        "semantic_attempt": attempt,
+                        "model": getattr(client, "model", None),
+                    },
                 )
                 transport_errors.append(error_message)
                 transport_debug.append({

@@ -204,6 +204,8 @@ class Settings(BaseSettings):
     app_name: str = Field("SFEDUCASTLING API", alias="APP_NAME")
     debug: bool = Field(False, alias="DEBUG")
     secret_key: str = Field("dev-key", alias="SECRET_KEY")
+    # Сколько дней хранить журнал ошибок ИИ (вкладка «ИИ» в админке).
+    ai_error_retention_days: int = Field(30, alias="AI_ERROR_RETENTION_DAYS", ge=1)
     frontend_dir: Path = Field(BASE_DIR / "frontend", alias="FRONTEND_DIR")
     # Местный календарный день приложения: серия дней, дневные лимиты.
     timezone: str = Field("Europe/Moscow", alias="TIMEZONE")

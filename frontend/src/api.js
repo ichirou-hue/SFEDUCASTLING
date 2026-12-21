@@ -880,3 +880,22 @@ export async function fetchAdminAnalytics(months = 12) {
   const { data } = await api.get("/api/admin/analytics", { params: { months } });
   return data;
 }
+
+// === Админ: ошибки ИИ-модулей ===
+export async function fetchAdminAiOverview({
+  days = 7,
+  component,
+  provider,
+  category,
+  httpStatus,
+  limit = 25,
+  offset = 0,
+} = {}) {
+  const params = { days, limit, offset };
+  if (component) params.component = component;
+  if (provider) params.provider = provider;
+  if (category) params.category = category;
+  if (httpStatus != null) params.http_status = httpStatus;
+  const { data } = await api.get("/api/admin/ai", { params });
+  return data;
+}

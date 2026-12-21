@@ -10,6 +10,7 @@ from backend.api_gateway.upload_security import (
     validate_image_file,
 )
 from backend.models.user import User
+from backend.services.ai_error_log import record_ai_error
 
 router = APIRouter(tags=["vision"])
 
@@ -27,6 +28,14 @@ async def analyze_image(
         actual_ext = validate_image_file(path, filename=file.filename, prefix=prefix)
         # The model is initialized only after content validation.
         if state.llava_model is None and not state.load_llava():
+            record_ai_error(
+                component="vision",
+                provider="llava",
+                category="model_unavailable",
+                message="LLaVA не загружена. Проверьте transformers, torch и pillow.",
+                endpoint="/api/analyze-image",
+                user_id=_actor.id,
+            )
             return {"error": "LLaVA не загружена. Проверьте transformers, torch и pillow.",
                     "hint": "pip install transformers torch pillow"}
         # Some image readers require a filename suffix. The content was
@@ -40,6 +49,13 @@ async def analyze_image(
             if verified_path.exists():
                 verified_path.unlink(missing_ok=True)
         if isinstance(fen, str) and fen.startswith("ERROR"):
+            record_ai_error(
+                component="vision",
+                provider="llava",
+                message=fen.replace("ERROR: ", "") or "LLaVA не распознала позицию",
+                endpoint="/api/analyze-image",
+                user_id=_actor.id,
+            )
             return {"error": fen.replace("ERROR: ", ""), "fen": None}
         return {"fen": fen, "message": "Позиция распознана!"}
     finally:
