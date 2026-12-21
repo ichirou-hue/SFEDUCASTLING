@@ -83,7 +83,65 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/known_hosts"
 
+      - name: Inspect production startup config and recent errors
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/diagnostics_key"
+          printf '%s\n' "$SSH_KEY" > "$key"
+          chmod 600 "$key"
+          ssh -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "$SERVER_USER@$SERVER_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          /srv/SFEDUCASTLING/venv/bin/python - <<'PY'
+          import re
+          import subprocess
+          from dotenv import dotenv_values
+
+          config = dotenv_values("/srv/SFEDUCASTLING/.env")
+          secret = config.get("JWT_SECRET_KEY")
+          insecure_override = config.get("ALLOW_INSECURE_JWT") == "1"
+          is_default = not secret or secret == "dev-key-change-me"
+          print(f"JWT_SECRET_CONFIGURED={bool(secret)}")
+          print(f"JWT_SECRET_IS_DEFAULT={is_default}")
+          print(f"ALLOW_INSECURE_JWT_ENABLED={insecure_override}")
+
+          result = subprocess.run(
+              ["journalctl", "-u", "gigachess.service", "--no-pager", "-n", "160"],
+              capture_output=True,
+              text=True,
+          )
+          if result.returncode:
+              error = result.stderr.lower()
+              reason = "permission-denied" if "permission" in error or "not authorized" in error else "unavailable"
+              print(f"SERVICE_JOURNAL={reason}")
+          else:
+              print("SERVICE_JOURNAL=relevant-lines-follow")
+              patterns = re.compile(r"traceback|exception|error|critical|failed|runtimeerror|modulenotfound|importerror", re.I)
+              sensitive = re.compile(r"secret|token|password|authorization|credential|api[_-]?key", re.I)
+              shown = 0
+              for line in result.stdout.splitlines():
+                  if not patterns.search(line):
+                      continue
+                  if sensitive.search(line):
+                      print("[redacted diagnostic line containing a sensitive field]")
+                  else:
+                      line = re.sub(r"(://[^/:@\s]+:)[^@\s/]+@", r"\1[REDACTED]@", line)
+                      line = re.sub(r"([?&](?:key|token|secret|api_key)=)[^&\s]+", r"\1[REDACTED]", line, flags=re.I)
+                      print(line[:600])
+                  shown += 1
+                  if shown >= 30:
+                      break
+              if not shown:
+                  print("No matching startup errors found in the recent service journal.")
+          PY
+          REMOTE
+
       - name: Upload verified bundle
+        id: upload
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
           SERVER_USER: ${{ secrets.SERVER_USER }}
@@ -99,6 +157,54 @@ jobs:
             "bundle/gigachess-$SHA.tar.gz" "$SERVER_USER@$SERVER_HOST:/tmp/gigachess-$SHA.tar.gz"
           ssh -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=yes \
             "$SERVER_USER@$SERVER_HOST" "tar -xOf /tmp/gigachess-$SHA.tar.gz ./requirements-runtime.txt > /tmp/gigachess-$SHA-requirements.txt && /home/deploy/.local/bin/uv pip install --python /srv/SFEDUCASTLING/venv/bin/python -r /tmp/gigachess-$SHA-requirements.txt && sudo -n /usr/local/sbin/gigachess-deploy $SHA && cd /srv/SFEDUCASTLING/current && /srv/SFEDUCASTLING/venv/bin/python -m scripts.sync_training_course"
+
+      - name: Capture service startup errors after rollback
+        if: failure() && steps.upload.outcome == 'failure'
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/diagnostics_key"
+          printf '%s\n' "$SSH_KEY" > "$key"
+          chmod 600 "$key"
+          ssh -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "$SERVER_USER@$SERVER_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          /srv/SFEDUCASTLING/venv/bin/python - <<'PY'
+          import re
+          import subprocess
+
+          result = subprocess.run(
+              ["journalctl", "-u", "gigachess.service", "--no-pager", "-n", "220"],
+              capture_output=True,
+              text=True,
+          )
+          if result.returncode:
+              error = result.stderr.lower()
+              reason = "permission-denied" if "permission" in error or "not authorized" in error else "unavailable"
+              print(f"SERVICE_JOURNAL={reason}")
+          else:
+              patterns = re.compile(r"traceback|exception|error|critical|failed|runtimeerror|modulenotfound|importerror", re.I)
+              sensitive = re.compile(r"secret|token|password|authorization|credential|api[_-]?key", re.I)
+              shown = 0
+              for line in result.stdout.splitlines():
+                  if not patterns.search(line):
+                      continue
+                  if sensitive.search(line):
+                      print("[redacted diagnostic line containing a sensitive field]")
+                  else:
+                      line = re.sub(r"(://[^/:@\s]+:)[^@\s/]+@", r"\1[REDACTED]@", line)
+                      line = re.sub(r"([?&](?:key|token|secret|api_key)=)[^&\s]+", r"\1[REDACTED]", line, flags=re.I)
+                      print(line[:600])
+                  shown += 1
+                  if shown >= 40:
+                      break
+              if not shown:
+                  print("No matching startup errors found in the recent service journal.")
+          PY
+          REMOTE
 
       - name: Check out verifier from deployed commit
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
