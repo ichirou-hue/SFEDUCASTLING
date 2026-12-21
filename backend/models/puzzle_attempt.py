@@ -24,4 +24,6 @@ class PuzzleAttempt(Base):
     correct: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # Решение с подсказкой засчитывается как решённое, но сбрасывает серию.
     hint_used: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Дата следующего повторения (см. services/puzzle_review.py).
+    next_review_at: Mapped[datetime | None] = mapped_column(nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), nullable=False)
