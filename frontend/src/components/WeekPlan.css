@@ -1,0 +1,113 @@
+.week-plan {
+  margin: 24px 0;
+  padding: 24px;
+  background: rgba(255, 255, 255, 0.85);
+  border-radius: 22px;
+  border: 1px solid rgba(33, 55, 45, 0.15);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.05);
+}
+
+.week-plan__header {
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.week-plan__header h2 {
+  margin: 0;
+  font-size: 22px;
+  color: #21372d;
+  font-weight: 600;
+}
+
+.week-plan__header p {
+  margin: 0;
+  color: #748279;
+  font-size: 14px;
+}
+
+.week-plan__list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.week-plan__card {
+  display: flex;
+  align-items: flex-start;
+  margin-bottom: 16px;
+  background: white;
+  border-radius: 13px;
+  padding: 16px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+  border: 1px solid rgba(42, 101, 81, 0.15);
+}
+
+.week-plan__card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+}
+
+.week-plan__index {
+  font-size: 12px;
+  color: #748279;
+  background: #e8f0e5;
+  border-radius: 999px;
+  padding: 2px 8px;
+  margin-right: 12px;
+}
+
+.week-plan__body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.week-plan__card h3 {
+  margin: 0 0 4px 0;
+  font-size: 16px;
+  color: #21372d;
+  font-weight: 600;
+}
+
+.week-plan__why {
+  margin: 0;
+  color: #4e695b;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.week-plan__target {
+  margin: 6px 0 0 0;
+  color: #385b48;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.week-plan__link {
+  margin-top: 4px;
+  color: #315e47;
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
+  transition: color 0.2s;
+}
+
+.week-plan__link:hover {
+  color: #2e5541;
+}
+
+.week-plan__card[aria-busy="true"] {
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.week-plan__card__error {
+  color: #c53030;
+  font-weight: 600;
+  margin-top: 4px;
+  font-size: 13px;
+}

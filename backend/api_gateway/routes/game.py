@@ -871,7 +871,9 @@ async def get_game(
         "white": meta.get("white_name", game.white),
         "black": meta.get("black_name", game.black),
         "moves": history,
-    }        return history@router.post("/api/game/finish")
+    }
+
+@router.post("/api/game/finish")
 async def finish_game(
     req: FinishGameRequest,
     background_tasks: BackgroundTasks,

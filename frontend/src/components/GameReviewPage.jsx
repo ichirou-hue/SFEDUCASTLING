@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { Link, useParams } from "react-router-dom";
-import { fetchLocalGameHistory, fetchStockfishAnalysis, getAccessToken, getStoredUser, reviewGame } from "../api.js";
+import { fetchLocalGameHistoryPage, fetchStockfishAnalysis, getAccessToken, getStoredUser, reviewGame } from "../api.js";
 import copyText from "../clipboard.js";
 import { getLocalBotGames } from "../localBotGames.js";
 import { playMoveSound } from "../moveSound.js";
@@ -320,25 +320,62 @@ export default function GameReviewPage() {
   const [practiceLoading, setPracticeLoading] = useState(false);
   const [pgnNotice, setPgnNotice] = useState("");
 
+  // Пагинация архива на сервере: страница по 20 партий, фильтр по типу.
+  const HISTORY_PAGE_SIZE = 20;
+  const [historyKind, setHistoryKind] = useState("all");
+  const [historyCursor, setHistoryCursor] = useState(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+
+  // Сливает страницу сервера с локальными партиями в браузере,
+  // убирая дубликаты по сигнатуре ходов.
+  function mergeServerGames(serverGames) {
+    const localGames = getLocalBotGames(userId).filter((game) => {
+      if (historyKind === "bot") return game.engine !== "pvp";
+      if (historyKind === "pvp") return game.engine === "pvp";
+      return true;
+    });
+    const merged = [...localGames];
+    const signatures = new Set(localGames.map(moveSignature).filter(Boolean));
+    for (const game of serverGames) {
+      const signature = moveSignature(game);
+      if (!signatures.has(signature)) { merged.push(game); signatures.add(signature); }
+    }
+    merged.sort((a, b) => new Date(b.playedAt || 0) - new Date(a.playedAt || 0));
+    setGames(merged);
+  }
+
+  // Первая страница архива: сбрасываем список и грузим заново.
   useEffect(() => {
     if (!getAccessToken()) return;
     let active = true;
-    fetchLocalGameHistory().then((saved) => {
+    setHistoryCursor(null);
+    setHistoryLoading(true);
+    fetchLocalGameHistoryPage({ limit: HISTORY_PAGE_SIZE, kind: historyKind }).then((page) => {
       if (!active) return;
-      const serverGames = saved.map(fromServerGame).filter(Boolean);
-      const localGames = getLocalBotGames(userId);
-      const merged = [...localGames];
-      const signatures = new Set(localGames.map(moveSignature).filter(Boolean));
-      for (const game of serverGames) {
-        const signature = moveSignature(game);
-        if (!signatures.has(signature)) { merged.push(game); signatures.add(signature); }
-      }
-      merged.sort((a, b) => new Date(b.playedAt || 0) - new Date(a.playedAt || 0));
-      setGames(merged);
+      const serverGames = (page?.items || []).map(fromServerGame).filter(Boolean);
+      mergeServerGames(serverGames);
+      setHistoryCursor(page?.next_cursor || null);
       if (gameId) setSelectedGame((current) => current || serverGames.find((game) => game.id === gameId) || null);
-    }).catch(() => { if (active && gameId && !selectedGame) setError("Не удалось загрузить партию из архива."); });
+    }).catch(() => {
+      if (active && gameId && !selectedGame) setError("Не удалось загрузить партию из архива.");
+    }).finally(() => { if (active) setHistoryLoading(false); });
     return () => { active = false; };
-  }, [gameId, userId]);
+  }, [gameId, userId, historyKind]);
+
+  // «Показать ещё»: догружает следующую страницу серверного архива.
+  async function loadMoreHistory() {
+    if (!historyCursor || historyLoading) return;
+    setHistoryLoading(true);
+    try {
+      const page = await fetchLocalGameHistoryPage({
+        limit: HISTORY_PAGE_SIZE, cursor: historyCursor, kind: historyKind,
+      });
+      const serverGames = (page?.items || []).map(fromServerGame).filter(Boolean);
+      if (serverGames.length) mergeServerGames(serverGames);
+      setHistoryCursor(page?.next_cursor || null);
+    } catch { /* при сбое сети просто оставляем уже загруженное */ }
+    finally { setHistoryLoading(false); }
+  }
 
   useEffect(() => {
     if (!detail || !selectedGame) return;
@@ -481,6 +518,12 @@ export default function GameReviewPage() {
   if (!detail) return <main className="review-page review-page--archive">
     <header className="review-heading">
       <h1>История партий</h1><p>Откройте партию, чтобы просмотреть ходы и оценки.</p></header>
+    <div className="review-archive-filters" role="group" aria-label="Фильтр партий">
+      {[["all", "Все"], ["bot", "С ботом"], ["pvp", "PvP"]].map(([value, label]) =>
+        <button type="button" key={value} onClick={() => setHistoryKind(value)}
+          className={`review-filter${historyKind === value ? " is-selected" : ""}`}
+          aria-pressed={historyKind === value}>{label}</button>)}
+    </div>
     <section className="review-archive">
       {games.length ? games.map((game) => <Link key={game.id} className="review-game-row"
         to={`/review/game/${encodeURIComponent(game.id)}`} target="_blank" rel="noopener noreferrer">
@@ -492,6 +535,11 @@ export default function GameReviewPage() {
           <MiniBoard fen={finalPosition(game)} width={Math.min(180, Math.max(130, window.innerWidth - 225))} />
         </div>
       </Link>) : <p className="review-empty">Завершённых партий пока нет. Сыграйте партию на странице «Игра» или «PvP».</p>}
+      {historyCursor && <div className="review-archive-more">
+        <button type="button" onClick={() => void loadMoreHistory()} disabled={historyLoading}>
+          {historyLoading ? "Загружаем…" : "Показать ещё"}
+        </button>
+      </div>}
     </section>
   </main>;
 

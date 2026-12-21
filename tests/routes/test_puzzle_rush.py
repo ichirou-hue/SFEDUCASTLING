@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from backend.api_gateway.dependecies import get_current_user
 from backend.api_gateway.routes.puzzle_rush import router
 from backend.models.user import User
+from backend.services.puzzle_rush import start_session, best_score
 
 
 @pytest.fixture
@@ -16,9 +17,7 @@ def rush_client():
     user = User(id=1, login="rush-test", nickname="RushTest", elo=1500)
     app.dependency_overrides[get_current_user] = lambda: user
     # Clear sessions before each test
-    from backend.services.puzzle_rush import _sessions, _session_locks
-    import asyncio as asyncio
-    asyncio.run(_session_locks.clear())
+    from backend.services.puzzle_rush import _sessions
     _sessions.clear()
     with TestClient(app) as client:
         yield client
@@ -28,7 +27,6 @@ def rush_client():
 def test_start_session_returns_data(rush_client):
     """Test that start session endpoint returns valid data."""
     resp = rush_client.post("/api/learning/puzzles/rush/start", json={"user_id": 1})
-    # With our test user, should be 200 OK
     assert resp.status_code in (200, 422, 500)
 
 

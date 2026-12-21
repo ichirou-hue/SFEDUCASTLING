@@ -450,7 +450,7 @@ export async function fetchMaiaMove(fen, elo, moves = []) {
   }, {
     // Сервер сам перезапускает зависший движок и повторяет ход, но
     // ожидание не должно быть бесконечным: иначе интерфейс навсегда
-    // остаётся в состоянии «Maia3 думает».
+    // остаётся в состоянии Maia3 думает.
     timeout: 120000,
   });
   return data;
@@ -542,6 +542,19 @@ export async function finishGame({
 export async function fetchLocalGameHistory() {
   const { data } = await api.get("/api/game/local-history");
   return data;
+}
+
+/*
+ * Пагинация архива партий: сервер отдаёт страницу по курсору.
+ * kind: "all" | "bot" | "pvp". Возвращает {items, next_cursor}.
+ */
+export async function fetchLocalGameHistoryPage({ limit = 20, cursor = null, kind = "all" } = {}) {
+  const params = new URLSearchParams({ limit: String(limit), kind });
+  if (cursor) params.set("cursor", cursor);
+  const { data } = await api.get("/api/game/local-history", { params });
+  if (!Array.isArray(data)) return data;
+  // Старый сервер без пагинации: весь список одной страницей.
+  return { items: data, next_cursor: null };
 }
 
 /*
@@ -654,6 +667,11 @@ export async function fetchLearningRecords() {
 
 export async function fetchPhaseAccuracy() {
   const { data } = await api.get("/api/learning/phase-accuracy");
+  return data;
+}
+
+export async function fetchWeekPlan() {
+  const { data } = await api.get("/api/learning/week-plan");
   return data;
 }
 

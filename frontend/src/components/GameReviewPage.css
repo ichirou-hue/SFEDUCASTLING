@@ -158,3 +158,50 @@
   fill: #93a39e;
   font: 13px var(--font-ui, sans-serif);
 }
+
+/* Фильтр архива: кнопки «Все / С ботом / PvP». */
+.review-archive-filters {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin: 0 auto 14px;
+  max-width: 640px;
+}
+
+.review-filter {
+  padding: 8px 16px;
+  border: 1px solid #ad986b80;
+  border-radius: 999px;
+  background: #07191beF;
+  color: #b5bfbb;
+  font: 600 14px var(--font-ui, sans-serif);
+  cursor: pointer;
+}
+
+.review-filter.is-selected {
+  background: #d1b477;
+  color: #102022;
+  border-color: #d1b477;
+}
+
+/* Кнопка «Показать ещё» в конце списка архива. */
+.review-archive-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 14px;
+}
+
+.review-archive-more button {
+  padding: 10px 26px;
+  border: 1px solid #ad986b80;
+  border-radius: 999px;
+  background: #d1b477;
+  color: #102022;
+  font: 700 14px var(--font-ui, sans-serif);
+  cursor: pointer;
+}
+
+.review-archive-more button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
