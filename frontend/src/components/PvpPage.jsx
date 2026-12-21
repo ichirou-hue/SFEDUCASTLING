@@ -8,6 +8,7 @@ import { buildPgn } from "../pgn.js";
 import PlayModeSwitcher from "./PlayModeSwitcher.jsx";
 import PvpResult from "./PvpResult.jsx";
 import PvpLobby from "./PvpLobby.jsx";
+import PvpRooms from "./PvpRooms.jsx";
 import { materialBalance, replayPositions, squareHints } from "../pvpBoard.js";
 import "./PvpPage.css";
 import "./PvpPlay.css";
@@ -496,6 +497,11 @@ export default function PvpPage({ user, onRegister, active = true }) {
           <PvpLobby modes={MODES} mode={activeMode} onMode={id => { setModeId(id); setPresetIndex(0); }}
             preset={presetIndex} onPreset={setPresetIndex} side={side} onSide={setSide}
             pending={pending} create={create} code={code} setCode={setCode} join={join} />
+          <PvpRooms
+            user={user}
+            onRegister={onRegister}
+            onJoined={(roomCode) => void openRoom(roomCode)}
+          />
           {!user && <p className="pvp-login-note">Чтобы создать комнату или подключиться к другу, <button type="button" onClick={onRegister}>войдите в аккаунт</button>.</p>}
         </> : <>
           {room.waiting_opponent && room.open_seat ? <div className="pvp-room-heading">

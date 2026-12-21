@@ -49,6 +49,75 @@ async def create_room(payload: CreateRoomRequest, user: User = Depends(get_curre
             "time_control": room.base_time, "increment": room.increment}
 
 
+@router.get("/api/pvp/lobby", response_model=dict)
+async def pvp_lobby(user: User = Depends(get_current_user), time_control: int | None = None):
+    """GET /api/pvp/lobby - список открытых комнат (авторизация)."""
+    rooms = await pvp_manager.list_open(time_control=time_control)
+    return {"rooms": rooms}
+
+
+class JoinRequest(BaseModel):
+    name: str | None = Field(default=None, max_length=64)
+    time_control: int | None = None
+
+
+@router.post("/api/pvp/quick", response_model=dict)
+async def pvp_quick(user: User = Depends(get_current_user), payload: JoinRequest = Depends()):
+    """POST /api/pvp/quick - присоединиться в очередь или создать комнату."""
+    # Try to join an existing open room
+    room_color_tuple = await pvp_manager.join_open(
+        user.id, user.nickname or user.login, user.elo,
+        time_control=payload.time_control,
+    )
+    if room_color_tuple is not None:
+        room, color = room_color_tuple
+        return {
+            "game_id": room.game_id,
+            "room_code": room.game_id,
+            "color": color,
+            "time_control": room.base_time,
+            "increment": room.increment,
+            "joined": True,
+        }
+    # No suitable room: create a new one with default time control 300+2
+    default_tc = 300
+    default_inc = 2
+    room, color = pvp_manager.create(
+        user.id, user.nickname or user.login, user.elo,
+        "random", default_tc, default_inc,
+    )
+    return {
+        "game_id": room.game_id,
+        "room_code": room.game_id,
+        "color": color,
+        "time_control": room.base_time,
+        "increment": room.increment,
+        "joined": False,
+    }
+
+
+async def _authenticate_socket(token: str | None) -> tuple[User | None, str]:
+    if not token:
+        return None, "Требуется авторизация"
+    try:
+        payload = decode_access_token(token)
+        user_id = int(payload["sub"])
+        session_id = payload.get("sid")
+        if not isinstance(session_id, str) or len(session_id) != 32:
+            return None, "Сессия завершена"
+    except (jwt.PyJWTError, KeyError, TypeError, ValueError):
+        return None, "Токен недействителен или истёк"
+    async with get_db_session() as db:
+        user = await db.get(User, user_id)
+        session = await db.get(AuthSession, session_id)
+        if (user is None or session is None or session.user_id != user_id or session.revoked
+                or payload.get("tv") != user.token_version):
+            return None, "Сессия завершена"
+        if session_is_idle(session.last_activity_at, user.effective_role):
+            return None, "Сессия истекла из-за неактивности"
+        return user, ""
+
+
 @router.get("/api/pvp/rooms/{game_id}")
 async def get_room(game_id: str, _user: User = Depends(get_current_user)):
     room = pvp_manager.rooms.get(game_id.upper())
@@ -76,28 +145,6 @@ async def delete_room(game_id: str, user: User = Depends(get_current_user)):
     pvp_manager.rooms.pop(room.game_id, None)
     await pvp_manager.send_room(room, {"type": "room_closed", "reason": "cancelled"})
     return
-
-
-async def _authenticate_socket(token: str | None) -> tuple[User | None, str]:
-    if not token:
-        return None, "Требуется авторизация"
-    try:
-        payload = decode_access_token(token)
-        user_id = int(payload["sub"])
-        session_id = payload.get("sid")
-        if not isinstance(session_id, str) or len(session_id) != 32:
-            return None, "Сессия завершена"
-    except (jwt.PyJWTError, KeyError, TypeError, ValueError):
-        return None, "Токен недействителен или истёк"
-    async with get_db_session() as db:
-        user = await db.get(User, user_id)
-        session = await db.get(AuthSession, session_id)
-        if (user is None or session is None or session.user_id != user_id or session.revoked
-                or payload.get("tv") != user.token_version):
-            return None, "Сессия завершена"
-        if session_is_idle(session.last_activity_at, user.effective_role):
-            return None, "Сессия истекла из-за неактивности"
-        return user, ""
 
 
 @router.websocket("/ws/pvp/{game_id}")
