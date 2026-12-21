@@ -33,7 +33,9 @@ class RatingHistory(Base):
     game_id: Mapped[int | None] = mapped_column(ForeignKey("games.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=__import__("sqlalchemy").func.now(), nullable=False)
 
-    user = relationship("User", back_populates="rating_history")
+    # Обратной связи в User нет: одной стороны достаточно, а back_populates
+    # без парного атрибута ломал инициализацию всех мапперов.
+    user = relationship("User")
 
 
 __all__ = ["RatingHistory"]

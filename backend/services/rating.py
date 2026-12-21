@@ -23,14 +23,14 @@ EPSILON = 0.000001   # точность итерационного решени�
 SCALE = 173.7178     # перевод между шкалой Glicko-2 и привычной шкалой Elo
 
 # Начальные значения для нового игрока.
-INITIAL_RATING = 1000
+INITIAL_RATING = 1500
 INITIAL_RD = 350
 MIN_RD = 50
 
-Rating = namedtuple("Rating", ["rating", "rd"])
+Rating = namedtuple("Rating", ["rating", "rd"], defaults=[INITIAL_RATING, INITIAL_RD])
 
 
-def g(phi: float) float:
+def g(phi: float) -> float:
     """g(phi): вес оппонента — чем выше его неопределённость, тем слабее влияние."""
     return 1.0 / math.sqrt(1.0 + 3.0 * phi * phi / (math.pi * math.pi))
 
@@ -98,7 +98,7 @@ def update(own: Rating, opponents: list[Rating], scores: list[float]) -> Rating:
     while abs(big_b - big_a) > EPSILON:
         big_c = big_a + (big_a - big_b) * fa / (fb - fa)
         fc = f(big_c)
-        if fc * fb <= 0.0:
+        if fc * fb < 0.0:
             big_a = big_b
             fa = fb
         else:

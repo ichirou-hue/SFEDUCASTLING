@@ -1,9 +1,11 @@
 """Tests for parent_report service and router."""
 
-from datetime import UTC, datetime, timedelta
+import backend.models  # noqa: F401 - register all tables in metadata
+
+from datetime import UTC, datetime, timedelta, date
 
 from backend.services.parent_report import build_report
-from backend.services.phase_accuracy import _player_outcome
+from backend.services.user_records import _player_outcome
 from backend.models.game import Game
 from backend.models.puzzle_attempt import PuzzleAttempt
 from backend.models.user_activity_day import UserActivityDay
@@ -21,7 +23,6 @@ def _make_game(
         black=black,
     )
     if created_at is not None:
-        from sqlalchemy import func
         g.created_at = created_at
     return g
 
@@ -79,9 +80,6 @@ def test_build_report_empty():
 
 def test_build_report_with_games():
     """Games are counted with wins/losses/draws based on player outcome."""
-    from sqlalchemy import func
-    from backend.services.local_time import LOCAL_TZ, to_local_date
-
     now = datetime(2026, 12, 21, 12, 0, 0, tzinfo=UTC)
     game_win = _make_game(result="1-0", white="player", black="AI", created_at=now)
     game_loss = _make_game(result="0-1", white="player", black="AI", created_at=now)
@@ -106,8 +104,6 @@ def test_build_report_with_games():
 
 def test_build_report_player_is_black():
     """When player is black, outcomes invert."""
-    from sqlalchemy import func
-
     now = datetime(2026, 12, 21, 12, 0, 0, tzinfo=UTC)
     game_win_black = _make_game(result="0-1", white="AI", black="player", created_at=now)
     game_loss_black = _make_game(result="1-0", white="AI", black="player", created_at=now)
@@ -130,8 +126,6 @@ def test_build_report_player_is_black():
 
 def test_build_report_weakest_phase_by_min_accuracy():
     """weakest_phase выбрать по минимальной accuracy_percent среди этапов с moves_scored >= 3."""
-    from sqlalchemy import func
-
     now = datetime(2026, 12, 21, 12, 0, 0, tzinfo=UTC)
 
     # Создаем игры с разной точностью по этапам
@@ -167,8 +161,6 @@ def test_build_report_weakest_topic():
 
 def test_build_report_active_days():
     """active_days считать по дням UserActivityDay."""
-    from datetime import date
-
     today = date(2026, 12, 21)
 
     # 5 дней активности

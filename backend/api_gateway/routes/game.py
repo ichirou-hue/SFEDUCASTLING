@@ -721,46 +721,157 @@ async def maia_achievements(
 async def local_game_history(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    limit: int = 20,
+    cursor: str | None = None,
+    kind: str = "all",
 ):
-    """Сохранённые партии пользователя против бота и завершённые PvP-партии."""
-    is_pvp_participant = or_(
-        Game.meta["white_user_id"].as_integer() == user.id,
-        Game.meta["black_user_id"].as_integer() == user.id,
-    )
-    games = (await db.scalars(
-        select(Game)
-        .options(selectinload(Game.moves))
-        .where(
+    """Сохранённые партии пользователя против бота и завершённые PvP-партии.
+    
+    Параметры:
+    - limit: лимит записей (1..100, по умолчанию 20)
+    - cursor: курсёр по id (возвращаются записи с id < cursor)
+    - kind: фильтр по engine (all | bot | pvp)
+    """
+    if limit < 1 or limit > 100:
+        limit = 20
+    
+    # Если параметры не заданы, сохраняем обратную совместимость: отдаём весь список
+    has_explicit_params = limit != 20 or cursor is not None or kind != "all"
+    
+    query = select(Game).options(selectinload(Game.moves))
+    
+    # Фильтр по типу игры
+    if kind == "bot":
+        query = query.where(and_(Game.user_id == user.id, Game.engine == "maia3"))
+    elif kind == "pvp":
+        is_pvp_participant = or_(
+            Game.meta["white_user_id"].as_integer() == user.id,
+            Game.meta["black_user_id"].as_integer() == user.id,
+        )
+        query = query.where(and_(Game.engine == "pvp", is_pvp_participant))
+    else:
+        # kind == "all" — возвращаем и bot, и pvp
+        query = query.where(
             or_(
                 and_(Game.user_id == user.id, Game.engine == "maia3"),
-                and_(Game.engine == "pvp", is_pvp_participant),
+                and_(Game.engine == "pvp"),
             )
         )
-        .order_by(Game.id.desc())
-    )).all()
+    
+    # Курсор: id < cursor (последние id zuerst)
+    if cursor is not None:
+        try:
+            cursor_id = int(cursor)
+            query = query.where(Game.id < cursor_id)
+        except ValueError:
+            pass
+    
+    # Сначала пробуем с limit — если это вызов без явных параметров (regression),
+    # отдаём всё (старое поведение)
+    if has_explicit_params:
+        games = (await db.scalars(
+            query.order_by(Game.id.desc()).limit(limit)
+        )).all()
+        # Получаем следующий курсор (id последнего элемента)
+        next_cursor = None
+        if games:
+            next_cursor = str(games[-1].id)
+        history = []
+        for game in games:
+            meta = game.meta or {}
+            is_pvp = game.engine == "pvp"
+            player_color = (
+                "w" if meta.get("white_user_id") == user.id else "b"
+            ) if is_pvp else ("w" if game.white == "player" else "b")
+            history.append({
+                "id": game.id,
+                "played_at": game.created_at,
+                "elo": game.elo,
+                "result": game.result,
+                "player_color": player_color,
+                "engine": game.engine,
+                "opponent": (meta.get("black_name") if player_color == "w" else meta.get("white_name")) if is_pvp else None,
+                "white": meta.get("white_name", game.white),
+                "black": meta.get("black_name", game.black),
+                "moves": [move.uci for move in game.moves],
+            })
+        return {"items": history, "next_cursor": next_cursor}
+    else:
+        # Без параметров — старое поведение: возвращаем полный список
+        games = (await db.scalars(
+            query.order_by(Game.id.desc())
+        )).all()
+        history = []
+        for game in games:
+            meta = game.meta or {}
+            is_pvp = game.engine == "pvp"
+            player_color = (
+                "w" if meta.get("white_user_id") == user.id else "b"
+            ) if is_pvp else ("w" if game.white == "player" else "b")
+            history.append({
+                "id": game.id,
+                "played_at": game.created_at,
+                "elo": game.elo,
+                "result": game.result,
+                "player_color": player_color,
+                "engine": game.engine,
+                "opponent": (meta.get("black_name") if player_color == "w" else meta.get("white_name")) if is_pvp else None,
+                "white": meta.get("white_name", game.white),
+                "black": meta.get("black_name", game.black),
+                "moves": [move.uci for move in game.moves],
+            })
+
+
+@router.get("/api/game/{game_id}")
+async def get_game(
+    game_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Возвращает одну партию с ходами (uci, san, classification).
+    
+    Права: владелец user_id или участник PvP по meta. Иначе 404.
+    """
+    # Находим игру
+    game = await db.get(Game, game_id)
+    if game is None:
+        raise HTTPException(status_code=404, detail="Game not found")
+    
+    # Проверка прав: владелец или участник PvP
+    is_owner = game.user_id == user.id
+    is_pvp_participant = False
+    if game.engine == "pvp":
+        is_pvp_participant = (
+            game.meta and (
+                game.meta.get("white_user_id") == user.id or
+                game.meta.get("black_user_id") == user.id
+            )
+        )
+    
+    if not is_owner and not is_pvp_participant:
+        raise HTTPException(status_code=404, detail="Game not found")
+    
+    # Формируем ответ с ходами
+    meta = game.meta or {}
     history = []
-    for game in games:
-        meta = game.meta or {}
-        is_pvp = game.engine == "pvp"
-        player_color = (
-            "w" if meta.get("white_user_id") == user.id else "b"
-        ) if is_pvp else ("w" if game.white == "player" else "b")
+    for move in game.moves:
         history.append({
-            "id": game.id,
-            "played_at": game.created_at,
-            "elo": game.elo,
-            "result": game.result,
-            "player_color": player_color,
-            "engine": game.engine,
-            "opponent": (meta.get("black_name") if player_color == "w" else meta.get("white_name")) if is_pvp else None,
-            "white": meta.get("white_name", game.white),
-            "black": meta.get("black_name", game.black),
-            "moves": [move.uci for move in game.moves],
+            "uci": move.uci,
+            "san": move.san,
+            "classification": move.classification,
         })
-    return history
-
-
-@router.post("/api/game/finish")
+    
+    return {
+        "id": game.id,
+        "played_at": game.created_at,
+        "elo": game.elo,
+        "result": game.result,
+        "engine": game.engine,
+        "user_id": game.user_id,
+        "white": meta.get("white_name", game.white),
+        "black": meta.get("black_name", game.black),
+        "moves": history,
+    }        return history@router.post("/api/game/finish")
 async def finish_game(
     req: FinishGameRequest,
     background_tasks: BackgroundTasks,

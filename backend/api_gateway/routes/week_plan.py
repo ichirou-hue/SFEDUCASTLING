@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.api_gateway.dependencies import get_async_session, get_current_user
-from backend.api_gateway.models import User
+from backend.api_gateway.dependecies import get_current_user
+from backend.models.user import User
+from backend.models.game import Game
 from backend.db.session import get_db
 from backend.services.phase_accuracy import load_user_phase_accuracy
 from backend.services.opening_stats import build_opening_stats
@@ -25,8 +27,18 @@ async def learning_week_plan(
     # 1. Загружаем точность по этапам
     phase_report = await load_user_phase_accuracy(db, user_id=user.id)
 
-    # 2. Загружаем статистику дебютов
-    opening_report = await build_opening_stats(user.games) if hasattr(user, 'games') else await build_opening_stats([])
+    # 2. Загружаем статистику дебютов (теми же функциями, что и в learning.py)
+    result = await db.execute(
+        select(Game)
+        .where(
+            Game.user_id == user.id,
+            Game.result.in_({"1-0", "0-1", "1/2-1/2"}),
+            Game.engine != "pvp",
+        )
+        .order_by(Game.created_at, Game.id)
+    )
+    games = result.scalars().all()
+    opening_report = await build_opening_stats(games)
 
     # 3. Загружаем профиль слабых тем
     weakness_profile = await build_weakness_profile(

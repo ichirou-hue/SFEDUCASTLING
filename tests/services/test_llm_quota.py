@@ -60,15 +60,11 @@ class TestCheckAndConsume:
         result = check_and_consume(user_id=1, kind="chat", limit=limit)
         assert result is False
 
-        # Simulate next day by calling local_today with different date
-        # We need to patch local_today to return a different date
-        original_today_func = __import__(
-            "backend.services.local_time", fromlist=["local_today"]
-        ).local_today
-
+        # Модуль импортирует local_today напрямую, поэтому патчить нужно
+        # имя в самом модуле квот, а не в local_time.
         with patch(
-            "backend.services.local_time.local_today",
-            return_value=date(2025, 1, 2),  # next day
+            "backend.services.llm_quota.local_today",
+            return_value=date(2025, 1, 2),
         ):
             result = check_and_consume(user_id=1, kind="chat", limit=limit)
             assert result is True, "Next day quota should be available"
