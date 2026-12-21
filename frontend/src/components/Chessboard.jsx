@@ -430,6 +430,38 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
   const [isComparing, setIsComparing] = useState(false);
 
   /*
+   * Идентификатор текущей партии для серверного учёта подсказок.
+   * Сервер сам считает, сколько подсказок выдано в этой партии:
+   * клиент присылает только uid, а число берёт из ответа. Новый uid
+   * создаётся при каждой новой партии и при загрузке чужого FEN,
+   * поэтому счётчик не перетекает из партии в партию.
+   */
+  const gameUidRef = useRef(null);
+  const [hintsUsed, setHintsUsed] = useState(0);
+  const [hintsLimited, setHintsLimited] = useState(false);
+  // Лимит приходит с сервера вместе со счётчиком: в интерфейсе не
+  // должно быть своей копии этого числа.
+  const [hintLimit, setHintLimit] = useState(3);
+
+  const newGameUid = useCallback(() => {
+    const uid =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    gameUidRef.current = uid;
+    setHintsUsed(0);
+    setHintsLimited(false);
+    if (typeof onStateChange === "function") {
+      // Новая партия - новый счётчик: строка о подсказках прошлой
+      // партии в чате не должна переходить в эту.
+      onStateChange((prev) => ({ ...prev, hintUsage: null }));
+    }
+    return uid;
+  }, [onStateChange]);
+
+  const ensureGameUid = useCallback(() => gameUidRef.current || newGameUid(), [newGameUid]);
+
+  /*
    * Номер партии для отложенного ответа Maia3: если начали новую партию
    * или загрузили другой FEN, пока движок думал, пришедший ход уже
    * неактуален и применяться не должен.
@@ -968,6 +1000,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       result,
       status,
       playerColor,
+      gameUid: gameUidRef.current,
     }).then((data) => {
       if (finishGeneration === gameGenRef.current) setCoinChange(Number(data.gigacoins_earned || 0));
     }).catch(() => {
@@ -1039,6 +1072,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       result,
       status: "resigned",
       playerColor,
+      gameUid: gameUidRef.current,
     }).then((data) => {
       if (resignGeneration === gameGenRef.current) setCoinChange(Number(data.gigacoins_earned || 0));
     }).catch(() => {
@@ -1416,6 +1450,12 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     clearPremove();
     game.reset();
 
+    /*
+     * Новая партия - новый серверный счётчик подсказок: подсказки
+     * прошлой партии не должны обнулять зачёт этой.
+     */
+    newGameUid();
+
     const startFen = game.fen();
     startFenRef.current = startFen;
 
@@ -1478,7 +1518,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         isComparing: false,
       }));
     }
-  }, [game, onStateChange, clearPremove]);
+  }, [game, onStateChange, clearPremove, newGameUid]);
 
   /*
    * Ход Maia3.
@@ -1681,7 +1721,10 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         });
 
         if (forfeit) {
-          const response = await finishGame(forfeit);
+          const response = await finishGame({
+            ...forfeit,
+            gameUid: gameUidRef.current,
+          });
           if (response?.ok !== true) {
             throw new Error("Сервер не подтвердил завершение партии.");
           }
@@ -1754,6 +1797,9 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
          */
         gameGenRef.current += 1;
         setBoardKey((key) => key + 1);
+
+        /* Загруженный FEN - тоже новая партия со своим счётчиком. */
+        newGameUid();
 
         setFen(validFen);
         setMoveHistory([]);
@@ -1894,6 +1940,7 @@ const fetchBestMove = useCallback(
         positionFen,
         elo,
         uciMoves,
+        ensureGameUid(),
       );
 
       if (!data || data.error) {
@@ -1906,6 +1953,26 @@ const fetchBestMove = useCallback(
         setMaiaArrow(null);
 
         return;
+      }
+
+      /*
+       * Сервер вернул счётчик подсказок за эту партию: клиент доверяет
+       * только ему. Когда лимит превышен, партия помечается «с
+       * подсказками» и зачёт за победу над ботом не идёт - об этом
+       * пишет карточка итога, отдельной плашки нет.
+       */
+      if (typeof data.hints_used === "number") {
+        const limit = typeof data.hint_limit === "number" ? data.hint_limit : 3;
+        const limited = data.hints_used > limit;
+        setHintsUsed(data.hints_used);
+        setHintLimit(limit);
+        setHintsLimited(limited);
+        if (typeof onStateChange === "function") {
+          onStateChange((prev) => ({
+            ...prev,
+            hintUsage: { used: data.hints_used, limit, limited },
+          }));
+        }
       }
 
       /*
@@ -2239,6 +2306,7 @@ const fetchBestMove = useCallback(
     elo,
     isComparing,
     onStateChange,
+    ensureGameUid,
   ],
 );
 
@@ -2944,6 +3012,8 @@ const fetchBestMove = useCallback(
     },
     // Кнопка «Подсказка» живёт в ChatPanel - дёргает анализ через ref.
     requestBestMove: () => fetchBestMove(),
+    // Серверный счётчик подсказок и признак «лимит превышен».
+    getHintStatus: () => ({ used: hintsUsed, limited: hintsLimited }),
   }));
 
   /*
@@ -3748,6 +3818,18 @@ const fetchBestMove = useCallback(
                         : `${coinChange > 0 ? "+" : ""}${coinChange} GigaCoin`}
                 </div>
 
+                {/*
+                 * Правило подсказок: больше трёх за партию - партия
+                 * не идёт в зачёт уровня. Строка появляется только
+                 * в этом случае, отдельной панели нет.
+                 */}
+                {hintsLimited && (
+                  <div className="gameover-review-note">
+                    Подсказок: {hintsUsed}. Лимит {hintLimit}: победа
+                    над этим уровнем не засчитана.
+                  </div>
+                )}
+
                 {reviewError && (
                   <div className="gameover-review-note gameover-review-note--error">
                     {reviewError}
@@ -3862,4 +3944,3 @@ const fetchBestMove = useCallback(
 });
 
 export default ChessboardComponent;
-

@@ -4,8 +4,12 @@
 попадали только корректные позиции на доске.
 """
 
+import re
+
 import chess
 from pydantic import BaseModel, Field, field_validator, model_validator
+
+_GAME_UID_RE = re.compile(r"[A-Za-z0-9_-]+")
 
 
 def validate_fen(fen: str) -> str:
@@ -25,6 +29,20 @@ def validate_fen(fen: str) -> str:
     except ValueError as e:
         raise ValueError(f"Некорректный FEN: {e}")
     return fen
+
+
+def validate_game_uid(value: str | None) -> str | None:
+    """Проверяет клиентский идентификатор партии для учёта подсказок.
+
+    Разрешены только латиница, цифры, '_' и '-' (до 64 символов): строка
+    попадает в ключ поиска подсказок, поэтому мусорные значения отсекаются
+    сразу, ещё на валидации запроса.
+    """
+    if value is None:
+        return None
+    if not value or len(value) > 64 or _GAME_UID_RE.fullmatch(value) is None:
+        raise ValueError("game_uid: до 64 символов из [A-Za-z0-9_-]")
+    return value
 
 
 def normalize_player_color(value: str) -> str:
@@ -158,11 +176,21 @@ class FenRequest(BaseModel):
 
 
 class CompareMovesRequest(BaseModel):
-    """Запрос для сравнения Stockfish и Maia3."""
+    """Запрос для сравнения Stockfish и Maia3.
+
+    ``game_uid`` - необязательный клиентский идентификатор партии: по нему
+    сервер считает уникальные позиции, на которых запрашивалась подсказка.
+    """
 
     fen: str
     elo: int = 1500
     moves: list[str] = []
+    game_uid: str | None = None
+
+    @field_validator("game_uid")
+    @classmethod
+    def game_uid_must_be_valid(cls, v: str | None) -> str | None:
+        return validate_game_uid(v)
 
     @field_validator("fen")
     @classmethod
@@ -192,6 +220,8 @@ class FinishGameRequest(BaseModel):
         start_fen: Позиция, с которой начата партия, если это не
             стандартная расстановка. По ней фоновая запись проигрывает
             ходы, иначе партия из FEN не разбирается.
+        game_uid: Клиентский идентификатор партии: по нему сервер считает
+            подсказки этой партии.
     """
 
     moves: list[str] = Field(default_factory=list, max_length=600)
@@ -201,6 +231,7 @@ class FinishGameRequest(BaseModel):
     result: str = "*"
     status: str = "playing"
     player_color: str = "w"
+    game_uid: str | None = None
     start_fen: str | None = None
 
     @field_validator("start_fen")
@@ -209,6 +240,11 @@ class FinishGameRequest(BaseModel):
         if v is None:
             return None
         return validate_fen(v)
+
+    @field_validator("game_uid")
+    @classmethod
+    def game_uid_must_be_valid(cls, v: str | None) -> str | None:
+        return validate_game_uid(v)
 
     @field_validator("engine")
     @classmethod

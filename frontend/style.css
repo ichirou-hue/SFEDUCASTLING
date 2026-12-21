@@ -2620,6 +2620,16 @@ svg,
   flex: 1;
 }
 
+/* Счётчик подсказок под кнопками чата: та же мелкая подпись, что у
+   остальных пояснений, без отдельной плашки. */
+.chat-hint-usage {
+  margin: -6px 24px 12px;
+  color: #837053;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  text-align: right;
+}
+
 .chat-opening-btn:disabled {
   opacity: 0.55;
   cursor: default;
