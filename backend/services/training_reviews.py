@@ -49,7 +49,7 @@ async def update_training_review_after_attempt(
             created_at=current,
             updated_at=current,
         )
-        .on_conflict_do_nothing(constraint="uq_training_review_user_task")
+        .on_conflict_do_nothing(index_elements=["user_id", "task_id"])
     )
     await db.execute(stmt)
     await db.flush()
