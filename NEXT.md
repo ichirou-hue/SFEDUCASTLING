@@ -18,24 +18,23 @@ PostgreSQL — он перебивает `.env`, поэтому всегда у�
 После `npm run build` верни `frontend/dist` к HEAD (`git show HEAD:frontend/dist/<путь> > <путь>`,
 новые хеши удали).
 
-## 1. Квоты на LLM (почти готово, нет тестов)
+## 1. Квоты на LLM (сервис и тесты есть, не применено в роутах)
 
-`backend/services/llm_quota.py` есть (63 строки), но:
-- нет тестов `tests/services/test_llm_quota.py` и `tests/routes/test_llm_quota.py`;
-- не проверено, применены ли квоты в `routes/chat.py` и `routes/analysis.py` (ищи `check_and_consume`).
+`backend/services/llm_quota.py` есть, `tests/services/test_llm_quota.py` зелёный.
+Не проверено, применены ли квоты в `routes/chat.py` и `routes/analysis.py` (ищи `check_and_consume`).
 Нужно: проверить `check_and_consume(user_id, kind, limit)` работает (чат 30/день, explain 60/день, vision 10/день),
 применить в `/api/chat/ask` и `/api/explain-move` (429 с `detail` и `Retry-After` до полуночи),
 анониму — `@limiter.limit("5/minute")` из `backend/api_gateway/rate_limit.py`.
 Тесты по образцу `tests/routes/test_chat.py`. Счётчик in-process в dict с Lock —
 ограничение честно описать в докстринге (при нескольких воркерах он не общий).
 
-## 2. История рейтинга + Glicko-2 (модель есть, сервиса и роутов нет)
+## 2. История рейтинга + Glicko-2 (сервис зелёный, дальше модель и роуты)
 
 Есть: `backend/services/rating.py` (144 строки), `backend/models/rating_history.py`,
 `alembic/versions/ee77ff88aa99_rating_history.py`.
-Нет: `tests/services/test_rating.py`, `backend/api_gateway/routes/rating.py`,
-`tests/routes/test_rating_history.py`, записи `RatingHistory` в `pvp_history.py`,
-фронта `RatingHistory.jsx/.css`.
+`tests/services/test_rating.py` — зелёный (16 passed вместе с квотами).
+Нет: `backend/api_gateway/routes/rating.py`, `tests/routes/test_rating_history.py`,
+записи `RatingHistory` в `pvp_history.py`, фронта `RatingHistory.jsx/.css`.
 Нужно:
 - тесты на Glicko-2 (`g`, `e`, `update`; победа повышает, поражение понижает, rd уменьшается, rd >= MIN_RD);
 - роутер `GET /api/rating/history?limit=&period=` и `GET /api/rating/current` (авторизация);
@@ -69,13 +68,13 @@ PostgreSQL — он перебивает `.env`, поэтому всегда у�
 `frontend/src/components/WeekPlan.jsx/.css`.
 Осталось: подключить роутер в `backend/app.py` и прогнать тесты.
 
-## 6. Расходники в магазине (бэкенд есть, нет тестов и фронта)
+## 6. Расходники в магазине (бэкенд готов, нет тестов и фронта)
 
 Есть: `CONSUMABLES` в `backend/services/cosmetics.py` (streak_freeze 20, puzzle_hint 10, review_credit 15),
 ручки в `routes/gigacoins.py` (`GET /api/gigacoins/consumables` и `POST .../consumables/purchase`),
 подсчёт количества по `GigacoinEvent.ref.like("consumable:%")`.
+Фильтр переведён на `LIKE`, счётчик объявлен async — проверено вручную.
 Нет: `tests/routes/test_gigacoin_consumables.py`, секции «Расходники» в `frontend/src/components/GigacoinShop.jsx`.
-Проверить, что фильтр по `ref` работает на SQLite (LIKE, не `~`).
 
 ## 7. Согласие родителя (модель, сервис и тесты есть, роутер не задействован)
 
