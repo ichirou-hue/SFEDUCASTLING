@@ -166,6 +166,185 @@
 .admin-documents__description strong { color: var(--ad-ink); overflow-wrap: anywhere; font-size: 14px; }
 .admin-documents__description span { color: var(--ad-muted); font-size: 12px; }
 .admin-documents__actions { display: flex; flex-wrap: wrap; gap: 9px; }
+.admin-documents__doc-slot {
+  align-self: flex-start;
+  width: fit-content;
+  max-width: 100%;
+  padding: 3px 8px;
+  border: 1px solid var(--ad-border);
+  border-radius: 999px;
+  background: var(--ad-soft);
+  color: var(--ad-muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+/* Документы сайта (футер): три фиксированных слота с заменой PDF. */
+.admin-documents__site { display: flex; flex-direction: column; gap: 14px; }
+.admin-documents__site-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(255px, 1fr));
+  gap: 14px;
+}
+.admin-documents__site-card {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 18px;
+  border: 1px solid var(--ad-border);
+  border-radius: 18px;
+  background: var(--ad-surface);
+  box-shadow: 0 20px 52px rgba(0, 0, 0, .20);
+}
+.admin-documents__site-card--custom { border-color: var(--adm-badge-border, var(--ad-border-strong)); }
+.admin-documents__site-card-head { display: flex; align-items: flex-start; gap: 12px; }
+.admin-documents__site-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--ad-border);
+  border-radius: 12px;
+  background: var(--ad-soft);
+  color: var(--ad-icon);
+}
+.admin-documents__site-title { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.admin-documents__site-title strong { color: var(--ad-ink); font-size: 14px; line-height: 1.35; }
+.admin-documents__site-title span { color: var(--ad-muted); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.admin-documents__site-meta { display: flex; }
+.admin-documents__site-badge {
+  padding: 4px 10px;
+  border: 1px solid var(--ad-border);
+  border-radius: 999px;
+  background: var(--ad-soft);
+  color: var(--ad-muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+.admin-documents__site-badge--custom {
+  background: var(--adm-badge-bg, var(--ad-soft));
+  border-color: var(--adm-badge-border, var(--ad-border-strong));
+  color: var(--adm-badge-ink, var(--ad-ink));
+}
+.admin-documents__site-actions { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin-top: auto; }
+.admin-documents__site-actions .admin-documents__button,
+.admin-documents__site-actions .admin-documents__pick {
+  flex: 1 1 120px;
+  min-height: 38px;
+  padding: 8px 12px;
+  font-size: 12px;
+}
+.admin-documents__pick--disabled { opacity: .48; cursor: not-allowed; }
+
+/* Предпросмотр документа: портал вне .admin-page, поэтому тёмная палитра фиксированная. */
+.admin-documents__preview-modal :where(button, a):focus-visible {
+  outline: 3px solid #d5b476;
+  outline-offset: 3px;
+}
+.admin-documents__preview-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 3100;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(3, 12, 14, .78);
+  -webkit-backdrop-filter: blur(7px);
+  backdrop-filter: blur(7px);
+}
+.admin-documents__preview-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(1100px, 100%);
+  height: min(88vh, 900px);
+  max-height: 92vh;
+  overflow: hidden;
+  border: 1px solid rgba(213, 180, 118, .53);
+  border-radius: 20px;
+  background: linear-gradient(150deg, #173235, #0b2024 76%);
+  color: #f6f4ef;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, .65);
+}
+.admin-documents__preview-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 22px;
+  border-bottom: 1px solid rgba(213, 180, 118, .22);
+}
+.admin-documents__preview-heading { min-width: 0; }
+.admin-documents__preview-eyebrow { color: #dec38a; font-size: 11px; font-weight: 750; letter-spacing: .11em; }
+.admin-documents__preview-heading h2 {
+  margin: 5px 0 3px;
+  color: #fff8e9;
+  font-size: 19px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.admin-documents__preview-heading p { margin: 0; color: #c8d6cf; font-size: 12px; overflow-wrap: anywhere; }
+.admin-documents__preview-head-actions { display: flex; align-items: center; flex-shrink: 0; gap: 12px; }
+.admin-documents__preview-link {
+  color: #e2c58d;
+  font-size: 12px;
+  font-weight: 650;
+  text-decoration: none;
+  border-bottom: 1px solid rgba(226, 197, 141, .45);
+  white-space: nowrap;
+}
+.admin-documents__preview-link:hover { color: #fff; border-bottom-color: #fff; }
+.admin-documents__preview-close {
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: #c8d0ca;
+  font-size: 28px;
+  line-height: 1;
+  cursor: pointer;
+}
+.admin-documents__preview-close:hover { color: #fff; }
+.admin-documents__preview-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 16px;
+}
+.admin-documents__preview-frame {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 1px solid rgba(246, 244, 239, .16);
+  border-radius: 12px;
+  background: #fff;
+}
+.admin-documents__preview-text {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 16px;
+  overflow: auto;
+  border: 1px solid rgba(246, 244, 239, .16);
+  border-radius: 12px;
+  background: rgba(246, 244, 239, .06);
+  color: #eef3ef;
+  font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.admin-documents__preview-state {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  padding: 30px;
+  color: #c8d6cf;
+  font-size: 14px;
+  text-align: center;
+}
+.admin-documents__preview-state--error { color: #ffb6ab; }
+.admin-documents__preview-note { margin: 0; color: #c8d6cf; font-size: 12px; line-height: 1.45; }
 
 /* Подтверждение удаления: тёмная бирюза, золотая рамка и спокойный красный. */
 .admin-documents__modal-backdrop {
@@ -223,6 +402,13 @@
   .admin-documents__description { flex: 1 1 calc(100% - 65px); }
   .admin-documents__actions { flex: 1 1 100%; }
   .admin-documents__actions > button { flex: 1; }
+  .admin-documents__site-actions .admin-documents__button,
+  .admin-documents__site-actions .admin-documents__pick { flex: 1 1 100%; }
+  .admin-documents__preview-backdrop { padding: 10px; }
+  .admin-documents__preview-modal { height: 92vh; border-radius: 16px; }
+  .admin-documents__preview-head { flex-direction: column; gap: 10px; padding: 15px 16px; }
+  .admin-documents__preview-head-actions { width: 100%; justify-content: space-between; }
+  .admin-documents__preview-body { padding: 10px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

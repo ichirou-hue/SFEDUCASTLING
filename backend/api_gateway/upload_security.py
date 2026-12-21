@@ -33,6 +33,7 @@ _BODY_LIMITS = {
     "/api/analyze-image": IMAGE_MAX_BYTES + MULTIPART_OVERHEAD_BYTES,
     "/api/admin/internal-documents": DOCUMENT_MAX_BYTES + MULTIPART_OVERHEAD_BYTES,
 }
+_SITE_DOCUMENT_PREFIX = "/api/admin/site-documents/"
 
 # An SVG document is executable XML in many contexts; never accept it in
 # any file upload, even renamed as *.txt, *.pgn, or *.png.
@@ -155,7 +156,10 @@ class UploadBodyLimitMiddleware:
         if scope["type"] != "http" or scope.get("method", "").upper() != "POST":
             await self.app(scope, receive, send)
             return
-        limit = _BODY_LIMITS.get(scope.get("path", ""))
+        path = scope.get("path", "")
+        limit = _BODY_LIMITS.get(path)
+        if limit is None and path.startswith(_SITE_DOCUMENT_PREFIX):
+            limit = DOCUMENT_MAX_BYTES + MULTIPART_OVERHEAD_BYTES
         if limit is None:
             await self.app(scope, receive, send)
             return

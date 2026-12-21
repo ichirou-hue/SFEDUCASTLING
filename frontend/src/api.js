@@ -870,8 +870,32 @@ export async function downloadAdminInternalDocument(id) {
   return data;
 }
 
+export async function previewAdminInternalDocument(id, { binary = false } = {}) {
+  const { data } = await api.get(`/api/admin/internal-documents/${encodeURIComponent(id)}/preview`, {
+    responseType: binary ? "blob" : "json",
+  });
+  return data;
+}
+
 export async function deleteAdminInternalDocument(id) {
   const { data } = await api.delete(`/api/admin/internal-documents/${encodeURIComponent(id)}`);
+  return data;
+}
+
+export async function listAdminSiteDocuments() {
+  const { data } = await api.get("/api/admin/site-documents");
+  return data;
+}
+
+export async function uploadAdminSiteDocument(slot, file) {
+  const form = new FormData();
+  form.append("file", file);
+  const { data } = await api.post(`/api/admin/site-documents/${encodeURIComponent(slot)}`, form);
+  return data;
+}
+
+export async function resetAdminSiteDocument(slot) {
+  const { data } = await api.delete(`/api/admin/site-documents/${encodeURIComponent(slot)}`);
   return data;
 }
 

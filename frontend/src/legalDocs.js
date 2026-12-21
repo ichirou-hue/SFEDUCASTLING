@@ -1,16 +1,18 @@
 // Юридические документы сайта. PDF лежат в frontend/public/documents
 // и раздаются по абсолютным путям как в dev-сервере, так и в production.
+// Заменяемые через админку документы отдаются публичным API:
+// активный загруженный PDF или встроенный файл из frontend/public/documents.
 export const LEGAL_DOCS = {
   privacy: {
-    href: "/documents/01_Politika_konfidentsialnosti.pdf",
+    href: "/api/legal-documents/privacy",
     label: "Политика конфиденциальности",
   },
   consent: {
-    href: "/documents/02_Soglasie_na_obrabotku_PD.pdf",
+    href: "/api/legal-documents/consent",
     label: "Согласие на обработку персональных данных",
   },
   terms: {
-    href: "/documents/03_Uslovia_ispolzovania.pdf",
+    href: "/api/legal-documents/terms",
     label: "Условия использования",
   },
   processors: {
