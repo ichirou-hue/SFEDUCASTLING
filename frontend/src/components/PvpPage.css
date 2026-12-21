@@ -113,6 +113,16 @@
 
 @media (min-width: 761px) {
   .pvp-back { display: none; }
+
+  /* Лобби открытых комнат живёт в той же колонке, что и форма создания.
+     Ограничиваем панель высотой экрана (и примерно высотой доски), а
+     длинный список прокручиваем внутри: иначе лобби растягивает грид
+     и страница перестаёт помещаться в окно. */
+  .pvp-layout:not(.has-room) .pvp-panel {
+    max-height: min(calc(100vh - 180px), calc(var(--pvp-board-size, 740px) + 160px));
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
 }
 
 :root[data-theme="light"] .pvp-page { background: linear-gradient(110deg, rgba(7,17,22,.46), rgba(7,17,22,.32) 58%, rgba(7,17,22,.52)), url("/backgrounds/play-king.webp") center / cover fixed; color: #f6f4ef; }

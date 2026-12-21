@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getAccessToken } from "../api.js";
+import { getAccessToken, requestPvpApi } from "../api.js";
 import "./OpeningStats.css";
 
 /**
@@ -17,11 +17,8 @@ function OpeningStats() {
       setError("Войдите в аккаунт, чтобы загрузить статистику дебютов.");
       return;
     }
-    fetch("/api/learning/opening-stats")
-      .then((resp) => {
-        if (!resp.ok) throw new Error("Ошибка сервера " + resp.status);
-        return resp.json();
-      })
+    // requestPvpApi подставляет access token: эндпоинт требует авторизации.
+    requestPvpApi("GET", "/api/learning/opening-stats")
       .then(setStats)
       .catch((err) => {
         setError(err?.message || "Не удалось загрузить дебюты");

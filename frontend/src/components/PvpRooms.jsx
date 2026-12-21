@@ -79,11 +79,14 @@ export default function PvpRooms({ user, onRegister, onJoined }) {
     setLoading(true); setError(""); setNotice("");
     try {
       const data = await requestPvpApi("post", "/api/pvp/quick", {});
-      if (data.joined) {
-        openRoom(data.game_id, `Соперник найден: комната ${data.game_id}.`);
-      } else {
-        setNotice(`Создана комната ${data.game_id}. Ожидаем соперника…`);
-      }
+      // В обеих ветках заходим в комнату: создатель должен увидеть её код
+      // и дождаться соперника, а не остаться в лобби с уведомлением.
+      openRoom(
+        data.game_id,
+        data.joined
+          ? `Соперник найден: комната ${data.game_id}.`
+          : `Создана комната ${data.game_id}. Ожидаем соперника…`,
+      );
       await fetchRooms();
     } catch (reason) {
       setError(reason.message || "Не удалось начать быстрый матч");

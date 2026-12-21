@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { requestPvpApi } from "../api.js";
+import "./Leaderboard.css";
 
 export default function Leaderboard() {
   const [scope, setScope] = useState("elo");
@@ -86,7 +87,7 @@ export default function Leaderboard() {
           onChange={(e) => setLimit(Number(e.target.value))}
         >
           <option value={10}>10</option>
-          <option value={20} selected>{20}</option>
+          <option value={20}>20</option>
           <option value={50}>50</option>
           <option value={100}>100</option>
         </select>
