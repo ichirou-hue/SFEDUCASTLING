@@ -95,6 +95,7 @@ def test_finished_pvp_is_saved_once_for_both_players_and_reviewable(pvp_database
     assert game.result == "0-1"
     assert game.status == "checkmate"
     assert game.meta["pvp_game_id"] == room.game_id
+    assert game.meta["white_elo"] == game.meta["black_elo"] == 500
     assert move_count == 4
 
     async def override_db():

@@ -822,6 +822,13 @@ def test_tournament_progress_and_promotion(tournament_db, monkeypatch):
     assert client.get(path, headers=other).json()["rating"] == 500
     history = client.get("/api/rating/history", headers=headers).json()["items"]
     assert [point["rating"] for point in history if point["source"] == "tournament"] == [1000, 1500, 1900]
+    stats = client.get("/api/profile/statistics?mode=tournament", headers=headers).json()
+    # Сдача до первого хода и повторная отправка хода не создают партий.
+    assert stats["games"] == stats["wins"] == stats["records"]["streak"] == 12
+    assert stats["records"]["best_bot"] == stats["peak"] == 1900
+    assert stats["records"]["fastest_mate"] == 4
+    assert stats["analyzed"] == 0 and len(stats["pending"]) == 12
+    assert client.get("/api/profile/statistics", headers=other).json()["games"] == 0
     revised = client.post("/api/auth/onboarding", json=ONBOARDING, headers=headers)
     assert revised.status_code == 200
     assert get()["rating"] == 1900

@@ -99,6 +99,7 @@ async def record_pvp_game(room: PvpRoom) -> bool:
                     RatingHistory.user_id == uid
                 ).order_by(RatingHistory.id.desc()).limit(1))
                 ratings.append(Rating(players[uid].elo or START_RATING, rd or INITIAL_RD))
+            game.meta = {**game.meta, "white_elo": ratings[0].rating, "black_elo": ratings[1].rating}
             score = {"1-0": 1, "0-1": 0, "1/2-1/2": 0.5}[game.result]
             for i, uid in enumerate(ids):
                 point = update(ratings[i], [ratings[1-i]], [score if i == 0 else 1-score])

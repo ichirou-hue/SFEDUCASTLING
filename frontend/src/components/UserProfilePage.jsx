@@ -12,6 +12,7 @@ import {
 import ChessAccountsSection from "./ChessAccountsSection.jsx";
 import ProgressWidget from "./ProgressWidget.jsx";
 import RatingBandProgress from "./RatingBandProgress.jsx";
+import ProfileStatistics from "./ProfileStatistics.jsx";
 import UserRecordsWidget from "./UserRecordsWidget.jsx";
 import PhaseAccuracyWidget from "./PhaseAccuracyWidget.jsx";
 import OpeningStats from "./OpeningStats.jsx";
@@ -487,6 +488,7 @@ export default function UserProfilePage({ user, onUserChange, onOpenOnboarding }
 
       <NicknameSection profile={profile} onChanged={handleNicknameChanged} />
 
+      {profile?.id && <ProfileStatistics key={profile.id} userId={profile.id} />}
       <UserRecordsWidget />
       <PhaseAccuracyWidget />
       <ProfileTrends />

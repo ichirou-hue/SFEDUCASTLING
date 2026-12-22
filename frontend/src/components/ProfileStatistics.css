@@ -1,0 +1,147 @@
+.profile-stats {
+  --ps-bg: #fff;
+  --ps-ink: #19392f;
+  --ps-muted: #526b61;
+  --ps-line: #dce7df;
+  --ps-panel: #f3f8f4;
+  --ps-accent: #1b7758;
+  --ps-gold: #905f11;
+  --ps-fill: #56ae87;
+  --ps-active: #25694e;
+  --ps-active-text: #fff;
+  box-sizing: border-box;
+  background: var(--ps-bg);
+  border: 1px solid var(--ps-line);
+  border-radius: 22px;
+  padding: clamp(16px, 2.2vw, 28px);
+  color: var(--ps-ink);
+  font: 14px/1.45 var(--font-ui, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+:root[data-theme="dark"] .profile-stats {
+  --ps-bg: #11221e;
+  --ps-ink: #eef7f3;
+  --ps-muted: #aec6bc;
+  --ps-line: #304941;
+  --ps-panel: #192f29;
+  --ps-accent: #92e4c2;
+  --ps-gold: #f5cd80;
+  --ps-fill: #76cfa9;
+  --ps-active: #8fe1bd;
+  --ps-active-text: #102a20;
+}
+.profile-stats :is(h2,h3,dl,dd) { margin: 0; color: inherit; }
+.profile-stats h2 { font-size: 24px; margin-right: auto; line-height: 1.2; }
+.profile-stats h3 { font-size: 18px; margin-bottom: 12px; }
+.ps-head, .ps-results, .ps-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.ps-head { margin-bottom: 20px; }
+.profile-stats :is(button,select) {
+  font: inherit;
+  color: var(--ps-ink);
+  background: var(--ps-panel);
+  border-radius: 10px;
+  border: 1px solid var(--ps-line);
+  padding: 8px 12px;
+  cursor: pointer;
+}
+.profile-stats button:disabled { opacity: .7; cursor: wait; }
+.profile-stats :is(button,select):hover { border-color: var(--ps-accent); }
+.profile-stats :is(button,select,summary):focus-visible { outline: 2px solid var(--ps-accent); outline-offset: 3px; }
+.ps-modes { display: flex; padding: 4px; background: var(--ps-panel); border-radius: 12px; }
+.ps-modes button { border: 0; font-size: 14px; padding: 6px 14px; border-radius: 9px; }
+.ps-modes button:hover { color: var(--ps-accent); }
+.ps-modes button[aria-pressed=true] { color: var(--ps-active-text); background: var(--ps-active); font-weight: 650; }
+.ps-kpis { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; }
+.ps-kpis > div {
+  padding: 16px 18px;
+  background: var(--ps-panel);
+  border: 1px solid var(--ps-line);
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.ps-kpis dt { flex: 1; font-weight: 600; }
+.ps-kpis dd { font-size: 32px; line-height: 1.25; font-weight: 720; margin: 6px 0 2px; }
+.ps-kpis dd span { font-size: .75em; vertical-align: 3px; color: var(--ps-gold); }
+.profile-stats small, .ps-foot, .ps-empty { font-size: 13px; color: var(--ps-muted); }
+.ps-results { margin: 20px 0 10px; gap: 12px 22px; }
+.ps-results small { margin-left: auto; white-space: pre-wrap; }
+.ps-results span { display: flex; align-items: center; gap: 6px; }
+.ps-results span::before { content: ""; width: 9px; height: 9px; background: var(--dot); border-radius: 50%; }
+.profile-stats .wins { --dot: var(--ps-fill); }
+.profile-stats .draws { --dot: #c3ad78; }
+.profile-stats .losses { --dot: #dc877d; }
+.ps-stripe { height: 8px; border-radius: 8px; overflow: hidden; display: flex; gap: 3px; }
+.ps-stripe span { background: var(--dot); }
+.ps-columns { display: grid; grid-template-columns: minmax(0,1.56fr) minmax(0,1fr); margin: 26px 0 18px; }
+.ps-columns > div + div { border-left: 1px solid var(--ps-line); padding-left: 28px; margin-left: 28px; }
+.ps-table { width: 100%; border-collapse: collapse; line-height: 1.3; }
+.ps-table :is(th,td) { text-align: right; padding: 10px 0; font-weight: 500; border-bottom: 1px solid var(--ps-line); }
+.ps-table th:first-child { text-align: left; }
+.ps-table thead th { font-size: 12px; color: var(--ps-muted); padding: 3px 0 9px; }
+.ps-table tr:last-child td, .ps-table tbody tr:last-child th { border: 0; font-weight: 720; }
+.ps-table td:nth-child(3) { position: relative; }
+.ps-table td:last-child { color: var(--ps-gold); }
+.ps-meter {
+  position: absolute;
+  top: calc(50% - 3px);
+  right: 4.5em;
+  width: 10cqw;
+  height: 6px;
+  border-radius: 6px;
+  margin-right: 12px;
+  background: var(--ps-line);
+}
+.ps-meter i { display: block; height: 100%; background: var(--ps-fill); border-radius: inherit; }
+.ps-records > div { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 9px 0; }
+.ps-records > div + div { border-top: 1px solid var(--ps-line); }
+.ps-records dd { color: var(--ps-accent); font-weight: 700; white-space: nowrap; }
+.ps-foot { border-top: 1px solid var(--ps-line); padding-top: 16px; }
+.ps-foot button { color: var(--ps-accent); font-weight: 600; }
+.ps-foot details { margin-left: auto; }
+.ps-foot details[open] { width: 100%; }
+.ps-foot summary { color: var(--ps-accent); cursor: pointer; }
+.ps-foot p { margin: 8px 0 0; }
+@container (max-width: 860px) {
+  .ps-columns { grid-template-columns: 1fr; gap: 18px; }
+  .ps-columns > div + div { padding: 18px 0 0; margin: 0; border: 0; border-top: 1px solid var(--ps-line); }
+  .ps-kpis > div { padding: 12px; }
+  .ps-head h2 { width: 100%; }
+  .ps-head select { margin-left: auto; }
+}
+@container (max-width: 660px) {
+  .ps-kpis { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
+  .ps-results { gap: 8px 16px; }
+  .ps-results small { width: 100%; text-align: left; }
+  .ps-foot details { margin-left: 0; }
+  .ps-head h2 { font-size: 21px; }
+}
+@container (max-width: 490px) {
+  .ps-head { gap: 10px; }
+  .ps-head select { width: 100%; }
+  .ps-modes { width: 100%; }
+  .ps-modes button { padding: 8px 1px; font-size: 12px; flex: 1 1 auto; }
+  .ps-meter { display: none; }
+  .ps-table, .ps-records, .ps-kpis dt { font-size: 13px; }
+  .ps-kpis dd { font-size: 25px; }
+  .ps-kpis small { font-size: 12px; }
+  .ps-results { font-size: 12px; gap: 8px 12px; }
+  .ps-results span { gap: 4px; }
+}
+@container (max-width: 330px) {
+  .ps-table, .ps-table thead th { font-size: 11px; }
+  .ps-kpis > div { padding: 9px 7px; }
+  .ps-kpis dt { font-size: 12px; }
+  .ps-kpis small { font-size: 11px; }
+}
+.ps-foot button { scroll-margin-block-end: 100px; }
+@container (min-width: 491px) {
+  .ps-table :is(th,td):nth-child(3) { width: calc(10cqw + 6em); }
+}

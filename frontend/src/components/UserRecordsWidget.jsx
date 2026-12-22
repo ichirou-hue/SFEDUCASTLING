@@ -206,7 +206,7 @@ export default function UserRecordsWidget({ variant = "profile" }) {
     <section className={`user-records user-records--${variant}`} aria-labelledby={`user-records-title-${variant}`}>
       <header className="user-records__heading">
         <div>
-          <h2 id={`user-records-title-${variant}`}>Личные рекорды</h2>
+          <h2 id={`user-records-title-${variant}`}>{variant === "profile" ? "Активность и серии" : "Личные рекорды"}</h2>
         </div>
       </header>
 

@@ -64,6 +64,7 @@ from backend.api_gateway.routes.gigacoins import router as gigacoins_router
 from backend.api_gateway.routes.leaderboard import router as leaderboard_router
 from backend.api_gateway.routes.arena import router as arena_router
 from backend.api_gateway.routes.progress import router as progress_router
+from backend.api_gateway.routes.profile_statistics import router as statistics_router
 from backend.api_gateway.routes.week_plan import router as week_plan_router
 from backend.api_gateway.routes.achievements import router as achievements_router
 from backend.api_gateway.routes.quests import router as quests_router
@@ -160,6 +161,7 @@ app.include_router(gigacoins_router)
 app.include_router(pvp_router)
 app.include_router(arena_router)
 app.include_router(progress_router)
+app.include_router(statistics_router)
 app.include_router(week_plan_router)                       # /api/learning/week-plan
 app.include_router(leaderboard_router)                       # /api/leaderboard, /api/users/{id}/public
 app.include_router(achievements_router)                      # /api/achievements

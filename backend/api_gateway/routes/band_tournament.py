@@ -11,6 +11,7 @@ from backend.api_gateway.dependecies import get_current_user
 from backend.db.session import get_db
 from backend.models.band_tournament import BandTournament
 from backend.models.rating_history import RatingHistory
+from backend.models.tournament_match import TournamentMatch
 from backend.models.user import User
 from backend.services.assessment import RATING_GROUPS
 from backend.services.band_tournament import (
@@ -108,6 +109,12 @@ async def finish(db: AsyncSession, row: BandTournament, user: User, result: str)
     new, row.stage = advance(old, row.stage, result)
     row.active = False
     row.last_result = result
+    if row.moves:
+        # Сохранение партии и изменение версии проходят в одной транзакции.
+        db.add(TournamentMatch(
+            user_id=user.id, version=row.version + 1, elo=row.last_level, moves=list(row.moves),
+            result={"win": "1-0", "draw": "1/2-1/2", "loss": "0-1", "resigned": "0-1"}[result],
+        ))
     if new != old:
         rd = await db.scalar(
             select(RatingHistory.rd).where(RatingHistory.user_id == user.id)

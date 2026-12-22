@@ -16,6 +16,7 @@ from backend.models.gigacoin_event import GigacoinEvent
 from backend.models.level_test import LevelTest
 from backend.models.puzzle_attempt import PuzzleAttempt
 from backend.models.rating_history import RatingHistory
+from backend.models.tournament_match import TournamentMatch
 from backend.models.training_attempt import TrainingAttempt
 from backend.models.training_lesson import TrainingLesson
 from backend.models.training_module import TrainingModule
@@ -44,6 +45,7 @@ __all__ = [
     "PuzzleAttempt",
     "RefreshToken",
     "RatingHistory",
+    "TournamentMatch",
     "TrainingAttempt",
     "TrainingLesson",
     "TrainingModule",
