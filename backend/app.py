@@ -64,6 +64,7 @@ from backend.api_gateway.routes.admin_documents import (
 )
 from backend.api_gateway.routes.admin_analytics import router as admin_analytics_router
 from backend.api_gateway.routes.admin_database import router as admin_database_router
+from backend.api_gateway.routes.admin_catalogs import router as admin_catalogs_router
 from backend.api_gateway.routes.admin_ai import router as admin_ai_router
 from backend.api_gateway.routes.admin_logs import router as admin_logs_router
 from backend.api_gateway.routes.admin import router as admin_router
@@ -160,6 +161,7 @@ app.include_router(training_router)
 app.include_router(admin_router)
 app.include_router(admin_analytics_router)
 app.include_router(admin_database_router)
+app.include_router(admin_catalogs_router)
 app.include_router(admin_ai_router)
 app.include_router(admin_logs_router)
 app.include_router(admin_documents_router)

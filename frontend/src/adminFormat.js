@@ -23,6 +23,21 @@ const ADMIN_DATE_TIME_SECONDS = new Intl.DateTimeFormat("ru-RU", {
   second: "2-digit",
 });
 
+/* Размер файла/БД в человекочитаемых единицах; пустое/битое значение - «—». */
+export function formatAdminBytes(bytes) {
+  if (bytes == null || !Number.isFinite(Number(bytes))) return "—";
+  const value = Math.max(0, Number(bytes));
+  if (value < 1024) return `${value} Б`;
+  const units = ["КБ", "МБ", "ГБ", "ТБ"];
+  let size = value / 1024;
+  let index = 0;
+  while (size >= 1024 && index < units.length - 1) {
+    size /= 1024;
+    index += 1;
+  }
+  return `${size >= 10 ? Math.round(size) : size.toFixed(1)} ${units[index]}`;
+}
+
 /* Дата и время для таблиц и карточек админки; пустое/битое значение - «—». */
 export function formatAdminDateTime(value, { seconds = false } = {}) {
   if (!value) return "—";

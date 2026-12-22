@@ -648,6 +648,8 @@ export default function App() {
           <Route path="documents" element={<AdminDocumentsPanel />} />
           <Route path="analytics" element={<AdminAnalyticsPanel />} />
           <Route path="database" element={<AdminDatabasePanel />} />
+          {/* Справочники переехали в панель «База данных» - старые ссылки ведут туда. */}
+          <Route path="catalogs" element={<Navigate to="/admin/database" replace />} />
           <Route path="ai" element={<AdminAiPanel />} />
           <Route path="logs" element={<AdminLogsPanel />} />
           <Route path="*" element={<Navigate to="/admin" replace />} />

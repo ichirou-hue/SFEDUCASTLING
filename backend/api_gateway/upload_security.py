@@ -22,6 +22,7 @@ from starlette.responses import JSONResponse
 PGN_MAX_BYTES = 5 * 1024 * 1024
 IMAGE_MAX_BYTES = 10 * 1024 * 1024
 DOCUMENT_MAX_BYTES = 20 * 1024 * 1024
+CATALOG_MAX_BYTES = 32 * 1024 * 1024
 MULTIPART_OVERHEAD_BYTES = 256 * 1024
 CHUNK_BYTES = 64 * 1024
 MEMORY_SPOOL_BYTES = 1024 * 1024
@@ -34,6 +35,7 @@ _BODY_LIMITS = {
     "/api/admin/internal-documents": DOCUMENT_MAX_BYTES + MULTIPART_OVERHEAD_BYTES,
 }
 _SITE_DOCUMENT_PREFIX = "/api/admin/site-documents/"
+_CATALOG_PREFIX = "/api/admin/catalogs/"
 
 # An SVG document is executable XML in many contexts; never accept it in
 # any file upload, even renamed as *.txt, *.pgn, or *.png.
@@ -160,6 +162,8 @@ class UploadBodyLimitMiddleware:
         limit = _BODY_LIMITS.get(path)
         if limit is None and path.startswith(_SITE_DOCUMENT_PREFIX):
             limit = DOCUMENT_MAX_BYTES + MULTIPART_OVERHEAD_BYTES
+        if limit is None and path.startswith(_CATALOG_PREFIX):
+            limit = CATALOG_MAX_BYTES + MULTIPART_OVERHEAD_BYTES
         if limit is None:
             await self.app(scope, receive, send)
             return

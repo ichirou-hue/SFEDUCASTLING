@@ -45,6 +45,7 @@ EVENT_LABELS: dict[str, str] = {
     "admin.document_deleted": "Удалён внутренний документ",
     "admin.site_document_uploaded": "Обновлён документ сайта",
     "admin.site_document_reset": "Сброшен документ сайта",
+    "admin.catalog_uploaded": "Загружен справочник (паззлы/дебюты)",
 }
 
 MAX_SUMMARY_LENGTH = 500

@@ -86,6 +86,18 @@ def test_read_app_logs_filters_orders_and_paginates(tmp_path):
         "offset": 0,
         "has_more": True,
     }
+    # Сводка по уровням считается по периоду и не зависит от limit/offset.
+    assert page["summary"]["by_level"] == {
+        "DEBUG": 0, "INFO": 3, "WARNING": 1, "ERROR": 1, "CRITICAL": 0,
+    }
+    assert page["summary"]["total"] == 5
+    assert page["summary"]["http"] == {
+        "requests": 0,
+        "by_class": {"4xx": 0, "5xx": 0},
+        "by_status": {},
+        "endpoints": [],
+        "pairs": 0,
+    }
 
     rest = read_app_logs(log_file, days=7, limit=50, offset=4, now=now)
     assert [item["message"] for item in rest["items"]] == ["From rotation"]
@@ -93,12 +105,18 @@ def test_read_app_logs_filters_orders_and_paginates(tmp_path):
 
     warnings = read_app_logs(log_file, days=7, level="WARNING", now=now)
     assert [item["level"] for item in warnings["items"]] == ["ERROR", "WARNING"]
+    # Фильтр уровня сужает список, но не сводку по уровням.
+    assert warnings["summary"] == page["summary"]
 
     errors = read_app_logs(log_file, days=7, level="ERROR", now=now)
     assert [item["message"] for item in errors["items"]] == ["Request failed"]
 
     search = read_app_logs(log_file, days=7, query="SLOW REQUEST", now=now)
     assert [item["logger"] for item in search["items"]] == ["uvicorn.error"]
+    assert search["summary"]["by_level"] == {
+        "DEBUG": 0, "INFO": 0, "WARNING": 1, "ERROR": 0, "CRITICAL": 0,
+    }
+    assert search["summary"]["total"] == 1
 
     search_details = read_app_logs(log_file, days=7, query="traceback", now=now)
     assert [item["level"] for item in search_details["items"]] == ["ERROR"]
@@ -108,6 +126,14 @@ def test_read_app_logs_filters_orders_and_paginates(tmp_path):
 
     recent = read_app_logs(log_file, days=1, now=now)
     assert recent["total"] == 3
+    assert recent["summary"]["total"] == 3
+    assert recent["summary"]["by_level"] == {
+        "DEBUG": 0,
+        "INFO": 1,
+        "WARNING": 1,
+        "ERROR": 1,
+        "CRITICAL": 0,
+    }
     assert all(item["created_at"].startswith("2026-12-21") for item in recent["items"])
 
     with pytest.raises(ValueError):
@@ -125,6 +151,81 @@ def test_read_app_logs_missing_file(tmp_path):
     assert result["available"] is False
     assert result["items"] == []
     assert result["total"] == 0
+    assert result["summary"]["total"] == 0
+    assert result["summary"]["by_level"]["ERROR"] == 0
+    assert result["summary"]["http"] == {
+        "requests": 0,
+        "by_class": {"4xx": 0, "5xx": 0},
+        "by_status": {},
+        "endpoints": [],
+        "pairs": 0,
+    }
+
+
+def test_read_app_logs_http_summary_by_class_endpoints_and_search(tmp_path):
+    log_file = tmp_path / "app.log"
+    log_file.write_text(
+        '2026-12-21T11:00:00.000Z INFO uvicorn.access: 127.0.0.1:1 - "GET /api/users?x=1 HTTP/1.1" 200\n'
+        '2026-12-21T11:01:00.000Z INFO uvicorn.access: 127.0.0.1:2 - "GET /api/admin/users HTTP/1.1" 403\n'
+        '2026-12-21T11:02:00.000Z INFO uvicorn.access: 127.0.0.1:3 - "GET /api/admin/users?page=2 HTTP/1.1" 403\n'
+        '2026-12-21T11:03:00.000Z INFO uvicorn.access: 127.0.0.1:4 - "POST /api/auth/login HTTP/1.1" 429\n'
+        '2026-12-21T11:04:00.000Z INFO uvicorn.access: 127.0.0.1:5 - "POST /api/maia-move HTTP/1.1" 503\n'
+        "2026-12-21T10:00:00.000Z INFO app.main: normal message\n",
+        encoding="utf-8",
+    )
+    now = datetime(2026, 12, 21, 12, 0, tzinfo=UTC)
+
+    page = read_app_logs(log_file, days=1, now=now)
+    http = page["summary"]["http"]
+    assert http["requests"] == 5
+    assert http["by_class"] == {"4xx": 3, "5xx": 1}
+    assert http["by_status"] == {"200": 1, "403": 2, "429": 1, "503": 1}
+    assert http["pairs"] == 3
+    assert [
+        (item["status"], item["method"], item["path"], item["count"])
+        for item in http["endpoints"]
+    ] == [
+        (403, "GET", "/api/admin/users", 2),
+        (503, "POST", "/api/maia-move", 1),
+        (429, "POST", "/api/auth/login", 1),
+    ]
+    assert http["endpoints"][0]["last_at"] == "2026-12-21T11:02:00+00:00"
+
+    # Фильтр уровня сужает список, но HTTP-сводка остаётся по периоду.
+    filtered = read_app_logs(log_file, days=1, level="ERROR", now=now)
+    assert filtered["items"] == []
+    assert filtered["summary"]["http"] == http
+
+    searched = read_app_logs(log_file, days=1, query="admin/users", now=now)
+    search_http = searched["summary"]["http"]
+    assert search_http["requests"] == 2
+    assert search_http["by_class"] == {"4xx": 2, "5xx": 0}
+    assert search_http["by_status"] == {"403": 2}
+    assert search_http["pairs"] == 1
+    assert search_http["endpoints"][0]["path"] == "/api/admin/users"
+    assert search_http["endpoints"][0]["count"] == 2
+
+
+def test_read_app_logs_http_summary_caps_endpoints(tmp_path):
+    log_file = tmp_path / "app.log"
+    lines = []
+    for index in range(12):
+        lines.append(
+            f"2026-12-21T11:{index:02d}:00.000Z INFO uvicorn.access: 127.0.0.1:{index} - "
+            f'"GET /api/endpoint-{index} HTTP/1.1" 500\n'
+        )
+    log_file.write_text("".join(lines), encoding="utf-8")
+
+    page = read_app_logs(
+        log_file,
+        days=1,
+        now=datetime(2026, 12, 21, 12, 0, tzinfo=UTC),
+    )
+    http = page["summary"]["http"]
+    assert http["requests"] == 12
+    assert http["pairs"] == 12
+    assert len(http["endpoints"]) == 10
+    assert http["endpoints"][0]["path"] == "/api/endpoint-11"
 
 
 def test_app_logging_writes_redacted_single_entries(tmp_path):
@@ -458,6 +559,8 @@ def test_admin_logs_api_requires_admin(monkeypatch, tmp_path):
             body = response.json()
             assert body["available"] is True
             assert body["total"] == 1
+            assert body["summary"]["total"] == 1
+            assert body["summary"]["by_level"]["INFO"] == 1
             assert client.get("/api/admin/logs/app?days=0").status_code == 422
             assert client.get("/api/admin/logs/app?limit=201").status_code == 422
             assert client.get("/api/admin/logs/app?level=TRACE").status_code == 422

@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
 import { fetchAdminDatabase } from "../api.js";
-import { adminErrorMessage, adminNumberFormat, formatAdminDateTime } from "../adminFormat.js";
+import {
+  adminErrorMessage,
+  adminNumberFormat,
+  formatAdminBytes as formatBytes,
+  formatAdminDateTime,
+} from "../adminFormat.js";
+import AdminCatalogsSection from "./AdminCatalogsSection.jsx";
 import { Skeleton, StatCard } from "./AdminUi.jsx";
 import "./AdminDatabasePanel.css";
 
@@ -16,20 +22,6 @@ function formatShortDate(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value))) return String(value || "");
   const date = new Date(`${value}T00:00:00Z`);
   return Number.isNaN(date.getTime()) ? String(value) : SHORT_DATE.format(date);
-}
-
-function formatBytes(bytes) {
-  if (bytes == null || !Number.isFinite(Number(bytes))) return "—";
-  const value = Math.max(0, Number(bytes));
-  if (value < 1024) return `${value} Б`;
-  const units = ["КБ", "МБ", "ГБ", "ТБ"];
-  let size = value / 1024;
-  let index = 0;
-  while (size >= 1024 && index < units.length - 1) {
-    size /= 1024;
-    index += 1;
-  }
-  return `${size >= 10 ? Math.round(size) : size.toFixed(1)} ${units[index]}`;
 }
 
 function BreakdownList({ items, emptyText = "Нет данных" }) {
@@ -125,7 +117,6 @@ export default function AdminDatabasePanel() {
   const storage = data?.storage || {};
   const breakdowns = data?.breakdowns || {};
   const dynamics = data?.dynamics || {};
-  const catalog = data?.catalog || [];
   const checks = data?.checks || [];
   const groups = data?.groups || [];
   const engineLabel = storage.engine === "postgresql" ? "PostgreSQL" : storage.engine === "sqlite" ? "SQLite" : (storage.engine || "—");
@@ -138,7 +129,7 @@ export default function AdminDatabasePanel() {
           <h1>База данных</h1>
           <p>
             Структура и наполнение хранилища проекта: таблицы, JSON-справочники и
-            динамика за последние {days} дней. Данные только для чтения.
+            динамика за последние {days} дней. Сводка по БД только для чтения.
           </p>
         </div>
         <div className="db-actions">
@@ -218,23 +209,13 @@ export default function AdminDatabasePanel() {
             <div className="db-card__heading">
               <div>
                 <h2>Справочники вне БД</h2>
-                <p>Паззлы и дебюты загружаются из JSON-файлов при старте сервера.</p>
+                <p>
+                  Паззлы и дебюты загружаются из JSON-файлов при старте сервера.
+                  Новую версию можно проверить и загрузить прямо здесь.
+                </p>
               </div>
             </div>
-            <div className="db-catalog">
-              {catalog.map((item) => (
-                <div key={item.key} className="db-catalog__item">
-                  <div>
-                    <span className="db-catalog__label">{item.label}</span>
-                    <p>{item.loaded ? item.hint : "Файл не загружен на этом сервере."}</p>
-                  </div>
-                  <div className="db-catalog__numbers">
-                    <strong>{fmt.format(item.count || 0)}</strong>
-                    <small>{formatBytes(item.size_bytes)}</small>
-                  </div>
-                </div>
-              ))}
-            </div>
+            <AdminCatalogsSection />
           </article>
 
           <div className="db-breakdowns">

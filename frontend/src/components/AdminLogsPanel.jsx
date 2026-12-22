@@ -16,6 +16,16 @@ const SERVER_LEVELS = [
   { value: "INFO", label: "INFO и выше" },
   { value: "WARNING", label: "WARNING и выше" },
   { value: "ERROR", label: "ERROR и выше" },
+  { value: "CRITICAL", label: "CRITICAL и выше" },
+];
+
+// Блоки сводки над журналом сервера; level=null - «Всего» (сброс фильтра).
+const SUMMARY_BLOCKS = [
+  { key: "total", label: "Всего", level: null, tone: "total" },
+  { key: "INFO", label: "INFO", level: "INFO", tone: "info" },
+  { key: "WARNING", label: "WARNING", level: "WARNING", tone: "warning" },
+  { key: "ERROR", label: "ERROR", level: "ERROR", tone: "error" },
+  { key: "CRITICAL", label: "CRITICAL", level: "CRITICAL", tone: "critical" },
 ];
 
 const SOURCES = [
@@ -221,11 +231,108 @@ function LogsSourceTabs({ source, onChange }) {
   );
 }
 
+/* Блоки «сколько каких записей» за период + поиск (сводка с бэкенда).
+ * Клик по уровню применяет фильтр «уровень и выше», повторный - сбрасывает. */
+function LogsSummary({ summary, level, onLevel }) {
+  if (!summary || !summary.by_level) return null;
+  const byLevel = summary.by_level || {};
+  return (
+    <div className="logs-summary" role="group" aria-label="Количество записей по уровням">
+      {SUMMARY_BLOCKS.map((item) => {
+        const count = item.level === null ? summary.total : byLevel[item.level];
+        const active = item.level === null ? !level : level === item.level;
+        return (
+          <button
+            key={item.key}
+            type="button"
+            className={`logs-summary__card logs-summary__card--${item.tone}${active ? " logs-summary__card--active" : ""}`}
+            aria-pressed={active}
+            title={item.level === null ? "Показать все уровни" : `Фильтр: ${item.label} и выше`}
+            onClick={() => onLevel(item.level !== null && level === item.level ? null : item.level)}
+          >
+            <span className="logs-summary__label">{item.label}</span>
+            <strong className="logs-summary__value">{fmt.format(Number(count || 0))}</strong>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/* HTTP-сводка из access-лога: запросы, 4xx/5xx и топ «код + эндпоинт».
+ * Клик по строке ищет путь в журнале (существующий поиск по сообщению). */
+function LogsHttpSummary({ http, query, onSearch, loading }) {
+  if (!http || !http.requests) return null;
+  const byClass = http.by_class || {};
+  const fourXx = Number(byClass["4xx"] || 0);
+  const fiveXx = Number(byClass["5xx"] || 0);
+  const endpoints = http.endpoints || [];
+  const pairs = Number(http.pairs ?? endpoints.length);
+  return (
+    <article className="logs-http" aria-label="HTTP-запросы и ошибки за период" aria-busy={loading}>
+      <div className="logs-http__head">
+        <div>
+          <h2>HTTP-запросы и ошибки</h2>
+          <p>Коды ответов из access-лога за период. Клик по строке ищет эндпоинт в журнале.</p>
+        </div>
+        <div className="logs-http__chips">
+          <span className="logs-http__chip">запросов: {fmt.format(http.requests || 0)}</span>
+          <span className="logs-http__chip logs-http__chip--4xx">4xx: {fmt.format(fourXx)}</span>
+          <span className="logs-http__chip logs-http__chip--5xx">5xx: {fmt.format(fiveXx)}</span>
+        </div>
+      </div>
+
+      {endpoints.length === 0 ? (
+        <p className="logs-http__ok">За период ошибок 4xx и 5xx не было.</p>
+      ) : (
+        <>
+          <ul className="logs-http__list">
+            {endpoints.map((item) => {
+              const active = Boolean(query) && query === item.path;
+              const tone = Number(item.status) >= 500 ? "5xx" : "4xx";
+              return (
+                <li key={`${item.status}-${item.method}-${item.path}`}>
+                  <button
+                    type="button"
+                    className={`logs-http__row logs-http__row--${tone}${active ? " logs-http__row--active" : ""}`}
+                    aria-pressed={active}
+                    title={active ? "Сбросить поиск по эндпоинту" : `Найти «${item.path}» в журнале`}
+                    onClick={() => onSearch(active ? "" : item.path)}
+                  >
+                    <span className="logs-http__code">{item.status}</span>
+                    <span className="logs-http__endpoint">{item.method} {item.path}</span>
+                    <span className="logs-http__count">×{fmt.format(item.count || 0)}</span>
+                    <time className="logs-http__time" dateTime={item.last_at}>
+                      {formatDate(item.last_at)}
+                    </time>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {pairs > endpoints.length && (
+            <p className="logs-http__more">
+              И ещё {fmt.format(pairs - endpoints.length)} пар «код + эндпоинт».
+            </p>
+          )}
+        </>
+      )}
+    </article>
+  );
+}
+
 function ServerLogs({ data, loading, error, days, level, query, expanded, setExpanded, onDays, onLevel, onQuery, onRefresh, onPrev, onNext }) {
   const items = data?.items || [];
   const pagination = data?.pagination;
   return (
     <>
+      <LogsSummary summary={data?.summary} level={level} onLevel={onLevel} />
+      <LogsHttpSummary
+        http={data?.summary?.http}
+        query={query}
+        onSearch={onQuery}
+        loading={loading}
+      />
       <div className="logs-toolbar">
         <Periods days={days} onChange={onDays} />
         <SelectField

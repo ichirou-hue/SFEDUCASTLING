@@ -983,3 +983,34 @@ export async function fetchAdminAiOverview({
   const { data } = await api.get("/api/admin/ai", { params });
   return data;
 }
+
+// === Админ: справочники паззлов и дебютов (JSON) ===
+export async function fetchAdminCatalogs() {
+  const { data } = await api.get("/api/admin/catalogs");
+  return data;
+}
+
+export async function validateAdminCatalog(kind, file) {
+  const form = new FormData();
+  form.append("file", file);
+  const { data } = await api.post(
+    `/api/admin/catalogs/${encodeURIComponent(kind)}/validate`,
+    form,
+  );
+  return data;
+}
+
+export async function uploadAdminCatalog(kind, file) {
+  const form = new FormData();
+  form.append("file", file);
+  const { data } = await api.post(`/api/admin/catalogs/${encodeURIComponent(kind)}`, form);
+  return data;
+}
+
+export async function downloadAdminCatalog(kind) {
+  const { data } = await api.get(
+    `/api/admin/catalogs/${encodeURIComponent(kind)}/download`,
+    { responseType: "blob" },
+  );
+  return data;
+}

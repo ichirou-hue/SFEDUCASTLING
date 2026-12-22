@@ -157,6 +157,21 @@ function appLogsFixture() {
       },
     ],
     pagination: { total: 1, limit: 50, offset: 0, has_more: false },
+    summary: {
+      by_level: { DEBUG: 0, INFO: 3, WARNING: 2, ERROR: 1, CRITICAL: 0 },
+      total: 6,
+      http: {
+        requests: 6,
+        by_class: { '4xx': 3, '5xx': 2 },
+        by_status: { 200: 1, 403: 2, 429: 1, 500: 1, 503: 1 },
+        endpoints: [
+          { status: 403, method: 'GET', path: '/api/admin/users', count: 2, last_at: '2026-03-03T10:00:00Z' },
+          { status: 503, method: 'POST', path: '/api/maia-move', count: 1, last_at: '2026-03-03T09:50:00Z' },
+          { status: 429, method: 'POST', path: '/api/auth/login', count: 1, last_at: '2026-03-03T09:40:00Z' },
+        ],
+        pairs: 4,
+      },
+    },
   };
 }
 
@@ -202,9 +217,72 @@ function aiFixture() {
   };
 }
 
+function catalogsFixture() {
+  return {
+    catalogs: [
+      {
+        kind: 'puzzles',
+        label: 'Паззлы (тактика)',
+        filename: 'puzzles.json',
+        hint: 'Массив «puzzles»: id, fen, moves (UCI через пробел), rating, themes.',
+        loaded: true,
+        count: 2918,
+        source: 'Lichess Puzzles',
+        file_exists: true,
+        size_bytes: 746570,
+        modified_at: '2026-03-01T10:00:00Z',
+        backups: [],
+        limits: { max_bytes: 32 * 1024 * 1024, accepted: 'JSON (.json)' },
+      },
+      {
+        kind: 'openings',
+        label: 'Дебюты',
+        filename: 'openings.json',
+        hint: 'Массив «openings»: eco, name, pgn, moves (UCI), fens.',
+        loaded: true,
+        count: 3810,
+        source: 'lichess-org/chess-openings',
+        file_exists: true,
+        size_bytes: 3179842,
+        modified_at: '2026-02-20T09:30:00Z',
+        backups: [
+          {
+            filename: 'openings-20260220-093000.json',
+            size_bytes: 3100000,
+            modified_at: '2026-02-20T09:30:00Z',
+          },
+        ],
+        limits: { max_bytes: 32 * 1024 * 1024, accepted: 'JSON (.json)' },
+      },
+    ],
+  };
+}
+
+function catalogReport(kind, valid) {
+  if (!valid) {
+    return {
+      kind,
+      valid: false,
+      error_count: 2,
+      errors: ['#1 (p1): нелегальный ход', '#2: некорректный FEN'],
+      stats: { count: 2 },
+      examples: [],
+    };
+  }
+  return {
+    kind,
+    valid: true,
+    error_count: 0,
+    errors: [],
+    stats: { count: 2, min_rating: 800, max_rating: 1500, themes: 5 },
+    examples: [{ id: 'p1', rating: 800, themes: ['mate'] }],
+  };
+}
+
 async function mockAdminApi(page, { siteDocuments = SITE_DOCUMENT_SLOTS } = {}) {
   const requests = [];
   let uploads = 0;
+  let catalogApplies = 0;
 
   await page.route('**/api/**', async (route) => {
     const request = route.request();
@@ -240,6 +318,27 @@ async function mockAdminApi(page, { siteDocuments = SITE_DOCUMENT_SLOTS } = {}) 
     }
     if (path === '/api/admin/analytics') return json(analyticsFixture());
     if (path === '/api/admin/database') return json(databaseFixture(Number(url.searchParams.get('days') || 30)));
+    if (path === '/api/admin/catalogs' && request.method() === 'GET') return json(catalogsFixture());
+    if (/^\/api\/admin\/catalogs\/[^/]+\/validate$/.test(path) && request.method() === 'POST') {
+      const kind = path.split('/')[4];
+      const body = request.postDataBuffer()?.toString('utf8') || '';
+      const valid = !body.includes('INVALID_MARKER');
+      const label = kind === 'puzzles' ? 'Паззлы (тактика)' : 'Дебюты';
+      return json({ kind, label, report: catalogReport(kind, valid) });
+    }
+    if (/^\/api\/admin\/catalogs\/[^/]+$/.test(path) && request.method() === 'POST') {
+      catalogApplies += 1;
+      const kind = path.split('/')[4];
+      return json({
+        catalog: catalogsFixture().catalogs.find((item) => item.kind === kind),
+        report: catalogReport(kind, true),
+        backup: `${kind}-20260303-120000.json`,
+        uploaded_filename: `${kind}.json`,
+      });
+    }
+    if (/^\/api\/admin\/catalogs\/[^/]+\/download$/.test(path) && request.method() === 'GET') {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{"puzzles":[]}' });
+    }
     if (path === '/api/admin/logs/app') return json(appLogsFixture());
     if (path === '/api/admin/logs/audit') return json(auditFixture());
     if (path === '/api/admin/ai') return json(aiFixture());
@@ -247,7 +346,7 @@ async function mockAdminApi(page, { siteDocuments = SITE_DOCUMENT_SLOTS } = {}) 
     return json({ detail: 'Not mocked' }, 404);
   });
 
-  return { requests, uploads: () => uploads };
+  return { requests, uploads: () => uploads, catalogApplies: () => catalogApplies };
 }
 
 // Interceptor обновляет access заранее, если JWT истёк/без exp, - нужен валидный на вид токен.
@@ -334,6 +433,64 @@ test('admin database period switch requests the chosen window', async ({ page })
   expect(dbRequest?.query.days).toBe('7');
 });
 
+test('catalogs live in database panel and validate JSON before applying', async ({ page }) => {
+  await seedAdminSession(page);
+  const api = await mockAdminApi(page);
+
+  await page.goto('/admin/database');
+  await expect(page.getByRole('heading', { name: 'Справочники вне БД' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Справочники', exact: true })).toHaveCount(0);
+  await expect(page.getByText('Паззлы (тактика)')).toBeVisible();
+  await expect(page.getByText('openings-20260220-093000.json')).toBeVisible();
+
+  const puzzleInput = page.locator('#admin-catalog-puzzles');
+  const validFile = {
+    name: 'puzzles.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ puzzles: [] })),
+  };
+
+  await puzzleInput.setInputFiles(validFile);
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('Проверка пройдена: 2 записей.');
+  await expect(dialog).toContainText('p1 · 800 · mate');
+  expect(api.catalogApplies()).toBe(0);
+
+  await dialog.getByRole('button', { name: 'Отмена' }).click();
+  await expect(dialog).toBeHidden();
+  expect(api.catalogApplies()).toBe(0);
+
+  await puzzleInput.setInputFiles(validFile);
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Применить' }).click();
+  await expect(page.getByRole('alertdialog')).toBeHidden();
+  expect(api.catalogApplies()).toBe(1);
+
+  const invalidFile = {
+    name: 'bad.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('INVALID_MARKER'),
+  };
+  await puzzleInput.setInputFiles(invalidFile);
+  const invalidDialog = page.getByRole('alertdialog');
+  await expect(invalidDialog).toBeVisible();
+  await expect(invalidDialog).toContainText('Файл не будет применён: найдено ошибок — 2.');
+  await expect(invalidDialog.getByRole('button', { name: 'Применить' })).toHaveCount(0);
+  await invalidDialog.getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await expect(invalidDialog).toBeHidden();
+  expect(api.catalogApplies()).toBe(1);
+});
+
+test('legacy catalogs URL redirects to the database panel', async ({ page }) => {
+  await seedAdminSession(page);
+  await mockAdminApi(page);
+
+  await page.goto('/admin/catalogs');
+  await expect(page).toHaveURL(/\/admin\/database$/);
+  await expect(page.getByRole('heading', { name: 'База данных', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Справочники вне БД' })).toBeVisible();
+});
+
 test('replacing an uploaded site PDF asks for confirmation first', async ({ page }) => {
   await seedAdminSession(page);
   const siteDocuments = SITE_DOCUMENT_SLOTS.map((item) =>
@@ -372,6 +529,72 @@ test('replacing an uploaded site PDF asks for confirmation first', async ({ page
   await page.getByRole('alertdialog').getByRole('button', { name: 'Заменить PDF' }).click();
   await expect(page.getByRole('alertdialog')).toBeHidden();
   expect(api.uploads()).toBe(1);
+});
+
+test('server log summary blocks show counts and filter by level', async ({ page }) => {
+  await seedAdminSession(page);
+  const api = await mockAdminApi(page);
+
+  await page.goto('/admin/logs');
+  const summary = page.locator('.logs-summary');
+  await expect(summary).toBeVisible();
+  await expect(summary.locator('.logs-summary__card--total')).toContainText('6');
+  await expect(summary.locator('.logs-summary__card--info')).toContainText('3');
+  await expect(summary.locator('.logs-summary__card--warning')).toContainText('2');
+  await expect(summary.locator('.logs-summary__card--error')).toContainText('1');
+  await expect(summary.locator('.logs-summary__card--critical')).toContainText('0');
+  await expect(summary.locator('.logs-summary__card--total')).toHaveAttribute('aria-pressed', 'true');
+
+  const errorCard = summary.locator('.logs-summary__card--error');
+  await errorCard.click();
+  await expect(errorCard).toHaveAttribute('aria-pressed', 'true');
+  await expect(summary.locator('.logs-summary__card--total')).toHaveAttribute('aria-pressed', 'false');
+  await expect
+    .poll(() => api.requests.filter((item) => item.path === '/api/admin/logs/app').pop()?.query.level)
+    .toBe('ERROR');
+
+  await errorCard.click();
+  await expect(errorCard).toHaveAttribute('aria-pressed', 'false');
+  await expect(summary.locator('.logs-summary__card--total')).toHaveAttribute('aria-pressed', 'true');
+  await expect
+    .poll(() => api.requests.filter((item) => item.path === '/api/admin/logs/app').pop()?.query.level)
+    .toBeUndefined();
+});
+
+test('server HTTP summary shows error classes, endpoints and filters search', async ({ page }) => {
+  await seedAdminSession(page);
+  const api = await mockAdminApi(page);
+
+  await page.goto('/admin/logs');
+  const card = page.locator('.logs-http');
+  await expect(card).toBeVisible();
+  const chips = card.locator('.logs-http__chips');
+  await expect(chips).toContainText('запросов: 6');
+  await expect(chips).toContainText('4xx: 3');
+  await expect(chips).toContainText('5xx: 2');
+  await expect(card).toContainText('И ещё 1 пар «код + эндпоинт».');
+
+  const rows = card.locator('.logs-http__row');
+  await expect(rows).toHaveCount(3);
+  const topRow = rows.first();
+  await expect(topRow).toContainText('403');
+  await expect(topRow).toContainText('GET /api/admin/users');
+  await expect(topRow).toContainText('×2');
+
+  const searchInput = page.locator('.logs-toolbar .logs-input');
+  await topRow.click();
+  await expect(topRow).toHaveAttribute('aria-pressed', 'true');
+  await expect(searchInput).toHaveValue('/api/admin/users');
+  await expect
+    .poll(() => api.requests.filter((item) => item.path === '/api/admin/logs/app').pop()?.query.q)
+    .toBe('/api/admin/users');
+
+  await topRow.click();
+  await expect(topRow).toHaveAttribute('aria-pressed', 'false');
+  await expect(searchInput).toHaveValue('');
+  await expect
+    .poll(() => api.requests.filter((item) => item.path === '/api/admin/logs/app').pop()?.query.q)
+    .toBeUndefined();
 });
 
 test('audit log tab is switchable from the keyboard', async ({ page }) => {

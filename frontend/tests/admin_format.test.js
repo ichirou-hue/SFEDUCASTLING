@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { adminErrorMessage, formatAdminDateTime } from "../src/adminFormat.js";
+import { adminErrorMessage, adminNumberFormat, formatAdminBytes, formatAdminDateTime } from "../src/adminFormat.js";
 
 test("adminErrorMessage unwraps string detail and hides 422 arrays", () => {
   const detailError = { response: { status: 422, data: { detail: "Некорректное значение" } } };
@@ -30,4 +30,12 @@ test("formatAdminDateTime renders empty and broken values as dash", () => {
   assert.equal(formatAdminDateTime(null), "—");
   assert.equal(formatAdminDateTime("not-a-date"), "—");
   assert.match(formatAdminDateTime("2026-01-02T03:04:05Z", { seconds: true }), /2026/);
+});
+
+test("formatAdminBytes renders sizes and guards bad values", () => {
+  assert.equal(formatAdminBytes(null), "—");
+  assert.equal(formatAdminBytes("nope"), "—");
+  assert.equal(formatAdminBytes(512), "512 Б");
+  assert.equal(formatAdminBytes(2048), "2.0 КБ");
+  assert.equal(formatAdminBytes(32 * 1024 * 1024), "32 МБ");
 });

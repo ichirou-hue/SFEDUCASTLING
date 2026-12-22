@@ -72,6 +72,220 @@
   box-shadow: 0 3px 10px rgba(0, 0, 0, .18);
 }
 
+/* ===== Сводка по уровням журнала сервера ===== */
+
+.admin-page .logs-summary {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.admin-page .logs-summary__card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding: 11px 14px;
+  border: 1px solid var(--adm-border);
+  border-radius: 14px;
+  background: var(--adm-surface);
+  box-shadow: var(--adm-shadow);
+  color: var(--adm-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease;
+}
+
+.admin-page .logs-summary__card:hover {
+  border-color: var(--adm-focus);
+}
+
+.admin-page .logs-summary__card--active {
+  border-color: var(--adm-accent);
+  background: var(--adm-soft);
+  box-shadow: inset 0 0 0 1px var(--adm-accent);
+}
+
+.admin-page .logs-summary__label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: var(--adm-muted);
+}
+
+.admin-page .logs-summary__value {
+  font-size: 22px;
+  font-weight: 750;
+  line-height: 1.1;
+  color: var(--adm-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-page .logs-summary__card--warning .logs-summary__value {
+  color: var(--adm-badge-ink);
+}
+
+.admin-page .logs-summary__card--error .logs-summary__value,
+.admin-page .logs-summary__card--critical .logs-summary__value {
+  color: var(--adm-danger);
+}
+
+/* ===== HTTP-сводка (коды ответов из access-лога) ===== */
+
+.admin-page .logs-http {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--adm-border);
+  border-radius: 18px;
+  background: var(--adm-surface);
+  box-shadow: var(--adm-shadow);
+}
+
+.admin-page .logs-http__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.admin-page .logs-http__head h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  line-height: 1.35;
+  color: var(--adm-ink);
+}
+
+.admin-page .logs-http__head p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--adm-muted);
+}
+
+.admin-page .logs-http__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-page .logs-http__chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border: 1px solid var(--adm-border);
+  border-radius: 999px;
+  background: var(--adm-soft);
+  color: var(--adm-muted);
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.admin-page .logs-http__chip--4xx {
+  border-color: var(--adm-badge-border);
+  background: var(--adm-badge-bg);
+  color: var(--adm-badge-ink);
+}
+
+.admin-page .logs-http__chip--5xx {
+  border-color: var(--adm-danger);
+  background: var(--adm-danger-soft);
+  color: var(--adm-danger);
+}
+
+.admin-page .logs-http__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-page .logs-http__row {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 11px;
+  border: 1px solid var(--adm-border);
+  border-radius: 11px;
+  background: var(--adm-soft);
+  color: var(--adm-ink);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease;
+}
+
+.admin-page .logs-http__row:hover {
+  border-color: var(--adm-focus);
+}
+
+.admin-page .logs-http__row--active {
+  border-color: var(--adm-accent);
+  background: var(--adm-surface);
+  box-shadow: inset 0 0 0 1px var(--adm-accent);
+}
+
+.admin-page .logs-http__code {
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  color: var(--adm-badge-ink);
+}
+
+.admin-page .logs-http__row--5xx .logs-http__code {
+  color: var(--adm-danger);
+}
+
+.admin-page .logs-http__endpoint {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--adm-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-page .logs-http__count {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--adm-ink);
+  white-space: nowrap;
+}
+
+.admin-page .logs-http__time {
+  color: var(--adm-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.admin-page .logs-http__more {
+  margin: 0;
+  color: var(--adm-muted);
+  font-size: 12px;
+}
+
+.admin-page .logs-http__ok {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--adm-soft);
+  color: var(--adm-muted);
+  font-size: 12.5px;
+}
+
 .admin-page .logs-toolbar {
   display: flex;
   align-items: flex-end;
@@ -448,7 +662,30 @@
   border: 0;
 }
 
+@media (max-width: 980px) {
+  .admin-page .logs-summary {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 720px) {
+  .admin-page .logs-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-page .logs-http {
+    padding: 14px;
+  }
+
+  .admin-page .logs-http__row {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+  }
+
+  .admin-page .logs-http__time {
+    grid-column: 2 / -1;
+    font-size: 11px;
+  }
+
   .admin-page .logs-field {
     flex: 1 1 100%;
   }
@@ -478,5 +715,12 @@
   .admin-page .logs-pagination {
     flex-wrap: wrap;
     justify-content: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-page .logs-summary__card,
+  .admin-page .logs-http__row {
+    transition: none;
   }
 }
