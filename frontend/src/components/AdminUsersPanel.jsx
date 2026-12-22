@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   fetchAdminUser,
   fetchAdminUserStats,
@@ -731,6 +731,13 @@ export default function AdminUsersPanel({ user, onUserChange }) {
                               С нами с {formatDate(detailUser.created_at)}
                               {monthsWithUs(detailUser.created_at)}
                             </div>
+                            <Link
+                              className="admin-btn admin-chat-link"
+                              to={`/admin/chats?user=${detailUser.id}`}
+                              title="Открыть историю общения пользователя с ИИ-ассистентом"
+                            >
+                              История чата с ИИ
+                            </Link>
                           </div>
                         </div>
 

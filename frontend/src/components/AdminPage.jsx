@@ -6,6 +6,7 @@ import "./AdminPage.css";
  * Layout админки: табы секций + место для активной секции.
  * Сами секции подключаются вложенными роутами в app.jsx:
  *   /admin             -> AdminUsersPanel (index)
+ *   /admin/chats       -> AdminChatsPanel
  *   /admin/documents   -> AdminDocumentsPanel
  *   /admin/analytics   -> AdminAnalyticsPanel
  *   /admin/database    -> AdminDatabasePanel
@@ -16,6 +17,7 @@ import "./AdminPage.css";
 
 const ADMIN_SECTIONS = [
   { to: "/admin", label: "Пользователи", end: true },
+  { to: "/admin/chats", label: "Чаты" },
   { to: "/admin/documents", label: "Внутренние документы" },
   { to: "/admin/analytics", label: "Аналитика" },
   { to: "/admin/database", label: "База данных" },

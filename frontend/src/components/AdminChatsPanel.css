@@ -1,0 +1,469 @@
+/* GigaChess. Вкладка «Чаты» в админке: история общения с ИИ.
+ * Токены --adm-* определены на .admin-page (см. AdminPage.css). */
+
+.admin-page .chats-layout {
+  display: grid;
+  grid-template-columns: minmax(250px, 310px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  margin-bottom: 34px;
+}
+
+/* ===== Левая колонка: пользователи с историей ===== */
+
+.admin-page .chats-users {
+  position: sticky;
+  top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: calc(100vh - 60px);
+  padding: 16px 14px;
+  overflow: hidden;
+}
+
+.admin-page .chats-users__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.admin-page .chats-users__head h2 {
+  margin: 0 0 3px;
+  font-size: 16px;
+  line-height: 1.2;
+  color: var(--adm-ink);
+}
+
+.admin-page .chats-users__hint {
+  display: block;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--adm-muted);
+}
+
+.admin-page .chats-users__search {
+  flex: none;
+  min-width: 0;
+  width: 100%;
+}
+
+.admin-page .chats-users__list {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 -4px;
+  padding: 0 4px;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: thin;
+}
+
+.admin-page .chats-users__anon {
+  flex: none;
+  padding-top: 8px;
+  border-top: 1px solid var(--adm-border);
+}
+
+.admin-page .chats-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 9px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--adm-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.admin-page .chats-user:hover {
+  background: var(--adm-soft);
+}
+
+.admin-page .chats-user--active,
+.admin-page .chats-user--active:hover {
+  border-color: color-mix(in srgb, var(--adm-accent) 55%, transparent);
+  background: var(--adm-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--adm-accent) 35%, transparent);
+}
+
+.admin-page .chats-user__avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--adm-border);
+  border-radius: 10px;
+  background: var(--adm-surface-secondary);
+  color: var(--adm-icon);
+  font-size: 16px;
+  line-height: 1;
+}
+
+.admin-page .chats-user__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.admin-page .chats-user__login {
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-page .chats-user__meta {
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--adm-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-page .chats-user__count {
+  flex: none;
+  min-width: 26px;
+  padding: 3px 7px;
+  border: 1px solid var(--adm-border);
+  border-radius: 999px;
+  background: var(--adm-soft);
+  color: var(--adm-muted);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.admin-page .chats-user--active .chats-user__count {
+  border-color: color-mix(in srgb, var(--adm-accent) 40%, transparent);
+  color: var(--adm-ink);
+}
+
+.admin-page .chats-link-btn {
+  flex: none;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--adm-accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.admin-page .chats-link-btn:hover:not(:disabled) {
+  color: var(--adm-accent-hover);
+}
+
+.admin-page .chats-link-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* ===== Правая колонка: шапка и переписка ===== */
+
+.admin-page .chats-thread-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.admin-page .chats-head {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 18px;
+}
+
+.admin-page .chats-head__title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.admin-page .chats-head__avatar {
+  flex-basis: 42px;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  font-size: 22px;
+}
+
+.admin-page .chats-head__title > div {
+  min-width: 0;
+}
+
+.admin-page .chats-head__title h2 {
+  margin: 0 0 3px;
+  font-size: 22px;
+  line-height: 1.15;
+  color: var(--adm-ink);
+  overflow-wrap: anywhere;
+}
+
+.admin-page .chats-head__title p {
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.admin-page .chats-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.admin-page .chats-stats .admin-stat__value {
+  white-space: normal;
+}
+
+.admin-page .chats-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-page .chats-toolbar__search {
+  flex: 1 1 220px;
+  min-width: 160px;
+}
+
+.admin-page .chats-error {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--adm-danger) 30%, transparent);
+  border-radius: 14px;
+  background: var(--adm-danger-soft);
+  color: var(--adm-danger);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.admin-page .chats-thread {
+  padding: 18px 20px;
+}
+
+.admin-page .chats-thread[aria-busy="true"] {
+  opacity: 0.82;
+}
+
+.admin-page .chats-thread__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 14px;
+}
+
+.admin-page .chats-thread__head h3 {
+  margin: 0;
+  font-size: 17px;
+  color: var(--adm-ink);
+}
+
+.admin-page .chats-found {
+  flex: none;
+  padding: 5px 10px;
+  border: 1px solid var(--adm-border);
+  border-radius: 999px;
+  background: var(--adm-soft);
+  color: var(--adm-muted);
+  font-size: 11.5px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.admin-page .chats-empty-note {
+  margin: 0;
+  padding: 22px 14px;
+  border: 1px dashed var(--adm-border);
+  border-radius: 12px;
+  color: var(--adm-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.admin-page .chats-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  margin-bottom: 14px;
+}
+
+.admin-page .chats-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-page .chats-message {
+  max-width: min(720px, 84%);
+  padding: 10px 14px 11px;
+  border: 1px solid var(--adm-border);
+  border-radius: 14px;
+  background: var(--adm-soft);
+}
+
+.admin-page .chats-message--user {
+  align-self: flex-end;
+  border-color: color-mix(in srgb, var(--adm-accent) 32%, transparent);
+  border-bottom-right-radius: 5px;
+  background: color-mix(in srgb, var(--adm-accent) 12%, var(--adm-surface-secondary));
+}
+
+.admin-page .chats-message--assistant {
+  align-self: flex-start;
+  border-bottom-left-radius: 5px;
+}
+
+.admin-page .chats-message__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 5px;
+  font-size: 11px;
+}
+
+.admin-page .chats-message__author {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--adm-muted);
+}
+
+.admin-page .chats-message--user .chats-message__author {
+  color: var(--adm-accent);
+}
+
+.admin-page .chats-message__time {
+  flex: none;
+  color: var(--adm-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.admin-page .chats-message__text {
+  color: var(--adm-ink);
+  font-size: 13.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ===== Скелетоны загрузки ===== */
+
+.admin-page .chats-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.admin-page .chats-skeleton__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 6px;
+}
+
+.admin-page .chats-skeleton__lines {
+  flex: 1;
+  min-width: 0;
+}
+
+.admin-page .chats-messages--skeleton {
+  gap: 12px;
+}
+
+.admin-page .chats-bubble-skeleton {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+  border: 1px solid var(--adm-border);
+  border-radius: 14px;
+  background: var(--adm-soft);
+}
+
+.admin-page .chats-bubble-skeleton--left {
+  align-self: flex-start;
+  width: 62%;
+}
+
+.admin-page .chats-bubble-skeleton--right {
+  align-self: flex-end;
+  width: 54%;
+}
+
+/* ===== Фокус и адаптив ===== */
+
+.admin-page .chats-layout :where(button, input, a):focus-visible {
+  outline: 3px solid var(--adm-focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 920px) {
+  .admin-page .chats-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-page .chats-users {
+    position: static;
+    max-height: none;
+  }
+
+  .admin-page .chats-users__list {
+    max-height: 300px;
+  }
+
+  .admin-page .chats-message {
+    max-width: 92%;
+  }
+}
+
+@media (max-width: 640px) {
+  .admin-page .chats-head {
+    padding: 14px;
+  }
+
+  .admin-page .chats-thread {
+    padding: 14px;
+  }
+
+  .admin-page .chats-message {
+    max-width: 100%;
+  }
+
+  .admin-page .chats-toolbar__search {
+    flex-basis: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-page .chats-user {
+    transition: none;
+  }
+}

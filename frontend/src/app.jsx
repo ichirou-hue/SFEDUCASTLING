@@ -20,6 +20,7 @@ import UserProfilePage from "./components/UserProfilePage.jsx";
 import GigacoinShopPage from "./components/GigacoinShopPage.jsx";
 import AdminPage from "./components/AdminPage.jsx";
 import AdminUsersPanel from "./components/AdminUsersPanel.jsx";
+import AdminChatsPanel from "./components/AdminChatsPanel.jsx";
 import AdminDocumentsPanel from "./components/AdminDocumentsPanel.jsx";
 import AdminAnalyticsPanel from "./components/AdminAnalyticsPanel.jsx";
 import AdminDatabasePanel from "./components/AdminDatabasePanel.jsx";
@@ -645,6 +646,7 @@ export default function App() {
           }
         >
           <Route index element={<AdminUsersPanel user={user} onUserChange={setUser} />} />
+          <Route path="chats" element={<AdminChatsPanel />} />
           <Route path="documents" element={<AdminDocumentsPanel />} />
           <Route path="analytics" element={<AdminAnalyticsPanel />} />
           <Route path="database" element={<AdminDatabasePanel />} />

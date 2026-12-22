@@ -436,6 +436,47 @@ export async function fetchAdminUserStats(userId) {
   return data;
 }
 
+// === Админ: история общения пользователей с ИИ-ассистентом ===
+
+export async function fetchAdminChatUsers() {
+  const { data } = await api.get("/api/admin/chat/users");
+  return data;
+}
+
+export async function fetchAdminUserChat(userId, { limit = 50, offset = 0, search } = {}) {
+  const params = { limit, offset };
+  if (search) params.search = search;
+  const { data } = await api.get(`/api/admin/users/${encodeURIComponent(userId)}/chat`, { params });
+  return data;
+}
+
+export async function fetchAdminAnonymousChat({ limit = 50, offset = 0, search } = {}) {
+  const params = { limit, offset };
+  if (search) params.search = search;
+  const { data } = await api.get("/api/admin/chat/anonymous", { params });
+  return data;
+}
+
+export async function downloadAdminUserChat(userId, { search } = {}) {
+  const params = {};
+  if (search) params.search = search;
+  const { data } = await api.get(`/api/admin/users/${encodeURIComponent(userId)}/chat/export`, {
+    params,
+    responseType: "blob",
+  });
+  return data;
+}
+
+export async function downloadAdminAnonymousChat({ search } = {}) {
+  const params = {};
+  if (search) params.search = search;
+  const { data } = await api.get("/api/admin/chat/anonymous/export", {
+    params,
+    responseType: "blob",
+  });
+  return data;
+}
+
 export async function updateUserRole(userId, role) {
   const { data } = await api.patch(`/api/auth/admin/users/${userId}/role`, { role });
   return data;

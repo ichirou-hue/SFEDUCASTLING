@@ -843,6 +843,13 @@
   color: var(--adm-muted);
 }
 
+/* Ссылка из карточки пользователя в раздел «Чаты» (выглядит как кнопка). */
+.admin-chat-link {
+  width: fit-content;
+  margin-top: 10px;
+  text-decoration: none;
+}
+
 .admin-player-metrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

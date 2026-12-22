@@ -252,6 +252,98 @@ function aiFixture() {
   };
 }
 
+const CHAT_USERS_FIXTURE = {
+  users: [
+    {
+      id: 2,
+      login: 'learner1',
+      nickname: 'learner1',
+      role: 'learner',
+      is_admin: false,
+      messages: 3,
+      last_message_at: '2026-03-03T11:05:00Z',
+    },
+    {
+      id: 1,
+      login: 'admin',
+      nickname: 'admin',
+      role: 'admin',
+      is_admin: true,
+      messages: 1,
+      last_message_at: '2026-03-01T09:00:00Z',
+    },
+  ],
+  anonymous: { messages: 2, last_message_at: '2026-03-02T08:00:00Z' },
+};
+
+const CHAT_MESSAGES_BY_USER = {
+  2: [
+    {
+      id: 1,
+      role: 'user',
+      role_label: 'Пользователь',
+      text: 'Как играть белым?',
+      created_at: '2026-03-03T11:00:00Z',
+    },
+    {
+      id: 2,
+      role: 'assistant',
+      role_label: 'Ассистент',
+      text: 'Развивай фигуры и контролируй центр.',
+      created_at: '2026-03-03T11:01:00Z',
+    },
+    {
+      id: 3,
+      role: 'user',
+      role_label: 'Пользователь',
+      text: '100% точность?',
+      created_at: '2026-03-03T11:05:00Z',
+    },
+  ],
+  1: [
+    {
+      id: 4,
+      role: 'assistant',
+      role_label: 'Ассистент',
+      text: 'Привет, администратор!',
+      created_at: '2026-03-01T09:00:00Z',
+    },
+  ],
+  guest: [
+    {
+      id: 5,
+      role: 'user',
+      role_label: 'Пользователь',
+      text: 'Гостевой вопрос про дебют',
+      created_at: '2026-03-02T07:58:00Z',
+    },
+    {
+      id: 6,
+      role: 'assistant',
+      role_label: 'Ассистент',
+      text: 'Гостевой ответ про дебют',
+      created_at: '2026-03-02T08:00:00Z',
+    },
+  ],
+};
+
+function chatHistoryFixture(user, allMessages, search = '') {
+  const query = String(search || '').trim().toLowerCase();
+  const messages = query
+    ? allMessages.filter((message) => message.text.toLowerCase().includes(query))
+    : allMessages;
+  return {
+    user,
+    messages,
+    summary: {
+      total: allMessages.length,
+      first_at: allMessages[0]?.created_at || null,
+      last_at: allMessages[allMessages.length - 1]?.created_at || null,
+    },
+    pagination: { limit: 50, offset: 0, total: messages.length, has_more: false },
+  };
+}
+
 function catalogsFixture() {
   return {
     catalogs: [
@@ -377,6 +469,32 @@ async function mockAdminApi(page, { siteDocuments = SITE_DOCUMENT_SLOTS } = {}) 
     if (path === '/api/admin/logs/app') return json(appLogsFixture());
     if (path === '/api/admin/logs/audit') return json(auditFixture());
     if (path === '/api/admin/ai') return json(aiFixture());
+    if (path === '/api/admin/chat/users') return json(CHAT_USERS_FIXTURE);
+    if (path === '/api/admin/chat/anonymous') {
+      return json(chatHistoryFixture(null, CHAT_MESSAGES_BY_USER.guest, url.searchParams.get('search') || ''));
+    }
+    if (path === '/api/admin/chat/anonymous/export') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'text/csv; charset=utf-8',
+        body: '\ufeffID;Время (UTC);Роль;Сообщение\r\n5;2026-03-02T07:58:00+00:00;Пользователь;Гостевой вопрос\r\n',
+      });
+    }
+    const chatMatch = path.match(/^\/api\/admin\/users\/(\d+)\/chat$/);
+    if (chatMatch) {
+      const userId = chatMatch[1];
+      const user = userId === '2' ? LEARNER : userId === '1' ? ADMIN_USER : null;
+      const messages = CHAT_MESSAGES_BY_USER[userId] || [];
+      return json(chatHistoryFixture(user, messages, url.searchParams.get('search') || ''));
+    }
+    const chatExportMatch = path.match(/^\/api\/admin\/users\/(\d+)\/chat\/export$/);
+    if (chatExportMatch) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'text/csv; charset=utf-8',
+        body: '\ufeffID;Время (UTC);Роль;Сообщение\r\n1;2026-03-03T11:00:00+00:00;Пользователь;Тест\r\n',
+      });
+    }
 
     return json({ detail: 'Not mocked' }, 404);
   });
@@ -401,6 +519,7 @@ async function seedAdminSession(page) {
 
 const ADMIN_SECTIONS = [
   { path: '/admin?user=2', heading: 'Пользователи', extra: 'PvP-статистика' },
+  { path: '/admin/chats', heading: 'Чаты с ИИ', extra: 'Кому писали' },
   { path: '/admin/documents', heading: 'Внутренние документы', extra: 'Библиотека документов' },
   { path: '/admin/analytics', heading: 'Аналитика платформы', extra: 'Активность по месяцам' },
   { path: '/admin/database', heading: 'База данных', extra: 'Динамика за 30 дней' },
@@ -671,4 +790,54 @@ test('audit log tab is switchable from the keyboard', async ({ page }) => {
   await expect(auditTab).toHaveAttribute('aria-selected', 'true');
   await expect(auditTab).toBeFocused();
   await expect(page.getByRole('heading', { name: 'Действия пользователей', exact: true })).toBeVisible();
+});
+
+test('chat history tab shows users, thread, search and exports CSV', async ({ page }) => {
+  await seedAdminSession(page);
+  const api = await mockAdminApi(page);
+
+  await page.goto('/admin/chats');
+  await expect(page.getByRole('heading', { name: 'Чаты с ИИ', exact: true })).toBeVisible();
+  await expect(page.locator('.chats-users .chats-user')).toHaveCount(3);
+  await expect(page.getByText('Выберите пользователя слева')).toBeVisible();
+
+  await page.locator('.chats-user', { hasText: 'learner1' }).click();
+  await expect(page).toHaveURL(/\/admin\/chats\?user=2$/);
+  await expect(page.locator('.chats-message')).toHaveCount(3);
+  await expect(page.locator('.chats-message--user').first()).toContainText('Как играть белым?');
+  await expect(page.locator('.chats-message--assistant')).toContainText('Развивай фигуры');
+  await expect(page.locator('.chats-found')).toContainText('Показано: 3 из 3');
+
+  const searchInput = page.getByLabel('Поиск по тексту сообщений');
+  await searchInput.fill('100%');
+  await expect
+    .poll(() => api.requests.filter((item) => item.path === '/api/admin/users/2/chat').pop()?.query.search)
+    .toBe('100%');
+  await expect(page.locator('.chats-message')).toHaveCount(1);
+  await expect(page.locator('.chats-message')).toContainText('100% точность?');
+
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Экспорт CSV' }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/^chat-learner1-\d{4}-\d{2}-\d{2}\.csv$/);
+  await expect
+    .poll(() => api.requests.filter((item) => item.path === '/api/admin/users/2/chat/export').pop()?.query.search)
+    .toBe('100%');
+
+  await page.locator('.chats-user', { hasText: 'Анонимные' }).click();
+  await expect(page).toHaveURL(/\/admin\/chats\?user=guest$/);
+  await expect(page.locator('.chats-message')).toHaveCount(2);
+  await expect(page.locator('.chats-message').first()).toContainText('Гостевой вопрос');
+});
+
+test('user card link opens chat history for that user', async ({ page }) => {
+  await seedAdminSession(page);
+  await mockAdminApi(page);
+
+  await page.goto('/admin?user=2');
+  const link = page.getByRole('link', { name: 'История чата с ИИ' });
+  await expect(link).toBeVisible();
+  await link.click();
+  await expect(page).toHaveURL(/\/admin\/chats\?user=2$/);
+  await expect(page.locator('.chats-message').first()).toContainText('Как играть белым?');
 });
