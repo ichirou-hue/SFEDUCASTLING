@@ -117,3 +117,68 @@
 @media (min-width: 900px) {
   .bt-layout.playing .bt-board { width: min(100%, max(435px, 100dvh - 335px)); justify-self: center; }
 }
+
+.bt-requirements {
+  display: grid;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid #ffffff24;
+}
+.bt-criteria, .bt-study {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+.bt-criteria strong { margin-right: auto; color: var(--bt-gold); }
+.bt-criteria span { font-size: 14px; color: var(--bt-sub); }
+.bt-criteria b { color: #f3fbf7; margin-left: 4px; }
+.bt-modules {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));
+  gap: 10px;
+}
+.bt-modules li > * {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  border: 1px solid #ffffff24;
+  border-radius: 12px;
+  padding: 12px 14px;
+  font-size: 14px;
+  color: inherit;
+  text-decoration: none;
+  background: #ffffff06;
+}
+.bt-modules a:hover { background: #ffffff0f; border-color: var(--bt-mint); }
+.bt-modules b, .bt-modules a small:last-child { color: var(--bt-mint); }
+.bt-modules small { color: var(--bt-sub); font-size: 12px; }
+.bt-modules .passed > div { background: #8fe1bd0c; }
+.bt-meter { grid-column: 1/-1; height: 5px; background: #ffffff20; border-radius: 5px; }
+.bt-meter i { display: block; height: 100%; background: var(--bt-mint); border-radius: inherit; }
+.bt-study p { flex-basis: 100%; }
+.bt-study a {
+  flex: 1 1 200px;
+  padding: 12px;
+  border-radius: 12px;
+  color: #112a21;
+  background: var(--bt-mint);
+  font-weight: 650;
+  text-align: center;
+  text-decoration: none;
+}
+.bt-requirements a:focus-visible { outline: 3px solid var(--bt-gold); outline-offset: 3px; }
+@container (max-width: 520px) {
+  .bt-criteria strong { flex-basis: 100%; }
+  .bt-study button { width: 100%; }
+}
+@media (max-width: 800px) {
+  .bt-requirements a, .bt-study button, .bt-panel .bt-action {
+    scroll-margin-bottom: calc(90px + env(safe-area-inset-bottom));
+  }
+}

@@ -17,6 +17,7 @@ from backend.services.band_tournament import (
     CUPS, MAX_BAND, START_RATING, BotUnavailable, InvalidMove, advance, band_index, play_turn,
 )
 from backend.services.rating import INITIAL_RD
+from backend.services.tournament_training import final_access
 
 router = APIRouter(prefix="/api/band-tournament", tags=["band-tournament"])
 
@@ -34,14 +35,19 @@ def empty(user_id: int) -> BandTournament:
     return BandTournament(user_id=user_id, stage=0, active=False, version=0, moves=[])
 
 
-def snapshot(row: BandTournament, user: User) -> dict:
+def check_final(access: dict) -> None:
+    if access["wins"] == access["wins_required"] and not access["unlocked"]:
+        raise HTTPException(403, "Заверши учебные модули текущей корзины, чтобы сыграть финал.")
+
+
+def snapshot(row: BandTournament, user: User, access: dict | None) -> dict:
     i = band_index(user.elo)
     levels = CUPS[i] if i < MAX_BAND else ()
     return {
         "band": RATING_GROUPS[i]["id"], "name": RATING_GROUPS[i]["title"],
         "next_name": RATING_GROUPS[i + 1]["title"] if levels else None,
         "stage": row.stage, "version": row.version, "active": row.active,
-        "moves": row.moves, "levels": levels,
+        "moves": row.moves, "levels": levels, "final_access": access,
         "opponent_elo": levels[row.stage] if levels else None,
         "last_result": row.last_result, "last_level": row.last_level,
         "rating": user.elo or START_RATING, "complete": not levels,
@@ -76,11 +82,14 @@ async def locked(db: AsyncSession, user_id: int, version: int, active: bool):
     return row, user
 
 
-async def save(db: AsyncSession, row: BandTournament, user: User):
+async def save(db: AsyncSession, row: BandTournament, user: User, access: dict | None = None):
     uid, is_new = row.user_id, row.version == 0
     row.version += 1
-    response = snapshot(row, user)
     try:
+        if access is None:
+            with db.no_autoflush:
+                access = await final_access(db, user.id, band_index(user.elo), row.stage)
+        response = snapshot(row, user, access)
         await db.commit()
     except StaleDataError as exc:
         await db.rollback()
@@ -118,17 +127,22 @@ async def status(user: User = Depends(get_current_user), db: AsyncSession = Depe
         .outerjoin(BandTournament, BandTournament.user_id == User.id)
         .where(User.id == user.id).execution_options(populate_existing=True)
     )).one()
-    return snapshot(row or empty(player.id), player)
+    row = row or empty(player.id)
+    access = await final_access(db, player.id, band_index(player.elo), row.stage)
+    return snapshot(row, player, access)
 
 
 @router.post("/start")
 async def start(req: Action, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     row, player = await locked(db, user.id, req.version, False)
+    with db.no_autoflush:
+        access = await final_access(db, player.id, band_index(player.elo), row.stage)
+    check_final(access)
     row.active, row.moves, row.last_result, row.last_level = True, [], None, None
     if player.elo is None:
         player.elo = START_RATING
     player.skill_band = RATING_GROUPS[band_index(player.elo)]["id"]
-    return await save(db, row, player)
+    return await save(db, row, player, access)
 
 
 @router.post("/resign")
@@ -144,6 +158,9 @@ async def move(req: Play, user: User = Depends(get_current_user), db: AsyncSessi
     current = await db.get(BandTournament, uid)
     if not current or not current.active or current.version != req.version or band >= MAX_BAND:
         raise stale()
+    # Проверяем также финалы, начатые до обновления. Позиция сохраняется.
+    if current.stage == len(CUPS[band]) - 1:
+        check_final(await final_access(db, uid, band, current.stage))
     moves, level = list(current.moves), CUPS[band][current.stage]
     # Освобождаем подключение во время расчёта. Ответ применяем только к исходной позиции.
     await db.rollback()
@@ -156,7 +173,13 @@ async def move(req: Play, user: User = Depends(get_current_user), db: AsyncSessi
     row, player = await locked(db, uid, req.version, True)
     if band_index(player.elo) != band:
         raise stale()
+    # При расчёте хода транзакция отпускалась. Сверяем допуск перед записью
+    # под блокировкой игрока, до начисления рейтинга.
+    access = await final_access(db, uid, band, row.stage)
+    check_final(access)
     row.moves = turn.moves
     if turn.result is not None:
         await finish(db, row, player, turn.result)
-    return await save(db, row, player)
+        if turn.result == "win":
+            access = None  # Для нового этапа или корзины нужен новый снимок.
+    return await save(db, row, player, access)

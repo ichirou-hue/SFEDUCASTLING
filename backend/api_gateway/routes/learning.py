@@ -20,6 +20,7 @@ from backend.db.session import get_db
 from backend.models.game import Game
 from backend.models.band_tournament import BandTournament
 from backend.services.band_tournament import CUPS, MAX_BAND, START_RATING, band_index
+from backend.services.tournament_training import final_access
 from backend.models.gigacoin_event import GigacoinEvent
 from backend.models.level_test import LevelTest
 from backend.models.puzzle_attempt import PuzzleAttempt
@@ -795,6 +796,7 @@ async def learning_level_progress(
         **rating_band_progress(user.elo or START_RATING),
         "provisional": user.elo is None,
         "tournament": {"wins": wins, "total": total, "active": bool(row and row.active)},
+        "final_access": await final_access(db, user.id, band, wins),
     }
 
 

@@ -4,6 +4,7 @@ import { Chess } from "chess.js";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   checkTrainingTask,
+  fetchRatingBandProgress,
   fetchTrainingDue,
   fetchTrainingLesson,
   fetchTrainingModule,
@@ -416,6 +417,26 @@ export default function TrainingPage({ user, onRegister }) {
     }
     return map;
   }, [progress]);
+
+  const [finalInvite, setFinalInvite] = useState(null);
+  const moduleComplete = moduleProgressBySlug.get(selectedModule?.slug)?.completed;
+  useEffect(() => {
+    let cancelled = false;
+    setFinalInvite(null);
+    if (!userId || !moduleComplete) return;
+    fetchRatingBandProgress().then(({ final_access: access }) => {
+      if (!cancelled && access?.unlocked && access.modules.some(m => m.slug === selectedModule.slug)) {
+        setFinalInvite(access.elo);
+      }
+    }).catch(() => {}); // Доступ к урокам не зависит от загрузки турнира.
+    return () => { cancelled = true; };
+  }, [userId, selectedModule?.slug, moduleComplete]);
+
+  const finalButton = finalInvite && (
+    <button type="button" className="training-next-btn" onClick={() => navigate("/play?mode=tournament")}>
+      Финал открыт · Бот {finalInvite} Elo →
+    </button>
+  );
 
   // Просроченные повторения, разложенные по модулям: на карточке модуля
   // показываем красный «!» только там, где действительно есть что повторять.
@@ -1808,6 +1829,7 @@ export default function TrainingPage({ user, onRegister }) {
               </div>
             )}
             <p>{selectedModule.description}</p>
+            {finalButton}
           </div>
         </section>
 
@@ -2327,6 +2349,7 @@ export default function TrainingPage({ user, onRegister }) {
                 </div>
               )}
 
+              {taskResult?.correct && finalButton}
               {taskResult?.correct && taskIndex < visibleTasks.length - 1 && (
                 <button type="button" className="training-next-btn" onClick={nextTask}>
                   Следующее задание →

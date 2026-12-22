@@ -36,10 +36,20 @@ export default function RatingBandProgress({ compact = false, userId = null }) {
   const current = progress.current_band;
   const next = progress.next_band;
   const { wins = 0, total = 4, active } = progress.tournament || {};
+  const access = progress.final_access;
   const percent = total ? Math.round(wins * 100 / total) : 100;
   const label = next
     ? `Прогресс от уровня «${current.title}» до уровня «${next.title}»`
     : "Достигнут максимальный рейтинговый уровень";
+
+  let tournamentLabel;
+  if (access?.unlocked) {
+    tournamentLabel = `${active ? "Продолжить финал" : "Финал открыт"} · ${access.elo} Elo →`;
+  } else if (access && wins === access.wins_required) {
+    tournamentLabel = `Финал ${access.elo} Elo · Пройдено модулей ${access.completed}/${access.total} →`;
+  } else if (next) {
+    tournamentLabel = `${active ? "Продолжить турнир" : "Турнир"} за уровень «${next.title}» · ${wins} из ${total} побед →`;
+  }
 
   return (
     <section
@@ -71,7 +81,7 @@ export default function RatingBandProgress({ compact = false, userId = null }) {
       <div className="rating-band-progress__caption">
         {progress.is_max_band ? "Достигнут максимальный рейтинговый уровень" : (
           <Link to="/play?mode=tournament" style={{ color: "inherit" }}>
-            {active ? "Продолжить турнир" : "Турнир"} за уровень «{next.title}» · {wins} из {total} побед →
+            {tournamentLabel}
           </Link>
         )}
       </div>

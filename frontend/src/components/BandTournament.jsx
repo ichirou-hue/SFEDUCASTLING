@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { Chess } from "chess.js";
 import { bandTournamentApi, getAccessToken, getStoredUser } from "../api.js";
 import { formatApiError } from "../apiErrors.js";
@@ -17,6 +18,42 @@ const labels = {
   draw: "Ничья. Чтобы пройти дальше, выиграй повторную партию.",
   resigned: "Ты сдался. Можно повторить этот этап.",
 };
+
+function FinalRequirements({ access, onRefresh, busy }) {
+  const { modules, completed, total, wins, wins_required, elo, unlocked } = access;
+  const waiting = wins === wins_required && !unlocked;
+  const next = modules.find(m => !m.completed && m.tasks_total > 0);
+  return <section className="bt-requirements" aria-label="Условия выхода в финал">
+    <div className="bt-criteria">
+      <strong>{unlocked ? "Финал открыт" : "До финала"} · {elo} Elo</strong>
+      <span>Победы <b>{wins}/{wins_required}</b></span>
+      {total > 0 && <span>Модули <b>{completed}/{total}</b></span>}
+    </div>
+    {total > 0 && <ul className="bt-modules">{modules.map(m => {
+      const percent = m.tasks_total ? Math.floor(m.tasks_solved * 100 / m.tasks_total) : 0;
+      const label = <>
+        <span>{m.title}</span><b>{m.completed ? "✓ 100%" : m.tasks_total ? percent + "%" : "Нет заданий"}</b>
+        <span className="bt-meter" aria-hidden="true"><i style={{ width: percent + "%" }} /></span>
+        {m.tasks_total > 0 && <small>{m.tasks_solved} из {m.tasks_total} заданий</small>}
+        {m.tasks_total > 0 && !m.completed && <small>К урокам →</small>}
+      </>;
+      return <li key={m.slug} className={m.completed ? "passed" : ""}>
+        {m.tasks_total && !m.completed
+          ? <Link to={"/training?module=" + encodeURIComponent(m.slug)}>{label}</Link>
+          : <div>{label}</div>}
+      </li>;
+    })}</ul>}
+    {modules.some(m => !m.tasks_total) &&
+      <p role="status">Часть курса недоступна. Попроси администратора проверить загрузку заданий.</p>}
+    {waiting && <div className="bt-study">
+      <p>Заверши оставшиеся модули этой корзины. Все три победы сохранятся.</p>
+      {next && <Link to={"/training?module=" + encodeURIComponent(next.slug)}>
+        Продолжить обучение →
+      </Link>}
+      <button type="button" disabled={busy} onClick={onRefresh}>Обновить прогресс</button>
+    </div>}
+  </section>;
+}
 
 function Board({ game, lastMove, onMove, busy, flipped = false }) {
   const box = useRef(null);
@@ -164,13 +201,17 @@ export default function BandTournament({ onRegister }) {
     } catch (e) {
       if (!current()) return;
       setPreview(null);
-      if (action !== "status" && (e.response?.status === 409 || !e.response)) {
+      if (action !== "status" && ([403, 409].includes(e.response?.status) || !e.response)) {
         // Ответ мог потеряться после записи в БД. Не повторяем POST автоматически.
         try {
           const latest = await bandTournamentApi.status();
           if (!current()) return;
           setState(latest);
           updateProfile();
+          if (e.response?.status === 403) {
+            setError(formatApiError(e.response.data?.detail));
+            return;
+          }
           setError(latest.version === state.version
             ? "Действие не подтверждено. Позиция обновлена, попробуй ещё раз."
             : "Партия изменилась. Загружена актуальная позиция.");
@@ -195,6 +236,20 @@ export default function BandTournament({ onRegister }) {
     return () => { sequence.current += 1; inFlight.current = false; };
   }, [uid]);
 
+  // Ученик мог закончить курс в другой вкладке. Возвращаясь к турниру,
+  // заново получаем условия с сервера, даже если версия партии та же.
+  useEffect(() => {
+    if (!state?.final_access) return;
+    if (state.active && (state.stage !== state.final_access.wins_required || state.final_access.unlocked)) return;
+    const refresh = () => { if (!document.hidden) void send(); };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [state, uid]);
+
   const history = useMemo(() => {
     const game = new Chess();
     const moves = [];
@@ -210,11 +265,15 @@ export default function BandTournament({ onRegister }) {
   if (!getAccessToken()) return <section className="bt-root">
     <div className="bt-panel">
       <h1>Турнир за повышение</h1>
-      <p>Начни с рейтинга 500. Победи четырёх ботов, чтобы открыть любительский уровень.</p>
+      <p>Начни с рейтинга 500. Победи трёх соперников и пройди модули корзины, чтобы выйти в финал.</p>
       <button type="button" className="bt-action" onClick={onRegister}>Создать аккаунт</button>
     </div>
   </section>;
   const level = state?.opponent_elo ?? state?.levels[state.stage];
+  const access = state?.final_access;
+  const atFinal = Boolean(state?.levels.length && state.stage === state.levels.length - 1);
+  const blocked = atFinal && !access?.unlocked;
+  const playing = state?.active && !blocked;
   const last = state?.last_result;
   const title = state?.complete ? "Высший уровень открыт" : "Турнир за повышение";
   return <section className="bt-root" aria-busy={busy}>
@@ -228,7 +287,10 @@ export default function BandTournament({ onRegister }) {
         <div className="bt-rating"><span>Твой рейтинг</span><strong>{state.rating}</strong></div>
       </header>
       {!state.active && last && <p className="bt-notice" role="status">
-        {last === "promoted" ? `Финал выигран! Открыт уровень «${state.name}». Рейтинг — ${state.rating}.` : labels[last]}
+        {last === "promoted" ? `Финал выигран! Открыт уровень «${state.name}». Рейтинг — ${state.rating}.` : last === "win" && blocked ? "Третья победа! До финала осталось закончить обучение." : labels[last]}
+      </p>}
+      {state.active && blocked && <p className="bt-notice" role="status">
+        Финальная партия приостановлена. После обучения продолжишь с сохранённой позиции.
       </p>}
       {last && !state.active && state.moves.length > 0 && (
         <details className="bt-last" key={state.version}>
@@ -239,8 +301,8 @@ export default function BandTournament({ onRegister }) {
       )}
       {state.complete ? <div className="bt-victory"><span>♛</span><h2>Высшая корзина</h2>
         <p>Твой уровень — «Продвинутый».</p></div> :
-        <div className={"bt-layout" + (state.active ? " playing" : "")}>
-          {state.active && <Board game={history.game} lastMove={history.lastMove}
+        <div className={"bt-layout" + (playing ? " playing" : "")}>
+          {playing && <Board game={history.game} lastMove={history.lastMove}
             busy={busy || confirm} flipped={flipped} onMove={uci => send("move", uci)} />}
           <div className="bt-panel">
             <div className="bt-target">
@@ -251,17 +313,20 @@ export default function BandTournament({ onRegister }) {
             <ol className="bt-list">{state.levels.map((rating, i) => {
               const done = i < state.stage, current = i === state.stage;
               return <li key={rating} aria-current={current ? "step" : undefined}
-                className={done ? "done" : current ? "current" : "locked"}>
+                className={done ? "done" : current && !blocked ? "current" : "locked"}>
                 <span className="bt-figure" aria-hidden="true">{figures[i]}</span>
                 <div><small>{i === state.levels.length - 1 ? "Финал" : "Этап " + (i + 1)}</small>
                   <strong>{opponents[i]} · {current ? level : rating} Elo</strong></div>
-                <span>{done ? "✓ Победа" : current ? (state.active ? "Maia3" : "Твой матч") : "Закрыто"}</span>
+                <span>{done ? "✓ Победа" : current && blocked ? "Нужно обучение" : current ? (playing ? "Maia3" : "Твой матч") : "Закрыто"}</span>
               </li>;
             })}</ol>
-            {!state.active ? <>
-              <p>Победи всех соперников по порядку. После ничьей или поражения ты останешься на текущем этапе.</p>
+            {!playing && access && <FinalRequirements access={access} busy={busy} onRefresh={() => send()} />}
+            {blocked ? (access ? null : <p role="alert">Обнови сервер для проверки допуска к финалу.</p>) : !playing ? <>
+              <p>{atFinal ? "Победи чемпиона, чтобы перейти на следующий уровень."
+                : access?.total ? "Играй и проходи модули в любом порядке. Для финала нужны три победы и все модули корзины."
+                : "Победи соперников по порядку. После ничьей или поражения ты останешься на текущем этапе."}</p>
               <button type="button" className="bt-action" disabled={busy} onClick={() => send("start")}>
-                {["draw", "loss", "resigned"].includes(last) ? "Реванш" : "Играть"} против бота {level} →</button>
+                {["draw", "loss", "resigned"].includes(last) ? "Реванш" : atFinal ? "Играть в финале" : "Играть"} против бота {level} →</button>
             </> : <>
               <div className="bt-opponent">
                 <span>{state.stage === state.levels.length - 1 ? "Финал" : "Этап " + (state.stage + 1)} · {opponents[state.stage]}</span><strong>{level} Elo</strong>

@@ -651,19 +651,67 @@ class TestAdmin:
         assert access.json()["role"] == ROLE_ADMIN
 
 
-def test_tournament_progress_and_promotion(cleanup, monkeypatch):
+@pytest.fixture()
+def tournament_db(tmp_path, monkeypatch):
+    """Отдельная база для полного курса, не трогаем прогресс локальных игроков."""
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from backend.db.base import Base
+    from backend.db.session import get_db
+    from backend.services import training_seed
+
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'cup.db'}", poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def session():
+        async with factory() as db:
+            yield db
+
+    async def setup():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        await training_seed.seed_training()
+
+    monkeypatch.setattr(training_seed, "async_session_factory", factory)
+    monkeypatch.setitem(app.dependency_overrides, get_db, session)
+    asyncio.run(setup())
+    yield factory
+    asyncio.run(engine.dispose())
+
+
+def test_tournament_progress_and_promotion(tournament_db, monkeypatch):
+    from types import SimpleNamespace
+
     import chess
 
     from backend.api_gateway.routes import game
-    from types import SimpleNamespace
+    from backend.models.training_attempt import TrainingAttempt
+    from backend.models.training_lesson import TrainingLesson
+    from backend.models.training_module import TrainingModule
+    from backend.models.training_task import TrainingTask
 
     def register():
         reply = client.post("/api/auth/register", json={
-            "login": cleanup(_unique("cup")), "password": PASSWORD, "elo": 2500,
+            "login": _unique("cup"), "password": PASSWORD, "elo": 2500,
         })
         assert reply.status_code == 201, reply.text
         assert reply.json()["user"]["elo"] == 500
         return {"Authorization": "Bearer " + reply.json()["access_token"]}
+
+    async def solve(user_id, slugs, *, skip_last=False):
+        async with tournament_db() as db:
+            tasks = list(await db.scalars(
+                select(TrainingTask.id).join(TrainingLesson).join(TrainingModule)
+                .where(TrainingModule.slug.in_(slugs)).order_by(TrainingTask.id)
+            ))
+            assert tasks
+            for task_id in (tasks[:-1] if skip_last else tasks):
+                db.add(TrainingAttempt(user_id=user_id, task_id=task_id, answer={}, correct=True))
+            if skip_last:
+                db.add(TrainingAttempt(user_id=user_id, task_id=tasks[0], answer={}, correct=True))
+                db.add(TrainingAttempt(user_id=user_id, task_id=tasks[-1], answer={}, correct=False))
+            await db.commit()
 
     path = "/api/band-tournament"
     headers, other = register(), register()
@@ -706,8 +754,34 @@ def test_tournament_progress_and_promotion(cleanup, monkeypatch):
             return SimpleNamespace(move=chess.Move.from_uci(uci))
 
     monkeypatch.setattr(game, "get_maia3", Engine)
+    uid = client.get("/api/auth/me", headers=headers).json()["user"]["id"]
+    peer = client.get("/api/auth/me", headers=other).json()["user"]["id"]
+    groups = [["pieces", "king-safety", "tactics"], ["endgames", "openings", "middlegame"], []]
     expected = [500, 700, 900, 1000, 1000, 1200, 1400, 1500, 1500, 1600, 1800, 1900]
     for index in range(12):
+        gate = current["final_access"]
+        slugs = groups[index // 4]
+        assert [m["slug"] for m in gate["modules"]] == slugs
+        assert gate["wins"] == index % 4
+        if index in (3, 7):
+            assert not gate["unlocked"] and gate["completed"] == 0
+            post("start", current, 403)
+            post("start", current, 422, unlocked=True)
+            assert get() == current
+            asyncio.run(solve(uid, slugs, skip_last=True))
+            if index == 3:
+                asyncio.run(solve(peer, slugs))
+                peer_status = client.get(path, headers=other).json()["final_access"]
+                assert peer_status["completed"] == 3 and not peer_status["unlocked"]
+                assert peer_status["wins"] == 0
+            assert get()["final_access"]["completed"] == 2
+            post("start", current, 403)
+            asyncio.run(solve(uid, slugs))
+            assert get()["final_access"]["unlocked"]
+        elif index == 11:
+            assert gate["total"] == 0 and gate["unlocked"]
+        else:
+            assert not gate["unlocked"]
         if index:
             current = post("start", current)
         if index == 3:
@@ -717,6 +791,7 @@ def test_tournament_progress_and_promotion(cleanup, monkeypatch):
         elo = expected[index]
         assert current["opponent_elo"] == current["levels"][current["stage"]] == elo
         progress = client.get("/api/learning/level-progress", headers=headers).json()
+        assert progress["final_access"] == current["final_access"]
         assert progress["tournament"] == {"wins": index % 4, "total": 4, "active": True}
         options.clear()
         for uci in ("e2e4", "f1c4", "d1h5", "h5f7"):
@@ -737,18 +812,77 @@ def test_tournament_progress_and_promotion(cleanup, monkeypatch):
         assert current["rating"] == [500, 1000, 1500, 1900][(index + 1) // 4]
         assert current["last_result"] == ("win" if current["stage"] else "promoted")
     assert current["complete"] and current["opponent_elo"] is None
+    assert current["final_access"] is None
     me = client.get("/api/auth/me", headers=headers).json()["user"]
     assert (me["elo"], me["skill_band"]) == (1900, 4)
     assert client.get("/api/learning/level-progress", headers=headers).json()["tournament"] == {
         "wins": 0, "total": 0, "active": False,
     }
     post("start", current, 409)
-    assert client.get(path, headers=other).json() == initial
+    assert client.get(path, headers=other).json()["rating"] == 500
     history = client.get("/api/rating/history", headers=headers).json()["items"]
     assert [point["rating"] for point in history if point["source"] == "tournament"] == [1000, 1500, 1900]
     revised = client.post("/api/auth/onboarding", json=ONBOARDING, headers=headers)
     assert revised.status_code == 200
     assert get()["rating"] == 1900
+
+
+def test_old_final_pauses_until_training_is_complete(tournament_db, monkeypatch):
+    """Финал, начатый до обновления, сохраняется до завершения курса."""
+
+    from backend.api_gateway.routes import game
+    from backend.models.band_tournament import BandTournament
+    from backend.models.training_attempt import TrainingAttempt
+    from backend.models.training_lesson import TrainingLesson
+    from backend.models.training_module import TrainingModule
+    from backend.models.training_task import TrainingTask
+
+    auth = client.post("/api/auth/register", json={"login": _unique("oldcup"), "password": PASSWORD}).json()
+    uid = auth["user"]["id"]
+    headers = {"Authorization": "Bearer " + auth["access_token"]}
+    path = "/api/band-tournament"
+    moves = ["e2e4", "e7e5", "f1c4", "b8c6", "d1h5", "g8f6"]
+
+    async def prepare():
+        async with tournament_db() as db:
+            db.add(BandTournament(user_id=uid, stage=3, active=True, version=9, moves=moves))
+            modules = {m.slug: m for m in await db.scalars(select(TrainingModule))}
+            modules["king-safety"].enabled = False
+            lessons = list(await db.scalars(select(TrainingLesson).where(
+                TrainingLesson.module_id == modules["pieces"].id)))
+            lessons[0].enabled = False
+            tasks = list(await db.scalars(select(TrainingTask).where(
+                TrainingTask.lesson_id.in_([item.id for item in lessons[1:]]))))
+            tasks[0].enabled = False
+            for task in tasks[1:]:
+                db.add(TrainingAttempt(user_id=uid, task_id=task.id, answer={}, correct=True))
+            await db.commit()
+
+    asyncio.run(prepare())
+    monkeypatch.setattr(game, "get_maia3", lambda: pytest.fail("Бот вызван до допуска"))
+    status = client.get(path, headers=headers).json()
+    gate = status["final_access"]
+    assert gate["total"] == 2 and gate["completed"] == 1 and not gate["unlocked"]
+    for move in ("h5f7", "a2a3"):
+        blocked = client.post(path + "/move", headers=headers, json={"version": 9, "uci": move})
+        assert blocked.status_code == 403
+    assert client.get(path, headers=headers).json() == status
+    assert client.get("/api/rating/history", headers=headers).json()["items"] == []
+
+    async def complete():
+        async with tournament_db() as db:
+            tasks = await db.scalars(select(TrainingTask.id).join(TrainingLesson).join(TrainingModule)
+                                     .where(TrainingModule.slug == "tactics"))
+            for task in tasks:
+                db.add(TrainingAttempt(user_id=uid, task_id=task, answer={}, correct=True))
+            await db.commit()
+
+    asyncio.run(complete())
+    restored = client.get(path, headers=headers).json()
+    assert restored["moves"] == moves and restored["final_access"]["unlocked"]
+    win = client.post(path + "/move", headers=headers, json={"version": 9, "uci": "h5f7"})
+    assert win.status_code == 200 and win.json()["rating"] == 1000
+    assert win.json()["final_access"]["completed"] == 0
 
 
 def test_tournament_oauth_rating_is_only_an_estimate():

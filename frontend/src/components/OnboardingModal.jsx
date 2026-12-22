@@ -309,7 +309,7 @@ export default function OnboardingModal({ isOpen, onClose, onDone }) {
             <span className="onb-brand-name">GIGACHESS</span>
           </span>
           <h2 className="onb-title">Анкета оценки уровня игры</h2>
-          <p className="onb-question-note">Стартовый рейтинг — 500. Для перехода на следующий уровень выиграй турнир с ботами.</p>
+          <p className="onb-question-note">Стартовый рейтинг — 500. Для выхода в финал пройди модули своей корзины и победи трёх ботов. Победа в финале откроет следующий уровень.</p>
           <p className="onb-subtitle">
             Девять коротких вопросов. От неё зависит, с чего начнётся обучение.
           </p>
