@@ -768,16 +768,14 @@ export default function TrainingPage({ user, onRegister }) {
     return () => clearTimeout(timer);
   }, [isStarTask, taskResult?.correct, taskIndex, visibleTasks.length]);
 
-  // Подсказка для закрытого модуля. Сначала проверяем анкету: до неё
-  // закрыты все модули, и обещать «откроется при Elo N» неверно. Без
-  // пройденного теста уровня рейтинга тоже ещё нет - сначала тест.
+  // Сначала проверяем анкету, затем игровой рейтинг.
   const lockedModuleHint = useCallback(
     (module) => {
       if (user && user.onboarding_completed === false) {
         return "Модуль откроется после заполнения анкеты";
       }
       return user?.elo == null
-        ? `Модуль откроется после теста уровня: нужен Elo ${module.required_elo}+`
+        ? `Начните турнир. Для модуля нужен Elo ${module.required_elo}+`
         : `Откроется с Elo ${module.required_elo}+`;
     },
     [user?.elo, user?.onboarding_completed],
@@ -787,12 +785,12 @@ export default function TrainingPage({ user, onRegister }) {
     if (!module.enabled) return;
     if (module.locked) {
       if (user && user.onboarding_completed === false) {
-        setError("Обучение откроется после заполнения анкеты: она определяет стартовый уровень.");
+        setError("Обучение откроется после заполнения анкеты.");
         return;
       }
       setError(
         user?.elo == null
-          ? `Модуль откроется после теста уровня: нужен рейтинг Elo ${module.required_elo} и выше.`
+          ? `Начните турнир. Для модуля нужен рейтинг Elo ${module.required_elo} и выше.`
           : `Модуль откроется при рейтинге Elo ${module.required_elo} и выше.`,
       );
       return;
@@ -874,7 +872,7 @@ export default function TrainingPage({ user, onRegister }) {
         if (module.locked) {
           setError(
             user?.elo == null
-              ? `Модуль откроется после теста уровня: нужен рейтинг Elo ${module.required_elo} и выше.`
+              ? `Начните турнир. Для модуля нужен рейтинг Elo ${module.required_elo} и выше.`
               : `Модуль откроется при рейтинге Elo ${module.required_elo} и выше.`,
           );
           return;
@@ -1613,12 +1611,12 @@ export default function TrainingPage({ user, onRegister }) {
                         if (!module.enabled) return;
                         if (module.locked) {
                           if (user && user.onboarding_completed === false) {
-                            setError("Обучение откроется после заполнения анкеты: она определяет стартовый уровень.");
+                            setError("Обучение откроется после заполнения анкеты.");
                             return;
                           }
                           setError(
                             user?.elo == null
-                              ? `Модуль откроется после теста уровня: нужен рейтинг Elo ${module.required_elo} и выше.`
+                              ? `Начните турнир. Для модуля нужен рейтинг Elo ${module.required_elo} и выше.`
                               : `Модуль откроется при рейтинге Elo ${module.required_elo} и выше.`,
                           );
                           return;

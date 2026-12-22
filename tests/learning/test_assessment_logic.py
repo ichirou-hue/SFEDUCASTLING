@@ -102,7 +102,7 @@ def test_q1_regular_matches_frontend_code():
 
 
 def test_rating_for_selection_priority():
-    assert rating_for_selection(2100, 1200, 2) == (2100, "level_test")
+    assert rating_for_selection(2100, 1200, 2) == (2100, "game_rating")
     assert rating_for_selection(None, 1200, 2) == (1200, "onboarding")
     assert rating_for_selection(None, None, 2) == (1250, "prior_band")
     assert rating_for_selection(None, None, None) == (None, "none")

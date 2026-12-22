@@ -382,7 +382,6 @@ export default function UserProfilePage({ user, onUserChange, onOpenOnboarding }
   }
 
   // Звание считает backend (RATING_GROUPS): для 500 - «Начальный».
-  // «Не определён» - если нет ни теста уровня, ни оценки из анкеты.
   const ratingBand = profile?.rating_band;
   const levelTitle = ratingBand
     ? ratingBand.rating_available
@@ -446,6 +445,9 @@ export default function UserProfilePage({ user, onUserChange, onOpenOnboarding }
             <button type="button" className="user-profile-level-test-btn" onClick={() => navigate("/review")}>
               Мои партии против бота
             </button>
+            <button type="button" className="user-profile-level-test-btn" onClick={() => navigate("/play?mode=tournament")}>
+              Турнир за повышение
+            </button>
             {/* Кнопка нужна только ученикам, которые ещё не проходили
                 проверку уровня: после submit бэкенд ставит
                 assessment_completed_at, и public() отдаёт
@@ -471,7 +473,7 @@ export default function UserProfilePage({ user, onUserChange, onOpenOnboarding }
                 }
               >
                 {profile?.onboarding_completed
-                  ? "Пройти проверку уровня"
+                  ? "Проверить тактику"
                   : "Заполнить анкету"}
               </button>
             )}

@@ -20,6 +20,7 @@ import GameMistakesPage from "./components/GameMistakesPage.jsx";
 import UserProfilePage from "./components/UserProfilePage.jsx";
 import GigacoinShopPage from "./components/GigacoinShopPage.jsx";
 import AdminPage from "./components/AdminPage.jsx";
+import BandTournament from "./components/BandTournament.jsx";
 import LevelTestPage from "./components/LevelTestPage.jsx";
 import PvpPage from "./components/PvpPage.jsx";
 import WeekPlan from "./components/WeekPlan.jsx";
@@ -297,7 +298,9 @@ function HomePage({ user, onRegister, onOpenOnboarding }) {
               >
                 Подобрать обучение
               </button>
-            ) : null}
+            ) : (
+              <Link className="home-secondary" to="/play?mode=tournament">Турнир за повышение</Link>
+            )}
           </div>
           <div className="home-proof">
             <span className="home-proof-mark">♞</span>
@@ -351,8 +354,6 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState(false);
   // Анкета открывается автоматически после регистрации/входа, пока не заполнена.
   const [showOnboarding, setShowOnboarding] = useState(false);
-  // После анкеты сразу запускаем входной тест на /level-test.
-  const [autoStartTest, setAutoStartTest] = useState(false);
   const [gigacoinToast, setGigacoinToast] = useState(null);
   // Тёмная тема - основная; выбор хранится в localStorage (см. theme.js).
   const [theme, setTheme] = useState(getStoredTheme);
@@ -441,9 +442,8 @@ export default function App() {
   const handleAuthSuccess = (u) => {
     setUser(u);
     setAuthNotice("");
-    // Автоматический онбординг: анкета, затем входной тест.
+    // После анкеты предлагаем первый турнир.
     if (needsOnboarding(u)) {
-      setAutoStartTest(false);
       setShowOnboarding(true);
     }
   };
@@ -510,7 +510,13 @@ export default function App() {
             />
           }
         />
-        <Route path="/play" element={null} />
+        <Route path="/play" element={playMode === "tournament" && authChecked ? (
+          <main className="main-page-scroll bt-page">
+            <PlayModeSwitcher />
+            <BandTournament key={playOwnerKey(user)} onRegister={openRegister} />
+            <SiteFooter />
+          </main>
+        ) : null} />
         <Route
           path="/pvp"
           element={<Navigate to={`/play?mode=human${location.hash}`} replace />}
@@ -597,10 +603,7 @@ export default function App() {
           path="/level-test"
           element={
             !authChecked ? null : user ? (
-              <LevelTestPage
-                autoStart={autoStartTest}
-                onAutoStartHandled={() => setAutoStartTest(false)}
-              />
+              <LevelTestPage />
             ) : (
               // Тест уровня требует аккаунт: сервер вернёт 401 без токена.
               <div className="training-page training-page--centered">
@@ -609,8 +612,8 @@ export default function App() {
                     <div className="training-kicker">Проверка уровня</div>
                     <h1>Тест доступен после регистрации</h1>
                     <p>
-                      Персональный тест из 20 задач помогает определить ваш уровень
-                      и подобрать подходящее обучение.
+                      Тест из 20 задач помогает оценить тактику. Игровой рейтинг
+                      повышается в партиях с людьми и турнирах с ботами.
                     </p>
                     <button
                       type="button"
@@ -684,17 +687,8 @@ export default function App() {
         onDone={(freshUser) => {
           if (freshUser) setUser(freshUser);
           setShowOnboarding(false);
-          // Новичок, не знающий правил, идёт сразу в «Шахматную азбуку»:
-          // входной тест ему пока не нужен. Остальные - на тест уровня.
           const knowsRules = freshUser?.onboarding?.answers?.knows_rules;
-          if (knowsRules === "no") {
-            setAutoStartTest(false);
-            navigate("/training?module=pieces");
-            return;
-          }
-          // Сразу после анкеты - входной тест (страница сама его запускает).
-          setAutoStartTest(true);
-          navigate("/level-test");
+          navigate(knowsRules === "no" ? "/training?module=pieces" : "/play?mode=tournament");
         }}
       />
     </>

@@ -24,7 +24,7 @@ from backend.models.user_chess_account import (
     UserChessAccount,
     VERIFICATION_VERIFIED,
 )
-from backend.services.assessment import SELF_REPORT_CAP
+from backend.services.assessment import SELF_REPORT_CAP, rating_group_for
 from backend.services.local_time import local_today
 
 client = TestClient(app)
@@ -205,14 +205,8 @@ def _authed_user(cleanup) -> str:
     return token
 
 
-def _authed_user_with_rating(cleanup, rating: int) -> str:
-    """Пользователь с привязанным внешним рейтингом.
-
-    Только ПОДТВЕРЖДЁННАЯ привязка (rating_usable=True и статус verified)
-    снимает ограничение самооценки 800, поэтому стартовая оценка берётся из
-    внешнего рейтинга. Без статуса verified аккаунт считается лишь
-    привязанным (`linked`), и его рейтинг не используется для подбора.
-    """
+def _authed_user_with_rating(cleanup, rating: int, *, earned=True) -> str:
+    """У существующего игрока есть игровой рейтинг и привязанный профиль."""
     login = cleanup(f"lvlrated_{uuid.uuid4().hex[:8]}")
     r = client.post(
         "/api/auth/register", json={"login": login, "password": PASSWORD}
@@ -223,6 +217,10 @@ def _authed_user_with_rating(cleanup, rating: int) -> str:
 
     async def _link():
         async with async_session_factory() as db:
+            player = await db.get(User, user_id)
+            if earned:
+                player.elo = rating
+                player.skill_band = rating_group_for(rating)["id"]
             db.add(
                 UserChessAccount(
                     user_id=user_id,
@@ -633,9 +631,10 @@ class TestLevelTestSubmitDeterminism:
         # Профиль показывает не число 500, а звание этого рейтинга.
         assert me.json()["user"]["rating_band"]["current_band"]["title"] == "Начальный"
 
-    def test_unlinked_user_is_capped_even_with_perfect_score(self, cleanup):
-        """Без Lichess/Chess.com итог не выше 800 при любом числе верных."""
-        token = _authed_user(cleanup)
+    @pytest.mark.parametrize("linked", [False, True])
+    def test_perfect_diagnostic_does_not_promote(self, cleanup, linked):
+        """Привязка влияет на оценку теста, но не открывает следующую корзину."""
+        token = _authed_user_with_rating(cleanup, 2200, earned=False) if linked else _authed_user(cleanup)
 
         with patch(MATCH_ANCHOR, LEVEL_TEST_PUZZLES):
             started = client.post(
@@ -668,7 +667,13 @@ class TestLevelTestSubmitDeterminism:
         result = submitted.json()
         # 20/20 дал бы 800 + 680 = 1480, но без привязки аккаунта потолок 800.
         assert result["score"]["correct"] == 20
-        assert result["rating"] == SELF_REPORT_CAP
+        if linked:
+            assert result["rating"] >= 1000
+        else:
+            assert result["rating"] == SELF_REPORT_CAP
+        me = client.get("/api/auth/me", headers=_headers(token)).json()["user"]
+        assert me["elo"] == 500
+        assert me["rating_band"]["current_band"]["id"] == 1
 
 
 class TestPuzzleCheck:
@@ -708,10 +713,10 @@ class TestPuzzleSelectionByRating:
             )
         assert resp.status_code == 200, resp.text
         data = resp.json()
-        # Привязанный рейтинг 1200 -> группа 2, потолок 1400.
+        # Игровой рейтинг 1200 -> группа 2, потолок 1400.
         # Только своя корзина: соседняя (low) и выше потолка (high) не выдаются.
         assert data["personalization"] == {
-            "source": "onboarding",
+            "source": "game_rating",
             "group": 2,
             "max_rating": 1400,
         }
@@ -751,7 +756,7 @@ class TestPuzzleSelectionByRating:
         assert resp.status_code == 200, resp.text
         data = resp.json()
         assert data["personalization"] == {
-            "source": "onboarding",
+            "source": "game_rating",
             "group": 2,
             "max_rating": 1400,
         }
@@ -799,7 +804,7 @@ class TestPuzzleSelectionByRating:
         assert data["puzzles"], "по теме мата должен быть хотя бы один пазл"
         assert all(p["rating"] <= 750 for p in data["puzzles"])
         assert data["personalization"] == {
-            "source": "onboarding",
+            "source": "game_rating",
             "group": 1,
             "max_rating": 750,
         }

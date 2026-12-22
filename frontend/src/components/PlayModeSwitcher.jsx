@@ -2,7 +2,8 @@ import { useLocation, useNavigate } from "react-router-dom";
 import "./PlayModeSwitcher.css";
 
 export function getPlayMode(location) {
-  return new URLSearchParams(location.search).get("mode") === "human" ? "human" : "robot";
+  const mode = new URLSearchParams(location.search).get("mode");
+  return ["human", "tournament"].includes(mode) ? mode : "robot";
 }
 
 export default function PlayModeSwitcher() {
@@ -12,7 +13,7 @@ export default function PlayModeSwitcher() {
 
   const selectMode = (nextMode) => {
     const search = new URLSearchParams(location.search);
-    if (nextMode === "human") search.set("mode", "human");
+    if (nextMode !== "robot") search.set("mode", nextMode);
     else search.delete("mode");
 
     const query = search.toString();
@@ -50,6 +51,17 @@ export default function PlayModeSwitcher() {
             <path d="M3.5 20a5.5 5.5 0 0 1 11 0m3-15a3 3 0 0 1 0 6m1 3.5a5 5 0 0 1 2 4" />
           </svg>
           <span>С человеком</span>
+        </button>
+        <button
+          type="button"
+          className="play-mode-picker__button"
+          aria-pressed={mode === "tournament"}
+          onClick={() => selectMode("tournament")}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M7 3h10v6a5 5 0 0 1-10 0zM7 5H3v2q0 5 5 5m9-7h4v2q0 5-5 5M12 14v6m-5 1h10" />
+          </svg>
+          <span>Турнир</span>
         </button>
       </div>
     </section>

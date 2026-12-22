@@ -441,6 +441,25 @@ export async function updateUserRole(userId, role) {
   return data;
 }
 
+// Турнир хранит ход партии и выбирает Elo на сервере. Номер соперника,
+// историю ходов и результат от клиента не принимаем.
+const tournamentPath = "/api/band-tournament";
+
+export const bandTournamentApi = {
+  async status() {
+    return (await api.get(tournamentPath)).data;
+  },
+  async start(version) {
+    return (await api.post(tournamentPath + "/start", { version })).data;
+  },
+  async move(version, uci) {
+    return (await api.post(tournamentPath + "/move", { version, uci }, { timeout: 120000 })).data;
+  },
+  async resign(version) {
+    return (await api.post(tournamentPath + "/resign", { version })).data;
+  },
+};
+
 export async function fetchMaiaMove(fen, elo, moves = []) {
   const { data } = await api.post("/api/maia-move", {
     fen,

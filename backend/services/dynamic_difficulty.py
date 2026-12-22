@@ -41,12 +41,12 @@ def _accuracy_by_slug(profile: dict) -> dict[str, float | None]:
 
 
 def effective_player_rating(user: User) -> int | None:
-    """После теста верим итоговому Elo, до него - предварительной оценке."""
-    if user.assessment_completed_at is not None and user.elo is not None:
+    """Оценка анкеты нужна только старым аккаунтам без игрового рейтинга."""
+    if user.elo is not None:
         return int(user.elo)
     if user.rating_estimate is not None:
         return int(user.rating_estimate)
-    return int(user.elo) if user.elo is not None else None
+    return None
 
 
 async def ensure_user_theme_difficulties(

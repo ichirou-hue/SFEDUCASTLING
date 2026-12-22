@@ -60,6 +60,23 @@ def finished_scholar_mate() -> PvpRoom:
     return room
 
 
+def test_pvp_does_not_replace_promotion_tournament(pvp_database):
+    async def verify():
+        async with pvp_database() as db:
+            white, black = (await db.scalars(select(User).order_by(User.id))).all()
+            white.elo, white.skill_band = 1000, 2
+            black.elo, black.skill_band = 999, 1
+            await db.commit()
+        assert await pvp_history.record_pvp_game(finished_scholar_mate())
+        async with pvp_database() as db:
+            users = (await db.scalars(select(User).order_by(User.id))).all()
+            assert [(u.elo, u.skill_band) for u in users] == [(1000, 2), (999, 1)]
+            history = await db.scalars(select(RatingHistory).order_by(RatingHistory.user_id))
+            assert [point.rating for point in history] == [1000, 999]
+
+    asyncio.run(verify())
+
+
 def test_finished_pvp_is_saved_once_for_both_players_and_reviewable(pvp_database, monkeypatch):
     room = finished_scholar_mate()
 

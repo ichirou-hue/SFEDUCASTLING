@@ -41,8 +41,8 @@ class User(Base):
     )
     email: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
     password_hash: Mapped[str] = mapped_column(String(128))
-    # elo - итоговая числовая оценка после level-test.
     rush_best: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Рейтинг внутри открытой корзины. Переход открывает победа в финале.
     elo: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Внутренняя валюта GigaChess; пополняется только серверными наградами.
     gigacoins: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
@@ -55,8 +55,7 @@ class User(Base):
     # TODO(BACKEND): временный «мешок» для ответов. По методике нужны
     # отдельные колонки - prior_band (1..4), rating_estimate (шкала Lichess
     # blitz), rating_scale (напр. "lichess_blitz"), pedagogy (ответ Q6).
-    # skill_band (0..4): пишет входной тест или автоназначенный минимум
-    # для новичка, не знающего правил.
+    # skill_band (1..4) соответствует границам RATING_GROUPS.
     # Подробности - блок TODO в backend/api_gateway/routes/auth.py.
 
     # Поля стартовой оценки. Часть из них уже могла быть создана старой

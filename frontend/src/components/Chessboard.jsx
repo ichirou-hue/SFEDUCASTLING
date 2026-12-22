@@ -8,17 +8,15 @@ import {
   useId,
   useImperativeHandle,
 } from "react";
-import { Chessboard as ReactChessboard } from "react-chessboard";
+import GameBoardSurface, { PIECE_FILE_NAMES } from "./GameBoardSurface.jsx";
 import { Chess } from "chess.js";
 import { Link } from "react-router-dom";
 import { saveLocalBotGame } from "../localBotGames.js";
 import { buildNewGameForfeit } from "../newGameOutcome.js";
 import { playMoveSound } from "../moveSound.js";
 
-import { getCheckState, getKingCheckStyle } from "../chessStatus.js";
 import { promotionColorForMove } from "../promotion.js";
 import useBoardAnnotations from "../useBoardAnnotations.js";
-import BoardAnnotationCircles from "./BoardAnnotationCircles.jsx";
 import PromotionDialog from "./PromotionDialog.jsx";
 import BotClock from "./BotClock.jsx";
 import {
@@ -44,20 +42,6 @@ function getCurrentUserId() {
 }
 
 let gameId = "game_" + Date.now();
-
-/*
- * Имена файлов фигур в public/pieces. Ключи - как в chess.js
- * (piece.type). Нужны, чтобы рисовать иконки съеденного материала
- * и «призрак» фигуры на клетке предхода.
- */
-const PIECE_FILE_NAMES = {
-  p: "pawn",
-  n: "knight",
-  b: "bishop",
-  r: "rook",
-  q: "queen",
-  k: "king",
-};
 
 /*
  * Небольшая задержка перед выполнением предхода: даём доске
@@ -515,13 +499,6 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     !isViewMode &&
     !isAiThinking &&
     (game.turn() === playerColor || Boolean(maiaError));
-
-  /*
-   * Шах и мат считаем по отображаемому FEN: при листании истории
-   * доска показывает произвольный кадр партии, и подсветка должна
-   * соответствовать именно ему.
-   */
-  const checkState = useMemo(() => getCheckState(fen), [fen]);
 
   /*
    * ============================================================
@@ -3285,111 +3262,6 @@ const fetchBestMove = useCallback(
   };
 
   /*
-   * ============================================================
-   * СТИЛИ ДОСКИ
-   * ============================================================
-   */
-  const cornerStyle = (radius) => ({
-    borderRadius: radius,
-  });
-
-  const customSquareStyles = {};
-
-  if (!boardFlipped) {
-    customSquareStyles.a1 =
-      cornerStyle("15px 0 0 0");
-
-    customSquareStyles.h1 =
-      cornerStyle("0 15px 0 0");
-
-    customSquareStyles.a8 =
-      cornerStyle("0 0 0 15px");
-
-    customSquareStyles.h8 =
-      cornerStyle("0 0 15px 0");
-  } else {
-    customSquareStyles.a8 =
-      cornerStyle("15px 0 0 0");
-
-    customSquareStyles.h8 =
-      cornerStyle("0 15px 0 0");
-
-    customSquareStyles.a1 =
-      cornerStyle("0 0 0 15px");
-
-    customSquareStyles.h1 =
-      cornerStyle("0 0 15px 0");
-  }
-
-  /*
-   * Последний ход.
-   */
-  if (lastMove) {
-    customSquareStyles[lastMove.from] = {
-      backgroundColor:
-        "rgba(201, 169, 110, 0.45)",
-    };
-
-    customSquareStyles[lastMove.to] = {
-      backgroundColor:
-        "rgba(201, 169, 110, 0.6)",
-    };
-  }
-
-  /*
-   * Выбранная клетка.
-   */
-  if (selectedSquare) {
-    customSquareStyles[selectedSquare] = {
-      backgroundColor:
-        "rgba(201, 169, 110, 0.55)",
-    };
-  }
-
-  /*
-   * Легальные ходы.
-   */
-  for (const sq of legalMovesForSelected) {
-    const targetPiece = game.get(sq);
-    customSquareStyles[sq] = {
-      ...(customSquareStyles[sq] || {}),
-      backgroundImage: targetPiece
-        ? "radial-gradient(circle, transparent 48%, rgba(20,50,33,0.4) 50%, rgba(20,50,33,0.4) 80%, transparent 82%)"
-        : "radial-gradient(circle, rgba(20,50,33,0.55) 15%, transparent 16%)",
-      backgroundPosition: "center",
-      backgroundSize: "100% 100%",
-      backgroundRepeat: "no-repeat",
-    };
-  }
-
-  /*
-   * Предход рисуем последним, чтобы он перекрывал подсветку
-   * последнего хода и выбранной клетки.
-   */
-  if (premove) {
-    customSquareStyles[premove.from] = {
-      ...(customSquareStyles[premove.from] || {}),
-      backgroundColor: "rgba(179, 84, 58, 0.5)",
-    };
-
-    customSquareStyles[premove.to] = {
-      ...(customSquareStyles[premove.to] || {}),
-      backgroundColor: "rgba(179, 84, 58, 0.72)",
-    };
-  }
-
-  /*
-   * Шах рисуем последним: красная подсветка короля должна быть видна
-   * поверх подсветки последнего хода, выбранной клетки и предхода.
-   */
-  if (checkState.kingSquare) {
-    customSquareStyles[checkState.kingSquare] = {
-      ...(customSquareStyles[checkState.kingSquare] || {}),
-      ...getKingCheckStyle(checkState.isCheckmate),
-    };
-  }
-
-  /*
    * Две стрелки одновременно.
    *
    * Если оба движка выбрали один и тот же ход,
@@ -3452,48 +3324,6 @@ const fetchBestMove = useCallback(
           opacity: 0.55,
           pointerEvents: "none",
           zIndex: 8,
-        }}
-      />
-    );
-  })();
-
-  /*
-   * «Призрак» фигуры на клетке, откуда её тянут. react-chessboard
-   * скрывает оригинал, и без такого слоя теряется точка старта.
-   */
-  const dragGhost = (() => {
-    if (!dragFrom) return null;
-
-    const { square, piece } = dragFrom;
-    const file = square.charCodeAt(0) - 97;
-    const rank = Number(square[1]);
-    const squareSize = boardWidth / 8;
-    const left =
-      (boardFlipped ? 7 - file : file) * squareSize;
-    const top =
-      (boardFlipped ? rank - 1 : 8 - rank) * squareSize;
-    const colorName =
-      piece[0] === "w" ? "white" : "black";
-    const pieceName =
-      PIECE_FILE_NAMES[piece[1]?.toLowerCase()];
-
-    if (!pieceName) return null;
-
-    return (
-      <img
-        src={`/pieces/${colorName}_${pieceName}.svg`}
-        alt=""
-        aria-hidden="true"
-        draggable={false}
-        style={{
-          position: "absolute",
-          left,
-          top,
-          width: squareSize,
-          height: squareSize,
-          opacity: 0.4,
-          pointerEvents: "none",
-          zIndex: 7,
         }}
       />
     );
@@ -3579,227 +3409,27 @@ const fetchBestMove = useCallback(
           }}
           onMouseDown={handleBoardMouseDown}
         >
-          <ReactChessboard
+          <GameBoardSurface
             key={boardKey}
             id={boardId}
-            position={fen}
+            fen={fen}
+            game={game}
+            boardWidth={boardWidth}
+            boardFlipped={boardFlipped}
+            lastMove={lastMove}
+            selectedSquare={selectedSquare}
+            legalMovesForSelected={legalMovesForSelected}
+            premove={premove}
+            circles={circles}
+            dragFrom={dragFrom}
+            customArrows={boardArrows}
             onPieceDrop={onDrop}
             onSquareClick={onSquareClick}
             onPieceDragBegin={handlePieceDragBegin}
             onPieceDragEnd={handlePieceDragEnd}
             onSquareRightClick={handleSquareRightClick}
-            onPromotionCheck={() => false}
-            showPromotionDialog={false}
             isDraggablePiece={isDraggablePiece}
-            boardWidth={boardWidth}
-            animationDuration={200}
-            boardOrientation={
-              boardFlipped
-                ? "black"
-                : "white"
-            }
-            showBoardNotation={true}
-            customNotationStyle={{
-              fontSize: "12px",
-              fontFamily:
-                "var(--font-ui)",
-              fontWeight: "500",
-              color: "#4a3220",
-            }}
-            areArrowsAllowed={true}
-
-            /*
-             * Здесь теперь может быть:
-             *
-             * [
-             *   ["g8", "f6", "зелёный"],
-             *   ["f8", "c5", "оранжевый"]
-             * ]
-             */
-            customArrows={boardArrows}
-
-            customArrowColor="rgba(0, 150, 50, 0.75)"
-
-            customPieces={{
-              wK: () => (
-                <img
-                  draggable={false}
-                  src="/pieces/white_king.svg"
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                  }}
-                />
-              ),
-
-              wQ: () => (
-                <img
-                  draggable={false}
-                  src="/pieces/white_queen.svg"
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                  }}
-                />
-              ),
-
-              wR: () => (
-                <img
-                  draggable={false}
-                  src="/pieces/white_rook.svg"
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                  }}
-                />
-              ),
-
-              wB: () => (
-                <img
-                  draggable={false}
-                  src="/pieces/white_bishop.svg"
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                  }}
-                />
-              ),
-
-              wN: () => (
-                <img
-                  draggable={false}
-                  src="/pieces/white_knight.svg"
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                  }}
-                />
-              ),
-
-              wP: () => (
-                <img
-                  draggable={false}
-                  src="/pieces/white_pawn.svg"
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                  }}
-                />
-              ),
-
-              bK: () => (
-                <img
-                  draggable={false}
-                  src="/pieces/black_king.svg"
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                  }}
-                />
-              ),
-
-              bQ: () => (
-                <img
-                  draggable={false}
-                  src="/pieces/black_queen.svg"
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                  }}
-                />
-              ),
-
-              bR: () => (
-                <img
-                  draggable={false}
-                  src="/pieces/black_rook.svg"
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                  }}
-                />
-              ),
-
-              bB: () => (
-                <img
-                  draggable={false}
-                  src="/pieces/black_bishop.svg"
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                  }}
-                />
-              ),
-
-              bN: () => (
-                <img
-                  draggable={false}
-                  src="/pieces/black_knight.svg"
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                  }}
-                />
-              ),
-
-              bP: () => (
-                <img
-                  draggable={false}
-                  src="/pieces/black_pawn.svg"
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                  }}
-                />
-              ),
-            }}
-
-            customBoardStyle={{
-              borderRadius: "15px",
-              backgroundImage:
-                "linear-gradient(0deg, rgba(74, 178, 45, 0.43) 0%, rgba(74, 178, 45, 0.43) 100%), url(/textures/green-marble.png)",
-              backgroundPosition:
-                "-0.111px 0px",
-              backgroundSize:
-                "100.027% 100%",
-              backgroundRepeat:
-                "no-repeat",
-              backgroundColor:
-                "lightgray",
-            }}
-
-            customDarkSquareStyle={{
-              boxShadow:
-                "inset 1px 0 0 rgba(226, 213, 124, 0.5), inset 0 1px 0 rgba(226, 213, 124, 0.5)",
-              backgroundColor:
-                "rgba(223, 239, 252, 0.20)",
-            }}
-
-            customLightSquareStyle={{
-              boxShadow:
-                "inset 1px 0 0 rgba(226, 213, 124, 0.5), inset 0 1px 0 rgba(226, 213, 124, 0.5)",
-              backgroundImage:
-                "url(/textures/white-marble.png)",
-              backgroundPosition: "50%",
-              backgroundSize: "cover",
-              backgroundRepeat:
-                "no-repeat",
-              backgroundColor:
-                "rgba(255, 255, 255, 0.75)",
-            }}
-
-            customSquareStyles={
-              customSquareStyles
-            }
           />
-
-          <BoardAnnotationCircles
-            squares={circles}
-            boardWidth={boardWidth}
-            flipped={boardFlipped}
-          />
-
-          {dragGhost}
 
           {premoveGhost}
 

@@ -8,7 +8,8 @@ from sqlalchemy import select
 from backend.db.session import async_session_factory
 from backend.models.user import User
 from backend.models.rating_history import RatingHistory
-from backend.services.rating import Rating, update, INITIAL_RATING, INITIAL_RD
+from backend.services.rating import Rating, update, INITIAL_RD
+from backend.services.band_tournament import START_RATING, band_index, pvp_rating
 from backend.models.game import Game, GameMove
 from backend.services.pvp import PvpRoom
 
@@ -97,11 +98,12 @@ async def record_pvp_game(room: PvpRoom) -> bool:
                 rd = await db.scalar(select(RatingHistory.rd).where(
                     RatingHistory.user_id == uid
                 ).order_by(RatingHistory.id.desc()).limit(1))
-                ratings.append(Rating(players[uid].elo or INITIAL_RATING, rd or INITIAL_RD))
+                ratings.append(Rating(players[uid].elo or START_RATING, rd or INITIAL_RD))
             score = {"1-0": 1, "0-1": 0, "1/2-1/2": 0.5}[game.result]
             for i, uid in enumerate(ids):
                 point = update(ratings[i], [ratings[1-i]], [score if i == 0 else 1-score])
-                players[uid].elo = max(1, point.rating)
+                players[uid].elo = pvp_rating(ratings[i].rating, point.rating)
+                players[uid].skill_band = band_index(players[uid].elo) + 1
                 db.add(RatingHistory(user_id=uid, game_id=game.id, source="pvp",
                                      rating=players[uid].elo, rd=point.rd))
         await db.commit()

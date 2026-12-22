@@ -59,7 +59,7 @@ router = APIRouter(prefix="/api/training", tags=["training"])
 
 
 def _base_difficulty_for_user(user: User) -> int:
-    """Стартовая сложность тем из рейтинга пользователя (тест > анкета)."""
+    """Стартовая сложность тем из рейтинга пользователя (игровой рейтинг, затем анкета)."""
     rating, _ = rating_for_selection(user.elo, user.rating_estimate, user.prior_band)
     return difficulty_for_rating(rating)
 
@@ -68,7 +68,7 @@ def _ensure_module_unlocked(module: TrainingModule, user: User) -> None:
     """403, если модуль закрыт: сначала анкета, потом Elo.
 
     Правило то же, что в ``list_modules``: пока анкета не заполнена, закрыты
-    все модули - она задаёт стартовый уровень. После анкеты модуль
+    все модули. После анкеты модуль
     открывается с нижней границы своей метки уровня, а без рейтинга
     доступны только пороги 0.
     """
@@ -80,14 +80,11 @@ def _ensure_module_unlocked(module: TrainingModule, user: User) -> None:
         return
     required = module_required_elo(module.slug)
     if not user.onboarding_completed:
-        detail = (
-            "Обучение откроется после заполнения анкеты: она определяет "
-            "стартовый уровень и доступные модули."
-        )
+        detail = "Обучение откроется после заполнения анкеты."
     elif user.elo is None:
         detail = (
-            "Модуль откроется после теста уровня: "
-            f"нужен рейтинг Elo {required} и выше."
+            "Начните турнир. "
+            f"Для модуля нужен рейтинг Elo {required} и выше."
         )
     else:
         detail = (

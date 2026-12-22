@@ -18,6 +18,8 @@ from backend.api_gateway.dependecies import get_current_user
 from backend.api_gateway.models import PuzzleAnswerRequest
 from backend.db.session import get_db
 from backend.models.game import Game
+from backend.models.band_tournament import BandTournament
+from backend.services.band_tournament import CUPS, MAX_BAND, START_RATING, band_index
 from backend.models.gigacoin_event import GigacoinEvent
 from backend.models.level_test import LevelTest
 from backend.models.puzzle_attempt import PuzzleAttempt
@@ -556,11 +558,9 @@ async def level_test_submit(
     if locked_user is None:
         raise HTTPException(status_code=401, detail="Пользователь не найден")
 
-    locked_user.elo = final_rating
-    locked_user.skill_band = int(group["id"])
+    # Результат диагностики хранится в LevelTest. Только финал турнира открывает корзину.
     locked_user.assessment_completed_at = datetime.now(UTC)
-    # Реальный тест заменяет автоматически назначенный новичку минимум:
-    # при повторном прохождении анкеты это не даст сбросить результат.
+    # Повторная анкета не должна повторно открывать пройденную диагностику.
     if isinstance(locked_user.onboarding, dict):
         locked_user.onboarding = {
             **locked_user.onboarding,
@@ -783,11 +783,18 @@ async def learning_opening_stats(
 
 
 @router.get("/api/learning/level-progress")
-async def learning_level_progress(user: User = Depends(get_current_user)):
-    """Положение пользователя внутри текущей рейтинговой группы."""
+async def learning_level_progress(
+    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+):
+    """Турнирный прогресс считается в победах, рейтинг доступен отдельно."""
+    row = await db.get(BandTournament, user.id)
+    band = band_index(user.elo)
+    total = len(CUPS[band]) if band < MAX_BAND else 0
+    wins = row.stage if row and total else 0
     return {
-        **rating_band_progress(effective_player_rating(user)),
-        "provisional": user.assessment_completed_at is None,
+        **rating_band_progress(user.elo or START_RATING),
+        "provisional": user.elo is None,
+        "tournament": {"wins": wins, "total": total, "active": bool(row and row.active)},
     }
 
 
@@ -920,7 +927,7 @@ async def get_adaptive_puzzles(
         "player_level": {
             "title": rating_group["title"] if rating_group else "Стартовый",
             "rating_group": rating_group["key"] if rating_group else None,
-            "provisional": user.assessment_completed_at is None,
+            "provisional": user.elo is None,
         },
         "weak_topics": profile["weak_topics"],
         "strong_topics": profile["strong_topics"],

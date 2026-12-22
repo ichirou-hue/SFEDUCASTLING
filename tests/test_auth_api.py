@@ -362,10 +362,10 @@ class TestOnboarding:
         )
         assert second.status_code == 200, second.text
         user = second.json()["user"]
-        # Минимум снят: оценка снова считается непройденной, колонки очищены.
+        # Снова доступна диагностика, но начальный рейтинг и корзина сохраняются.
         assert user["assessment_completed"] is False
-        assert user["elo"] is None
-        assert user["skill_band"] is None
+        assert user["elo"] == 500
+        assert user["skill_band"] == 1
         assert user["rating_estimate"] == 800
         assert user["prior_band"] == 2
         assert "placement" not in user["onboarding"]
@@ -615,10 +615,160 @@ class TestAdmin:
         )
         assert r.status_code == 403
 
-    def test_admin_account_exists_and_can_login(self):
-        """Аккаунт admin существует (создан скриптом) и входит с правами админа."""
-        r = client.post(
-            "/api/auth/login", json={"login": "admin", "password": "GigaChess2026!"}
-        )
+    def test_admin_account_exists_and_can_login(self, cleanup):
+        """В CI проверяем подготовленный аккаунт, локально используем свой."""
+        import os
+        import secrets
+
+        from backend.api_gateway.security import hash_password
+        from backend.models.user import ROLE_ADMIN
+
+        if os.environ.get("CI", "").lower() == "true":
+            # Логин и пароль задаёт ensure_ci_admin_account в tests/conftest.py.
+            credentials = {"login": "admin", "password": "GigaChess2026!"}
+        else:
+            login = "test_admin_" + uuid.uuid4().hex[:16]
+            password = secrets.token_urlsafe(24)
+
+            async def create_admin():
+                async with async_session_factory() as db:
+                    db.add(User(login=login, role=ROLE_ADMIN, password_hash=hash_password(password)))
+                    await db.commit()
+
+            asyncio.run(create_admin())
+            cleanup(login)
+            credentials = {"login": login, "password": password}
+
+        r = client.post("/api/auth/login", json=credentials)
         assert r.status_code == 200
         assert r.json()["user"]["is_admin"] is True
+        assert r.json()["user"]["login"] == credentials["login"]
+        access = client.get(
+            "/api/auth/admin-only",
+            headers={"Authorization": f"Bearer {r.json()['access_token']}"},
+        )
+        assert access.status_code == 200
+        assert access.json()["role"] == ROLE_ADMIN
+
+
+def test_tournament_progress_and_promotion(cleanup, monkeypatch):
+    import chess
+
+    from backend.api_gateway.routes import game
+    from types import SimpleNamespace
+
+    def register():
+        reply = client.post("/api/auth/register", json={
+            "login": cleanup(_unique("cup")), "password": PASSWORD, "elo": 2500,
+        })
+        assert reply.status_code == 201, reply.text
+        assert reply.json()["user"]["elo"] == 500
+        return {"Authorization": "Bearer " + reply.json()["access_token"]}
+
+    path = "/api/band-tournament"
+    headers, other = register(), register()
+    assert client.get(path).status_code == 401
+
+    def get():
+        response = client.get(path, headers=headers)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def post(action, current, expected=200, **extra):
+        response = client.post(path + "/" + action, headers=headers,
+                               json={"version": current["version"], **extra})
+        assert response.status_code == expected, response.text
+        return response.json()
+
+    initial = get()
+    assert initial["levels"] == [500, 700, 900, 1000]
+    assert initial["opponent_elo"] == 500
+    post("start", initial, 422, stage=3)
+    post("start", initial, 422, elo=1000)
+    current = post("start", initial)
+    post("start", initial, 409)
+    post("move", current, 422, uci="e2e5")
+    post("move", current, 422, uci="e2e4", opponent_elo=500)
+    monkeypatch.setattr(game, "get_maia3", lambda: None)
+    post("move", current, 503, uci="e2e4")
+    assert get() == current
+    assert client.get(path, headers=other).json() == initial
+
+    # Оставляем весь путь до UCI, подменяем только процесс движка.
+    options = []
+
+    class Engine:
+        def configure(self, config):
+            options.append(config.copy())
+
+        def play(self, board, limit):
+            uci = {1: "e7e5", 3: "b8c6", 5: "g8f6"}[len(board.move_stack)]
+            return SimpleNamespace(move=chess.Move.from_uci(uci))
+
+    monkeypatch.setattr(game, "get_maia3", Engine)
+    expected = [500, 700, 900, 1000, 1000, 1200, 1400, 1500, 1500, 1600, 1800, 1900]
+    for index in range(12):
+        if index:
+            current = post("start", current)
+        if index == 3:
+            current = post("resign", current)
+            assert current["stage"] == 3 and current["rating"] == 500
+            current = post("start", current)
+        elo = expected[index]
+        assert current["opponent_elo"] == current["levels"][current["stage"]] == elo
+        progress = client.get("/api/learning/level-progress", headers=headers).json()
+        assert progress["tournament"] == {"wins": index % 4, "total": 4, "active": True}
+        options.clear()
+        for uci in ("e2e4", "f1c4", "d1h5", "h5f7"):
+            prev = current
+            current = post("move", current, uci=uci)
+            if uci == "e2e4":
+                assert get() == current
+                assert current["moves"] == ["e2e4", "e7e5"]
+        assert current["last_level"] == elo
+        assert options == [{
+            "Elo": elo, "SelfElo": elo, "OppoElo": elo,
+            "Temperature": game.elo_to_temperature(elo),
+        }] * 3
+        post("move", prev, 409, uci="h5f7")
+        assert not current["active"]
+        assert current["stage"] == (index + 1) % 4
+        assert current["band"] == 1 + (index + 1) // 4
+        assert current["rating"] == [500, 1000, 1500, 1900][(index + 1) // 4]
+        assert current["last_result"] == ("win" if current["stage"] else "promoted")
+    assert current["complete"] and current["opponent_elo"] is None
+    me = client.get("/api/auth/me", headers=headers).json()["user"]
+    assert (me["elo"], me["skill_band"]) == (1900, 4)
+    assert client.get("/api/learning/level-progress", headers=headers).json()["tournament"] == {
+        "wins": 0, "total": 0, "active": False,
+    }
+    post("start", current, 409)
+    assert client.get(path, headers=other).json() == initial
+    history = client.get("/api/rating/history", headers=headers).json()["items"]
+    assert [point["rating"] for point in history if point["source"] == "tournament"] == [1000, 1500, 1900]
+    revised = client.post("/api/auth/onboarding", json=ONBOARDING, headers=headers)
+    assert revised.status_code == 200
+    assert get()["rating"] == 1900
+
+
+def test_tournament_oauth_rating_is_only_an_estimate():
+    from backend.api_gateway.routes.chess_oauth import _login_or_create_from_oauth
+
+    async def verify():
+        uid = _unique("cup")
+        profile = {
+            "platform": "lichess", "username": uid,
+            "perfs": {"blitz": {"games": 200, "rating": 2100, "rd": 55}},
+        }
+        async with async_session_factory() as db:
+            user, account = await _login_or_create_from_oauth(db, "lichess", profile, uid)
+            assert account.rating_trusted
+            assert user.rating_estimate == 2100
+            assert (user.elo, user.skill_band) == (500, 1)
+            user.elo, user.skill_band = 1200, 2
+            await db.flush()
+            existing, _ = await _login_or_create_from_oauth(db, "lichess", profile, uid)
+            assert (existing.elo, existing.skill_band) == (1200, 2)
+            await db.rollback()
+
+    asyncio.run(verify())

@@ -103,6 +103,7 @@ class RegisterRequest(BaseModel):
     login: str
     password: str
     email: str | None = Field(default=None, max_length=255)
+    # Совместимость с прежними клиентами. Игровой рейтинг назначает сервер.
     elo: int | None = Field(default=None, ge=100, le=3500)
 
     @field_validator("login")
@@ -193,7 +194,7 @@ Q8_CHOICES = {"coach", "friends", "internet", "school"}
 #      users.rating_estimate int     - шкала Lichess blitz;
 #      users.rating_scale str        - происхождение шкалы;
 #      users.pedagogy     str        - ответ Q6 (подсказки);
-#      users.skill_band   int 0..4   - пишет входной тест (или минимум для новичка без правил).
+#      users.skill_band   int 1..4   - открытая в турнире корзина.
 #    Пока эти колонок нет - источник истины users.onboarding (см. public()).
 #
 # 3) parental_consent: сейчас только валидация ответа в JSON. Нужно:
@@ -374,7 +375,8 @@ async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)):
         login=req.login,
         nickname=req.login,
         email=req.email or None,
-        elo=req.elo,
+        elo=RATING_FLOOR,
+        skill_band=rating_group_for(RATING_FLOOR)["id"],
         password_hash=hash_password(req.password),
         role=ROLE_LEARNER,
     )
@@ -500,7 +502,7 @@ async def me(
     await record_user_visit(db, user.id)
     payload = user.public()
     # Звание для профиля: та же рейтинговая группа, что и в разделе
-    # «Прогресс» (elo после теста либо оценка из анкеты).
+    # «Прогресс» (рейтинг открытой корзины).
     payload["rating_band"] = rating_band_progress(effective_player_rating(user))
     return {"user": payload}
 
@@ -696,25 +698,23 @@ async def save_onboarding(
     linked = await _linked_rating(db, user.id)
     rating_estimate, rating_scale, prior_band = onboarding_rating(payload, linked=linked)
 
+    # Ранее созданный аккаунт без игрового рейтинга тоже начинает с 500.
+    if user.elo is None:
+        user.elo = RATING_FLOOR
+        user.skill_band = rating_group_for(RATING_FLOOR)["id"]
+    # Повторное заполнение анкеты не меняет открытый уровень и рейтинг.
     previous = user.onboarding if isinstance(user.onboarding, dict) else {}
-    placement: str | None = None
+    placement = previous.get("placement")
     if payload.get("knows_rules") == "no":
-        # Новичку, не знающему правил, входной тест не нужен: сразу фиксируем
-        # минимальный уровень. Это закрывает оценку (assessment_completed_at),
-        # поэтому профиль больше не предлагает пройти тест уровня.
-        minimum_band = int(rating_group_for(RATING_FLOOR)["id"])
         rating_estimate = RATING_FLOOR
         rating_scale = "self_report"
-        prior_band = minimum_band
-        user.elo = RATING_FLOOR
-        user.skill_band = minimum_band
-        user.assessment_completed_at = datetime.now(UTC)
-        placement = "minimum"
-    elif previous.get("placement") == "minimum":
-        # Пользователь повторно прошёл анкету и теперь знает правила: снимаем
-        # автоматически назначенный минимум, чтобы снова стал доступен тест.
-        user.elo = None
-        user.skill_band = None
+        prior_band = int(rating_group_for(RATING_FLOOR)["id"])
+        if not user.assessment_completed_at:
+            user.assessment_completed_at = datetime.now(UTC)
+            placement = "minimum"
+    elif placement == "minimum":
+        # Снова предлагаем необязательную диагностику.
+        placement = None
         user.assessment_completed_at = None
 
     linked_account = await _linked_account_summary(db, user.id)

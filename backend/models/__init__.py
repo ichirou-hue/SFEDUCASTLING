@@ -5,6 +5,7 @@
 """
 
 from backend.models.admin_document import AdminDocument
+from backend.models.band_tournament import BandTournament
 from backend.models.chat_message import ChatMessage
 from backend.models.dataset_move import DatasetMove
 from backend.models.game import Game, GameMove
@@ -29,6 +30,7 @@ from backend.models.user_theme_difficulty import UserThemeDifficulty
 
 __all__ = [
     "AdminDocument",
+    "BandTournament",
     "ChatMessage",
     "DatasetMove",
     "Game",
