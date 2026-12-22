@@ -127,6 +127,97 @@
   background: rgba(213, 180, 118, 0.2);
 }
 
+/* Карточка часов - та же серия, что история ходов и победы над Maia. */
+:root[data-theme="dark"] .clock-panel {
+  border-color: var(--sf-line-strong);
+  background: var(--sf-surface);
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.3);
+}
+
+:root[data-theme="dark"] .clock-panel-title {
+  color: var(--sf-gold);
+}
+
+:root[data-theme="dark"] .clock-panel-icon {
+  opacity: 0.9;
+}
+
+/* «Ванночка» сегмент-контроля темнее поверхности карточки. */
+:root[data-theme="dark"] .clock-preset-row {
+  border-color: var(--sf-line);
+  background: rgba(4, 11, 12, 0.45);
+}
+
+:root[data-theme="dark"] .clock-preset {
+  border-color: transparent;
+  background: transparent;
+  color: var(--sf-muted);
+}
+
+:root[data-theme="dark"] .clock-preset:not(:disabled):not(.is-selected):hover {
+  background: rgba(213, 180, 118, 0.12);
+  color: var(--sf-ink-strong);
+}
+
+/* Выбранный контроль - тот же золотой, что у основных кнопок темы. */
+:root[data-theme="dark"] .clock-preset.is-selected {
+  border-color: var(--sf-gold-bright);
+  background: linear-gradient(180deg, var(--sf-gold-bright) 0%, var(--sf-gold) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 3px 10px rgba(0, 0, 0, 0.35);
+  color: #141a16;
+}
+
+/* На тёмной карточке кольцо фокуса - светлое золото (в светлой теме
+   базовое правило использует тёмное). */
+:root[data-theme="dark"] .clock-preset:focus-visible {
+  outline-color: rgba(233, 205, 151, 0.9);
+}
+
+:root[data-theme="dark"] .clock-time {
+  border-color: var(--sf-line);
+  background: var(--sf-soft);
+  color: var(--sf-muted);
+}
+
+:root[data-theme="dark"] .clock-time.is-active {
+  border-color: var(--sf-gold);
+  background: linear-gradient(180deg, rgba(213, 180, 118, 0.2), rgba(213, 180, 118, 0.08));
+  color: var(--sf-ink-strong);
+}
+
+:root[data-theme="dark"] .clock-time.is-active .clock-time-value {
+  color: var(--sf-gold-bright);
+}
+
+:root[data-theme="dark"] .clock-time.is-low .clock-time-value {
+  color: var(--sf-error);
+}
+
+/* Компактная строка времени у доски на мобильном. */
+:root[data-theme="dark"] .clock-strip {
+  border-color: var(--sf-line-strong);
+  background: var(--sf-surface-flat);
+}
+
+:root[data-theme="dark"] .clock-strip-side {
+  color: var(--sf-muted);
+}
+
+:root[data-theme="dark"] .clock-strip-side.is-active {
+  background: var(--sf-gold-soft);
+  color: var(--sf-ink-strong);
+}
+
+:root[data-theme="dark"] .clock-strip-side.is-active .clock-strip-value {
+  color: var(--sf-gold-bright);
+}
+
+:root[data-theme="dark"] .clock-strip-side.is-low .clock-strip-value {
+  color: var(--sf-error);
+}
+
 :root[data-theme="dark"] .history-title {
   color: var(--sf-ink-strong);
 }
@@ -777,10 +868,47 @@
   --catalog-input: var(--sf-input);
   --catalog-hover: var(--sf-green-soft);
   --catalog-hover-border: rgba(141, 199, 155, 0.32);
+  --catalog-active: rgba(102, 180, 128, 0.22);
   --catalog-focus-border: var(--sf-gold);
   --catalog-focus-ring: rgba(213, 180, 118, 0.16);
   --catalog-scroll: rgba(155, 208, 166, 0.5);
   --catalog-error: var(--sf-error);
+  --catalog-sticky: #0a181b;
+  --catalog-group-line: rgba(213, 180, 118, 0.2);
+  --catalog-hit: rgba(213, 180, 118, 0.32);
+  --catalog-hit-ink: var(--sf-ink-strong);
+}
+
+/* Тома ECO в тёмной теме: те же пять оттенков, поднятые по яркости,
+   чтобы читались на тёмной поверхности. */
+:root[data-theme="dark"] .chat-catalog [data-volume="A"] {
+  --catalog-volume-ink: #9bd0a6;
+  --catalog-volume-bg: rgba(102, 180, 128, 0.16);
+  --catalog-volume-border: rgba(141, 199, 155, 0.36);
+}
+
+:root[data-theme="dark"] .chat-catalog [data-volume="B"] {
+  --catalog-volume-ink: #9ac7df;
+  --catalog-volume-bg: rgba(122, 176, 208, 0.14);
+  --catalog-volume-border: rgba(154, 199, 223, 0.34);
+}
+
+:root[data-theme="dark"] .chat-catalog [data-volume="C"] {
+  --catalog-volume-ink: #d5b476;
+  --catalog-volume-bg: rgba(213, 180, 118, 0.14);
+  --catalog-volume-border: rgba(213, 180, 118, 0.38);
+}
+
+:root[data-theme="dark"] .chat-catalog [data-volume="D"] {
+  --catalog-volume-ink: #cfa6c6;
+  --catalog-volume-bg: rgba(196, 146, 186, 0.14);
+  --catalog-volume-border: rgba(207, 166, 198, 0.34);
+}
+
+:root[data-theme="dark"] .chat-catalog [data-volume="E"] {
+  --catalog-volume-ink: #e5ab7d;
+  --catalog-volume-bg: rgba(224, 160, 106, 0.14);
+  --catalog-volume-border: rgba(229, 171, 125, 0.34);
 }
 
 /* =========================================================================
@@ -2678,4 +2806,390 @@ body::-webkit-scrollbar {
 
 :root[data-theme="dark"] .chess-unlink-actions button:focus-visible {
   outline-color: var(--sf-gold);
+}
+
+/* =========================================================================
+   /rewards: ДОСТИЖЕНИЯ, КВЕСТЫ ДНЯ, ЛИДЕРБОРД
+   ========================================================================= */
+
+/* Общие карточки-поверхности (Achievements.jsx, DailyQuests.jsx, Leaderboard.jsx) */
+:root[data-theme="dark"] .achievements,
+:root[data-theme="dark"] .daily-quests,
+:root[data-theme="dark"] .leaderboard {
+  border-color: var(--sf-line-strong);
+  background: var(--sf-surface);
+  color: var(--sf-ink);
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.3);
+}
+
+:root[data-theme="dark"] .achievements__heading h2,
+:root[data-theme="dark"] .daily-quests__heading h2,
+:root[data-theme="dark"] .leaderboard h2 {
+  color: var(--sf-ink-strong);
+}
+
+/* --- Достижения --- */
+
+:root[data-theme="dark"] .achievements__summary {
+  color: var(--sf-muted);
+}
+
+:root[data-theme="dark"] .achievements__summary strong {
+  color: var(--sf-gold-bright);
+}
+
+:root[data-theme="dark"] .achievements__summary-bar {
+  background: var(--sf-soft-2);
+}
+
+:root[data-theme="dark"] .achievements__summary-fill {
+  background: linear-gradient(90deg, var(--sf-green), var(--sf-gold));
+}
+
+:root[data-theme="dark"] .achievements__group-title {
+  color: var(--sf-gold);
+}
+
+:root[data-theme="dark"] .achievements__error {
+  color: var(--sf-error);
+}
+
+:root[data-theme="dark"] .achievements__empty {
+  color: var(--sf-muted-2);
+}
+
+:root[data-theme="dark"] .achievement-card {
+  border-color: var(--sf-line);
+  background: var(--sf-surface-raised);
+}
+
+:root[data-theme="dark"] .achievement-card.is-unlocked:hover {
+  border-color: var(--sf-line-strong);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+}
+
+:root[data-theme="dark"] .achievement-card.is-locked {
+  border-color: rgba(246, 244, 239, 0.14);
+  background: rgba(246, 244, 239, 0.03);
+}
+
+:root[data-theme="dark"] .achievement-card__medal {
+  border-color: rgba(246, 244, 239, 0.2);
+  color: var(--sf-muted-2);
+}
+
+:root[data-theme="dark"] .achievement-card.is-unlocked .achievement-card__medal {
+  color: #32241a;
+}
+
+:root[data-theme="dark"] .achievement-card.is-unlocked.achievement-card--bronze .achievement-card__medal {
+  border-color: #b0794a;
+  background: radial-gradient(circle at 30% 25%, #e3b88d, #b0794a);
+  box-shadow: 0 3px 12px rgba(176, 121, 74, 0.35);
+}
+
+:root[data-theme="dark"] .achievement-card.is-unlocked.achievement-card--silver .achievement-card__medal {
+  border-color: #8f9aa6;
+  background: radial-gradient(circle at 30% 25%, #e8edf2, #8f9aa6);
+  box-shadow: 0 3px 12px rgba(120, 134, 148, 0.35);
+}
+
+:root[data-theme="dark"] .achievement-card.is-unlocked.achievement-card--gold .achievement-card__medal {
+  border-color: var(--sf-gold);
+  background: radial-gradient(circle at 30% 25%, #f3dfa8, #c9a24a);
+  box-shadow: 0 3px 14px rgba(213, 180, 118, 0.42);
+}
+
+:root[data-theme="dark"] .achievement-card__lock {
+  border-color: var(--sf-line);
+  background: var(--sf-surface-flat);
+  color: var(--sf-muted);
+}
+
+:root[data-theme="dark"] .achievement-card__title {
+  color: var(--sf-ink-strong);
+}
+
+:root[data-theme="dark"] .achievement-card__desc {
+  color: var(--sf-muted);
+}
+
+:root[data-theme="dark"] .achievement-card.is-locked .achievement-card__title {
+  color: var(--sf-muted);
+}
+
+:root[data-theme="dark"] .achievement-card.is-locked .achievement-card__desc {
+  color: var(--sf-muted-2);
+}
+
+:root[data-theme="dark"] .achievement-card__date {
+  color: var(--sf-green);
+}
+
+:root[data-theme="dark"] .achievement-card__progress-text {
+  color: var(--sf-muted);
+}
+
+:root[data-theme="dark"] .achievement-card__bar {
+  background: var(--sf-soft-2);
+}
+
+:root[data-theme="dark"] .achievement-card__bar-fill {
+  background: linear-gradient(90deg, var(--sf-green), var(--sf-gold));
+}
+
+/* --- Квесты дня --- */
+
+/* Карточки квестов берут цвета из локальных переменных DailyQuests.css:
+   в тёмной теме достаточно переопределить палитру. */
+:root[data-theme="dark"] .daily-quests {
+  --dq-card-bg: var(--sf-soft);
+  --dq-card-border: var(--sf-line);
+  --dq-card-border-strong: var(--sf-line-strong);
+  --dq-icon-bg: var(--sf-green-soft);
+  --dq-icon-fg: var(--sf-green);
+  --dq-title: var(--sf-ink-strong);
+  --dq-desc: var(--sf-muted);
+  --dq-muted: rgba(246, 244, 239, 0.62);
+  --dq-reward-bg: var(--sf-gold-soft);
+  --dq-reward-border: var(--sf-line);
+  --dq-reward-fg: var(--sf-gold-bright);
+  --dq-bar-bg: rgba(246, 244, 239, 0.18);
+  --dq-bar-fill: linear-gradient(90deg, var(--sf-green), var(--sf-gold));
+  --dq-done-bg: var(--sf-green-soft);
+  --dq-done-border: rgba(155, 208, 166, 0.45);
+  --dq-green: var(--sf-green);
+  --dq-green-soft: rgba(155, 208, 166, 0.16);
+  --dq-claim-bg: var(--sf-green);
+  --dq-claim-bg-hover: #b6e0bf;
+  --dq-claim-fg: #0b1a16;
+  --dq-flame: var(--sf-gold-bright);
+  --dq-flame-bg: rgba(213, 180, 118, 0.18);
+}
+
+:root[data-theme="dark"] .daily-quests__error {
+  color: var(--sf-error);
+}
+
+:root[data-theme="dark"] .daily-quests__retry {
+  border-color: var(--sf-line);
+  background: var(--sf-soft);
+  color: var(--sf-ink);
+}
+
+:root[data-theme="dark"] .daily-quests__retry:hover {
+  border-color: var(--sf-gold);
+  background: var(--sf-gold-soft);
+}
+
+:root[data-theme="dark"] .daily-quests__retry:focus-visible {
+  outline-color: var(--sf-gold);
+}
+
+:root[data-theme="dark"] .daily-quests__section-title {
+  color: var(--sf-gold);
+}
+
+:root[data-theme="dark"] .quest-card:hover {
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+}
+
+:root[data-theme="dark"] .quest-card__done-badge {
+  color: #0b1a16;
+}
+
+:root[data-theme="dark"] .quest-card__claim {
+  box-shadow: 0 2px 10px rgba(155, 208, 166, 0.22);
+}
+
+/* --- Лидерборд --- */
+
+/* Цвета аватаров переопределяются переменными из Leaderboard.css. */
+:root[data-theme="dark"] .leaderboard {
+  --lb-avatar-0-bg: rgba(155, 208, 166, 0.18);
+  --lb-avatar-0-fg: #9bd0a6;
+  --lb-avatar-1-bg: rgba(213, 180, 118, 0.18);
+  --lb-avatar-1-fg: #e9cd97;
+  --lb-avatar-2-bg: rgba(154, 199, 223, 0.18);
+  --lb-avatar-2-fg: #9ac7df;
+  --lb-avatar-3-bg: rgba(232, 160, 148, 0.18);
+  --lb-avatar-3-fg: #e8a094;
+  --lb-avatar-4-bg: rgba(190, 180, 230, 0.18);
+  --lb-avatar-4-fg: #c9bde8;
+  --lb-avatar-5-bg: rgba(102, 180, 128, 0.18);
+  --lb-avatar-5-fg: #9bd0a6;
+}
+
+:root[data-theme="dark"] .leaderboard__subtitle,
+:root[data-theme="dark"] .leaderboard-limit,
+:root[data-theme="dark"] .leaderboard__empty {
+  color: var(--sf-muted);
+}
+
+:root[data-theme="dark"] .leaderboard__hint {
+  border-color: var(--sf-line);
+  background: var(--sf-soft);
+  color: var(--sf-muted);
+}
+
+:root[data-theme="dark"] .leaderboard-segment {
+  border-color: var(--sf-line);
+  background: var(--sf-soft);
+}
+
+:root[data-theme="dark"] .leaderboard-segment__btn {
+  color: var(--sf-muted);
+}
+
+:root[data-theme="dark"] .leaderboard-segment__btn:hover {
+  background: var(--sf-soft-2);
+  color: var(--sf-ink);
+}
+
+:root[data-theme="dark"] .leaderboard-segment__btn.is-active {
+  background: rgba(213, 180, 118, 0.18);
+  color: var(--sf-gold-bright);
+  box-shadow: inset 0 0 0 1px var(--sf-line-strong);
+}
+
+:root[data-theme="dark"] .leaderboard-select {
+  border-color: var(--sf-line);
+  background-color: var(--sf-soft);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23d5b476' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  color: var(--sf-ink);
+}
+
+:root[data-theme="dark"] .leaderboard-select:hover {
+  border-color: var(--sf-gold);
+}
+
+:root[data-theme="dark"] .leaderboard-segment__btn:focus-visible,
+:root[data-theme="dark"] .leaderboard-select:focus-visible {
+  outline-color: var(--sf-gold);
+}
+
+:root[data-theme="dark"] .leaderboard__error {
+  color: var(--sf-error);
+}
+
+:root[data-theme="dark"] .leaderboard__retry {
+  border-color: var(--sf-line);
+  background: var(--sf-soft);
+  color: var(--sf-ink);
+}
+
+:root[data-theme="dark"] .leaderboard__retry:hover {
+  border-color: var(--sf-gold);
+  background: var(--sf-gold-soft);
+}
+
+:root[data-theme="dark"] .leaderboard__retry:focus-visible {
+  outline-color: var(--sf-gold);
+}
+
+:root[data-theme="dark"] .leaderboard-skeleton__row {
+  background: linear-gradient(
+    90deg,
+    rgba(246, 244, 239, 0.08) 25%,
+    rgba(246, 244, 239, 0.03) 37%,
+    rgba(246, 244, 239, 0.08) 63%
+  );
+  background-size: 400% 100%;
+}
+
+/* Подиум */
+
+:root[data-theme="dark"] .leaderboard-podium__card {
+  border-color: var(--sf-line);
+  background: var(--sf-soft);
+}
+
+:root[data-theme="dark"] .leaderboard-podium__card:hover {
+  border-color: var(--sf-line-strong);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.3);
+}
+
+:root[data-theme="dark"] .leaderboard-podium__card.is-me {
+  border-color: var(--sf-gold);
+  box-shadow:
+    inset 0 0 0 1px rgba(213, 180, 118, 0.45),
+    0 10px 24px rgba(0, 0, 0, 0.3);
+}
+
+:root[data-theme="dark"] .leaderboard-podium__card--gold {
+  border-color: var(--sf-line-strong);
+  background: linear-gradient(180deg, rgba(213, 180, 118, 0.16), rgba(213, 180, 118, 0.04));
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+}
+
+:root[data-theme="dark"] .leaderboard-podium__crown {
+  color: var(--sf-gold);
+}
+
+:root[data-theme="dark"] .leaderboard-podium__name {
+  color: var(--sf-ink-strong);
+}
+
+:root[data-theme="dark"] .leaderboard-podium__value strong {
+  color: var(--sf-ink-strong);
+}
+
+:root[data-theme="dark"] .leaderboard-podium__card--gold .leaderboard-podium__value strong {
+  color: var(--sf-gold-bright);
+}
+
+:root[data-theme="dark"] .leaderboard-podium__unit {
+  color: var(--sf-muted-2);
+}
+
+:root[data-theme="dark"] .leaderboard-chip {
+  border-color: var(--sf-line);
+  background: var(--sf-gold-soft);
+  color: var(--sf-gold-bright);
+}
+
+/* Таблица */
+
+:root[data-theme="dark"] .leaderboard-table thead th {
+  color: var(--sf-muted-2);
+}
+
+:root[data-theme="dark"] .leaderboard-row td {
+  border-color: var(--sf-soft-2);
+  background: var(--sf-soft);
+}
+
+:root[data-theme="dark"] .leaderboard-row:hover td {
+  background: var(--sf-soft-2);
+}
+
+:root[data-theme="dark"] .leaderboard-row--me td,
+:root[data-theme="dark"] .leaderboard-row--me:hover td {
+  border-color: var(--sf-line-strong);
+  background: var(--sf-gold-soft);
+}
+
+:root[data-theme="dark"] .leaderboard-row--me td:first-child {
+  box-shadow: inset 3px 0 0 var(--sf-gold);
+}
+
+:root[data-theme="dark"] .leaderboard-table__rank-num {
+  color: var(--sf-muted-2);
+}
+
+:root[data-theme="dark"] .leaderboard-player__name,
+:root[data-theme="dark"] .leaderboard-value__num {
+  color: var(--sf-ink);
+}
+
+:root[data-theme="dark"] .leaderboard-value__unit {
+  color: var(--sf-muted-2);
+}
+
+:root[data-theme="dark"] .leaderboard-value__bar {
+  background: var(--sf-soft-2);
+}
+
+:root[data-theme="dark"] .leaderboard-value__bar > span {
+  background: linear-gradient(90deg, var(--sf-green), var(--sf-gold));
 }

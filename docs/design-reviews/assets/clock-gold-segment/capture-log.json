@@ -1,0 +1,54 @@
+{
+  "1920x1080-dark-default": {
+    "errors": []
+  },
+  "1920x1080-dark-3plus2": {
+    "errors": []
+  },
+  "1920x1080-light-3plus2": {
+    "errors": []
+  },
+  "1600x900-dark-3plus2": {
+    "errors": []
+  },
+  "1536x800-dark-default": {
+    "errors": []
+  },
+  "1536x800-dark-3plus2": {
+    "errors": []
+  },
+  "1536x620-dark-3plus2": {
+    "errors": []
+  },
+  "1536x619-dark-3plus2": {
+    "errors": []
+  },
+  "1536x560-dark-3plus2": {
+    "errors": []
+  },
+  "1536x560-dark-default": {
+    "errors": []
+  },
+  "1450x900-dark-top": {
+    "errors": []
+  },
+  "1024x700-dark-top": {
+    "errors": []
+  },
+  "390x844-dark-3plus2": {
+    "errors": []
+  },
+  "390x844-light-3plus2": {
+    "errors": []
+  },
+  "760x900-dark-3plus2": {
+    "errors": []
+  },
+  "360x740-dark-3plus2": {
+    "errors": []
+  },
+  "reduced-motion": [
+    "none",
+    "none"
+  ]
+}

@@ -59,6 +59,22 @@ def test_explains_passed_move_not_own_best_move(monkeypatch):
     assert "e4" not in result["explanation"]
 
 
+def test_non_best_move_does_not_claim_stockfish_recommends_it(monkeypatch):
+    # В детерминированном фоллбэке объясняется сыгранный ход, но нельзя
+    # выдавать его за рекомендацию Stockfish, если движок нашёл другой лучший.
+    _stub_engine(monkeypatch, "e2e4")
+
+    result = service.explain_move(
+        ExplainMoveRequest(fen=START_FEN, move="d2d4", elo=1500),
+        played_move="d2d4",
+    )
+
+    assert result["ok"] is True
+    explanation = result["explanation"]
+    assert "Stockfish рекомендует ход d4" not in explanation
+    assert "не считает ход d4 лучшим" in explanation
+
+
 def test_explains_castling_like_the_board_arrow(monkeypatch):
     # Позиция из баг-репорта: доска рисует рокировку, а не Bxe4.
     fen = "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 6 6"

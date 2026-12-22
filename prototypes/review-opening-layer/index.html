@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Дебютный слой в разборе партии — прототипы</title>
+<style>
+:root{--gold:#d6b977;--gold-2:#d1b477;--ink:#f4f1e9;--muted:#b5bfbb;--dim:#93a39e;--line:#ad986b80;--panel:#07191b}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:radial-gradient(1100px 560px at 50% -160px,rgba(24,68,70,.85),rgba(6,19,21,0) 70%),linear-gradient(180deg,#061315,#051011)}
+a{color:var(--gold)}
+.skip{position:absolute;left:-9999px;background:var(--gold);color:#102022;padding:8px 12px;z-index:10}
+.skip:focus{left:8px;top:8px}
+.page{max-width:1280px;margin:0 auto;padding:30px clamp(14px,3vw,48px) 64px}
+.heading{text-align:center;margin-bottom:22px}
+.kicker{color:var(--gold);font-size:12px;font-weight:700;letter-spacing:.16em}
+h1{font-family:Georgia,"Times New Roman",serif;font-weight:400;font-size:clamp(30px,4vw,50px);line-height:1.1;margin:8px 0 10px}
+.lead{max-width:760px;margin:0 auto;color:var(--muted);font-size:15px}
+.reco{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:start;background:rgba(214,185,119,.09);border:1px solid rgba(214,185,119,.5);border-radius:16px;padding:14px 18px;margin:22px 0 26px}
+.reco-badge{font-size:11px;font-weight:800;letter-spacing:.08em;color:#102022;background:var(--gold);border-radius:999px;padding:4px 10px;white-space:nowrap;margin-top:2px}
+.reco p{margin:0;font-size:14px;color:#dfe7e2}
+.reco b{color:#f4e3bd}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.card{display:flex;flex-direction:column;background:rgba(7,25,27,.94);border:1px solid var(--line);border-radius:20px;padding:18px 20px;gap:12px}
+.card-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.card-letter{font-size:13px;font-weight:800;color:#102022;background:var(--gold);border-radius:8px;padding:2px 8px;letter-spacing:.04em}
+.card h2{margin:0;font-size:21px;line-height:1.25}
+.card p{margin:0;color:var(--muted);font-size:14px}
+.scheme{display:grid;gap:5px;background:#051416;border:1px solid rgba(173,152,107,.25);border-radius:12px;padding:8px}
+.s-line{background:#123033;border:1px solid rgba(173,152,107,.2);border-radius:5px;height:16px}
+.s-line.gold{background:rgba(214,185,119,.2);border-color:rgba(214,185,119,.6)}
+.s-cols{display:grid;gap:5px}
+.s-block{background:#123033;border:1px solid rgba(173,152,107,.25);border-radius:6px;min-height:34px}
+.s-block.gold{background:rgba(214,185,119,.16);border-color:rgba(214,185,119,.6)}
+.s-block.tall{min-height:58px}
+.s-tag{font-size:10px;color:var(--dim);text-align:center;padding:3px;letter-spacing:.04em}
+.why{display:grid;gap:6px;font-size:13.5px}
+.why div{display:grid;grid-template-columns:74px minmax(0,1fr);gap:8px}
+.why dt{color:var(--dim);font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding-top:1px}
+.why dd{margin:0;color:#cfdbd6}
+.pros dd{color:#c6e7cf}
+.cons dd{color:#e6cdb9}
+.when dd{color:#d8cfb8}
+.card-foot{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:6px;border-top:1px solid rgba(173,152,107,.2)}
+.card-foot a{display:inline-flex;align-items:center;gap:6px;background:var(--gold-2);color:#102022;font-weight:800;text-decoration:none;border-radius:11px;padding:10px 16px}
+.card-foot a:hover{background:#e3c88c}
+.card-foot a:focus-visible,.reco a:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.note{color:var(--dim);font-size:12px}
+.footer{margin-top:26px;color:var(--dim);font-size:12.5px;display:grid;gap:6px}
+.footer code{background:#0e2729;border:1px solid rgba(173,152,107,.25);border-radius:6px;padding:1px 5px;font-size:12px}
+@media(max-width:820px){.cards{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">К содержимому</a>
+<main class="page" id="main">
+  <header class="heading">
+    <div class="kicker">ПРОТОТИПЫ UI</div>
+    <h1>Дебютный слой в разборе партии</h1>
+    <p class="lead">Четыре самостоятельных варианта компоновки для страницы «Разбор партии»: пометки «по теории» и «≠ Теория» в ходах, панель дебюта с продолжениями из позиции отклонения и чат-тренер. Сценарий один: итальянская партия (C50), 5 полуходов по теории и отклонение 3... d6 вместо 3... Nf6.</p>
+  </header>
+
+  <section class="reco" aria-label="Рекомендация">
+    <span class="reco-badge">РЕКОМЕНДАЦИЯ</span>
+    <p><b>Вариант B</b> — вкладки «Ходы / Дебют / Тренер» внутри существующей панели ходов. Он не меняет привычную раскладку «доска + панель ходов», не удлиняет страницу и лучше всех переносится на 390px. Детали и компромиссы — в <a href="README.md">README.md</a>.</p>
+  </section>
+
+  <section class="cards" aria-label="Варианты">
+
+    <article class="card">
+      <div class="card-head"><span class="card-letter">A</span><h2>Панель дебюта над графиком + чат колонкой</h2></div>
+      <div class="scheme" aria-hidden="true">
+        <div class="s-line"></div>
+        <div class="s-line gold"></div>
+        <div class="s-line"></div>
+        <div class="s-cols" style="grid-template-columns:1.2fr .75fr .75fr">
+          <div class="s-block tall"></div><div class="s-block tall"></div><div class="s-block tall gold"></div>
+        </div>
+        <div class="s-tag">доска · ходы · тренер</div>
+      </div>
+      <p>Дебютная панель занимает всю ширину над графиком оценки, а тренер живёт постоянной третьей колонкой справа от ходов.</p>
+      <dl class="why">
+        <div><dt>Идея</dt><dd>Всё дебютное — на виду и в одном месте, чат всегда под рукой при листании партии.</dd></div>
+        <div class="pros"><dt>Плюсы</dt><dd>Максимальная обнаружимость дебютной информации; чат виден одновременно с доской и ходами; понятная линейная иерархия.</dd></div>
+        <div class="cons"><dt>Минусы</dt><dd>Дебютная панель над графиком отодвигает доску вниз; на 1180–1350px три колонки тесные, на мобильном чат уезжает в самый низ.</dd></div>
+        <div class="when"><dt>Когда</dt><dd>Если дебютный разбор — главный акцент страницы, а экраны преимущественно широкие (≥1280px).</dd></div>
+      </dl>
+      <div class="card-foot"><span class="note">3 колонки → 2 → 1</span><a href="variant-a.html">Открыть вариант A →</a></div>
+    </article>
+
+    <article class="card">
+      <div class="card-head"><span class="card-letter">B</span><h2>Вкладки «Ходы / Дебют / Тренер» в панели ходов</h2></div>
+      <div class="scheme" aria-hidden="true">
+        <div class="s-line"></div>
+        <div class="s-line"></div>
+        <div class="s-cols" style="grid-template-columns:1.15fr .85fr">
+          <div class="s-block tall"></div>
+          <div class="s-block tall gold"></div>
+        </div>
+        <div class="s-tag">доска · панель с вкладками</div>
+      </div>
+      <p>Существующая панель ходов получает три вкладки. Подсказка «Ожидался ход» и кнопка «Объяснить ход» остаются в «Ходах», таблица продолжений — в «Дебюте», лента сообщений — в «Тренере».</p>
+      <dl class="why">
+        <div><dt>Идея</dt><dd>Не менять сетку страницы, а добавить дебютный слой внутрь уже знакомой панели.</dd></div>
+        <div class="pros"><dt>Плюсы</dt><dd>Компактно и предсказуемо; доска остаётся на месте; отлично работает на 390px; вкладки доступны с клавиатуры, счётчик сообщений виден в подписи вкладки.</dd></div>
+        <div class="cons"><dt>Минусы</dt><dd>Чат и таблица не видны одновременно с ходами — нужно переключать вкладку; дебют менее заметен, пока не перейдёшь по плашке под доской.</dd></div>
+        <div class="when"><dt>Когда</dt><dd>Когда важнее сохранить компактность и текущую раскладку, а не показывать всё сразу.</dd></div>
+      </dl>
+      <div class="card-foot"><span class="note">есть демо состояния «вся партия по теории»</span><a href="variant-b.html">Открыть вариант B →</a></div>
+    </article>
+
+    <article class="card">
+      <div class="card-head"><span class="card-letter">C</span><h2>Карточка под доской + всплывающие сообщения тренера</h2></div>
+      <div class="scheme" aria-hidden="true">
+        <div class="s-line"></div>
+        <div class="s-line"></div>
+        <div class="s-cols" style="grid-template-columns:1.15fr .85fr">
+          <div style="display:grid;gap:5px"><div class="s-block tall"></div><div class="s-block gold"></div></div>
+          <div class="s-block tall"></div>
+        </div>
+        <div class="s-tag">доска + карточка · ходы · плавающий тренер</div>
+      </div>
+      <p>Дебютная карточка-раскрывашка лежит прямо под доской, а тренер не занимает колонку: сообщения всплывают тостами, история и «Объяснить ход» — в плавающей панели по кнопке «Тренер».</p>
+      <dl class="why">
+        <div><dt>Идея</dt><dd>Дебют рядом с позицией, тренер — ненавязчивый слой поверх интерфейса.</dd></div>
+        <div class="pros"><dt>Плюсы</dt><dd>Доска и дебютная карточка видны вместе; страница не растёт по высоте; тосты легко игнорировать, а история сохраняется.</dd></div>
+        <div class="cons"><dt>Минусы</dt><dd>Плавающие тосты и кнопка могут перекрывать ходы на узких экранах; сообщения исчезают через 9 секунд; больше движущихся частей.</dd></div>
+        <div class="when"><dt>Когда</dt><dd>Если чат-тренер — вспомогательная функция, а фокус на доске и дебютной справке под ней.</dd></div>
+      </dl>
+      <div class="card-foot"><span class="note">тосты + drawer, Esc закрывает</span><a href="variant-c.html">Открыть вариант C →</a></div>
+    </article>
+
+    <article class="card">
+      <div class="card-head"><span class="card-letter">D</span><h2>Дебютная лента над доской + тренер в потоке ходов</h2></div>
+      <div class="scheme" aria-hidden="true">
+        <div class="s-line"></div>
+        <div class="s-line"></div>
+        <div class="s-line gold"></div>
+        <div class="s-cols" style="grid-template-columns:1.15fr .85fr">
+          <div class="s-block tall"></div>
+          <div style="display:grid;gap:5px"><div class="s-block"></div><div class="s-block gold"></div><div class="s-block"></div></div>
+        </div>
+        <div class="s-tag">лента дебюта · доска · ходы с комментариями inline</div>
+      </div>
+      <p>Над рабочей областью идёт горизонтальная лента ходов дебютной фазы с чипом отклонения. Комментарий тренера вставляется один раз прямо в список ходов, под выбранным ходом; у отклонения там же таблица продолжений.</p>
+      <dl class="why">
+        <div><dt>Идея</dt><dd>Дебют и объяснения тренера живут в потоке чтения партии, без отдельных панелей и вкладок.</dd></div>
+        <div class="pros"><dt>Плюсы</dt><dd>Нет скрытых разделов и постоянных колонок; комментарий привязан к конкретному ходу; лента дебюта даёт быстрый переход по книжным ходам; хорошо складывается на мобильном.</dd></div>
+        <div class="cons"><dt>Минусы</dt><dd>Inline-карточка с таблицей растягивает список ходов и скроллится внутри него; нет единой ленты-чата; при длинной партии список становится плотнее.</dd></div>
+        <div class="when"><dt>Когда</dt><dd>Если хотим ощущение «книги с пометками на полях» и минимум хрома в интерфейсе.</dd></div>
+      </dl>
+      <div class="card-foot"><span class="note">лента кликабельна, комментарий один раз на ход</span><a href="variant-d.html">Открыть вариант D →</a></div>
+    </article>
+
+  </section>
+
+  <footer class="footer">
+    <div>Прототипы полностью статичные: один HTML-файл на вариант, инлайн-CSS и инлайн-JS, без сборки и внешних зависимостей. Продакшен-код не изменялся.</div>
+    <div>Сценарий-заглушка: <code>1. e4 e5 2. Nf3 Nc6 3. Bc4 d6</code> · 40 полуходов · оценки и статистика мастеров вымышленные для демонстрации.</div>
+  </footer>
+</main>
+</body>
+</html>

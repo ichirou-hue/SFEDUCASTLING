@@ -22,6 +22,10 @@ REASON_TITLES: dict[str, str] = {
     "nickname_change": "Смена ника",
     "activity_day": "Активный день",
     "daily": "Награда дня",
+    "quest_play_game": "Квест: сыграть партию",
+    "quest_solve_puzzles": "Квест: решить пазлы",
+    "quest_do_lesson": "Квест: задание урока",
+    "quest_active_week": "Квест: активная неделя",
 }
 
 

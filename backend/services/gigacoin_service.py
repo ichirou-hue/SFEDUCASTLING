@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.models.gigacoin_event import GigacoinEvent
 from backend.models.user import User
+from backend.services.quests import QUEST_REASONS
 
 MOSCOW_TZ = timezone(timedelta(hours=3), name="MSK")
 DAILY_CAP = 50
@@ -136,13 +137,15 @@ def _utc_bounds(now: datetime) -> tuple[datetime, datetime, date]:
 async def _earned_between(db: AsyncSession, user_id: int, start: datetime, end: datetime) -> int:
     # Обычные награды пазлов идут отдельным дневным бюджетом
     # (PUZZLE_DAILY_CAP), поэтому общий лимит их не учитывает.
+    # Награды за квесты выдаются поверх дневного лимита — они тоже
+    # не должны уменьшать, сколько ещё можно заработать за день.
     return int(await db.scalar(
         select(func.coalesce(func.sum(GigacoinEvent.amount), 0)).where(
             GigacoinEvent.user_id == user_id,
             GigacoinEvent.created_at >= start,
             GigacoinEvent.created_at < end,
             GigacoinEvent.amount > 0,
-            GigacoinEvent.reason.not_in(("active_streak", "shop_purchase", "puzzle")),
+            GigacoinEvent.reason.not_in(("active_streak", "shop_purchase", "puzzle", *QUEST_REASONS)),
         )
     ) or 0)
 

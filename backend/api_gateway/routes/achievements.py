@@ -1,23 +1,39 @@
 """API роут для достижений.
 
 GET /api/achievements — авторизованный роут, возвращает каталог с
-признаком unlocked и временем. При каждом вызове пересчитывает и сохраняет
-новые строки (insert с защитой от гонки через select перед add).
+признаком unlocked, временем открытия и прогрессом. При каждом вызове
+пересчитывает и сохраняет новые строки (insert с защитой от гонки
+через уникальный индекс и обработку IntegrityError).
 """
 
 from datetime import UTC, datetime
+
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.api_gateway.dependecies import get_current_user
 from backend.db.session import get_db
-from backend.models.user_achievement import UserAchievement
 from backend.models.user import User
-from backend.services.achievements import ACHIEVEMENTS, evaluate, collect_stats
-
+from backend.models.user_achievement import UserAchievement
+from backend.services.achievements import (
+    ACHIEVEMENTS,
+    achievement_progress,
+    collect_stats,
+    evaluate,
+)
 
 router = APIRouter(prefix="/api/achievements", tags=["achievements"])
+
+
+async def _unlocked_map(db: AsyncSession, user_id: int) -> dict[str, datetime]:
+    rows = await db.execute(
+        select(UserAchievement.code, UserAchievement.unlocked_at).where(
+            UserAchievement.user_id == user_id
+        )
+    )
+    return {code: unlocked_at for code, unlocked_at in rows.all()}
 
 
 @router.get("", response_model=list[dict])
@@ -30,14 +46,20 @@ async def get_achievements(
     При каждом вызове:
     1. Собираем статистику пользователя.
     2. Оцениваем, какие достижения новые.
-    3. Сохраняем их в БД (insert с защитой от гонки).
+    3. Сохраняем их в БД (один commit, гонка гасится уникальным индексом).
     4. Возвращаем список словарей:
         {
             "code": "...",
             "title": "...",
             "description": "...",
+            "category": "games|puzzles|learning|activity",
+            "tier": "bronze|silver|gold",
+            "icon": "...",
             "unlocked": true|false,
-            "unlocked_at": "2026-12-21T10:30:00.123Z" | null,
+            "unlocked_at": "2026-12-21T10:30:00" | null,
+            "progress": 3,
+            "target": 10,
+            "percent": 30,
         }
     """
     # 1. Сбор статистики
@@ -46,58 +68,48 @@ async def get_achievements(
     # 2. Оценка новых достижений
     new_codes = evaluate(stats)
 
-    # 3. Сохранение новых строк с защитой от гонки
-    for code in new_codes:
-        # Проверяем, не существует ли уже
-        existing = await db.scalar(
-            select(UserAchievement.id)
-            .where(
-                UserAchievement.user_id == current_user.id,
-                UserAchievement.code == code,
+    # 3. Сохранение новых строк
+    unlocked = await _unlocked_map(db, current_user.id)
+    pending = [code for code in new_codes if code not in unlocked]
+    if pending:
+        now = datetime.now(UTC).replace(tzinfo=None)
+        for code in pending:
+            db.add(
+                UserAchievement(
+                    user_id=current_user.id,
+                    code=code,
+                    # Колонка naive (timestamp without time zone), храним UTC.
+                    unlocked_at=now,
+                )
             )
-        )
-        if existing is None:
-            # Добавляем новую строку
-            new_row = UserAchievement(
-                user_id=current_user.id,
-                code=code,
-                # Колонка naive (timestamp without time zone), храним UTC.
-                unlocked_at=datetime.now(UTC).replace(tzinfo=None),
-            )
-            db.add(new_row)
+        try:
             await db.commit()
-            await db.refresh(new_row)
+        except IntegrityError:
+            # Параллельный запрос успел записать те же достижения —
+            # уникальный индекс не дал дублей, просто перечитываем.
+            await db.rollback()
+        unlocked = await _unlocked_map(db, current_user.id)
 
     # 4. Формируем ответ
     result: list[dict] = []
     for ach in ACHIEVEMENTS:
         code = ach["code"]
-        unlocked_row = await db.scalar(
-            select(UserAchievement.id)
-            .where(
-                UserAchievement.user_id == current_user.id,
-                UserAchievement.code == code,
-            )
-        )
-        unlocked = unlocked_row is not None
-        unlocked_at = None
-        if unlocked:
-            row = await db.scalar(
-                select(UserAchievement.unlocked_at)
-                .where(
-                    UserAchievement.user_id == current_user.id,
-                    UserAchievement.code == code,
-                )
-            )
-            unlocked_at = row.isoformat() if row else None
-
+        target = int(ach["target"])
+        progress = achievement_progress(ach, stats)
+        unlocked_at = unlocked.get(code)
         result.append(
             {
                 "code": code,
                 "title": ach["title"],
                 "description": ach["description"],
-                "unlocked": unlocked,
-                "unlocked_at": unlocked_at,
+                "category": ach["category"],
+                "tier": ach["tier"],
+                "icon": ach["icon"],
+                "unlocked": unlocked_at is not None,
+                "unlocked_at": unlocked_at.isoformat() if unlocked_at else None,
+                "progress": progress,
+                "target": target,
+                "percent": round(progress / target * 100) if target else 0,
             }
         )
     return result

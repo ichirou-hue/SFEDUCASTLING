@@ -12,11 +12,30 @@ from backend.llm.explainer.names import (
 # ДЕТЕРМИНИРОВАННОЕ ОБЪЯСНЕНИЕ
 # ============================================================
 
+def _quality_text(
+    san: str,
+    *,
+    is_best: bool | None = None,
+) -> str:
+    """Вступление детерминированного объяснения.
+
+    Если Stockfish нашёл другой лучший ход, нельзя писать «Stockfish
+    рекомендует ход Qf6»: это прямо противоречит подсказке тренера.
+    """
+    if is_best is False:
+        return f"Stockfish не считает ход {san} лучшим. "
+    if is_best is True:
+        return f"Stockfish считает ход {san} лучшим. "
+    return f"Stockfish рекомендует ход {san}. "
+
+
 def _deterministic_explanation(
     board_before: chess.Board,
     board_after: chess.Board,
     move: chess.Move,
     facts: dict,
+    *,
+    is_best: bool | None = None,
 ) -> str:
 
     piece = board_before.piece_at(
@@ -24,6 +43,13 @@ def _deterministic_explanation(
     )
 
     if piece is None:
+
+        if is_best is False:
+            return (
+                "Stockfish не считает этот ход лучшим. "
+                "Фигура перемещается на указанное поле. "
+                "Точные данные хода получены из позиции."
+            )
 
         return (
             "Stockfish рекомендует этот ход. "
@@ -35,8 +61,9 @@ def _deterministic_explanation(
         move
     )
 
-    quality_text = (
-        f"Stockfish рекомендует ход {san}. "
+    quality_text = _quality_text(
+        san,
+        is_best=is_best,
     )
 
     from_square = chess.square_name(
@@ -531,12 +558,19 @@ def _deterministic_explanation(
             f"полей, контролируемых королём."
         )
 
+    closing_recommendation = (
+        "Stockfish предпочитает другой ход "
+        "в данной позиции."
+        if is_best is False
+        else "Это конкретное перемещение "
+        "Stockfish рекомендует "
+        "в данной позиции."
+    )
+
     return (
         quality_text
         + f"{piece_text} переходит с "
         f"{from_square} на "
         f"{to_square}. "
-        f"Это конкретное перемещение "
-        f"Stockfish рекомендует "
-        f"в данной позиции."
+        + closing_recommendation
     )

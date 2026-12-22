@@ -1,0 +1,669 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Вариант D — дебютная лента над доской + тренер в потоке ходов</title>
+<style>
+:root{--bg:#061315;--panel:#07191b;--panel-soft:#0b2224;--line:#ad986b80;--line-soft:#ad986b40;--gold:#d6b977;--gold-2:#d1b477;--ink:#f4f1e9;--muted:#b5bfbb;--dim:#93a39e}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;min-height:100vh;color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:radial-gradient(1000px 520px at 50% -140px,rgba(24,68,70,.85),rgba(6,19,21,0) 70%),linear-gradient(180deg,#061315,#051011)}
+a{color:var(--gold)}
+button{font-family:inherit}
+.skip{position:absolute;left:-9999px;top:0;z-index:100;background:var(--gold);color:#102022;padding:8px 12px;border-radius:0 0 10px 0;font-weight:700}
+.skip:focus{left:0}
+.proto-bar{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between;padding:7px clamp(14px,3vw,48px);background:#041112;border-bottom:1px solid rgba(173,152,107,.3);font-size:12px;color:var(--dim)}
+.proto-bar b{color:var(--gold);letter-spacing:.04em}
+.proto-bar a{color:var(--gold);text-decoration:none}
+.proto-bar a:hover{text-decoration:underline}
+.page{max-width:1400px;margin:0 auto;padding:22px clamp(14px,3vw,48px) 64px}
+.heading{text-align:center;margin-bottom:22px}
+.back{display:block;width:max-content;margin:0 auto 10px;color:var(--gold);text-decoration:none;font-size:14px}
+.back:hover{text-decoration:underline}
+.kicker{color:var(--gold);font-size:12px;font-weight:700;letter-spacing:.16em}
+.kicker--left{text-align:left}
+.heading h1{font-family:Georgia,"Times New Roman",serif;font-weight:400;font-size:clamp(34px,4vw,56px);line-height:1.08;margin:8px 0}
+.meta{display:inline-flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px;margin:6px auto 0;padding:7px 14px;border:1px solid var(--line);border-radius:999px;background:rgba(7,25,27,.72);color:#c3cfcb;font-size:13px;line-height:1.35;letter-spacing:.02em;font-variant-numeric:tabular-nums}
+.meta b{color:var(--gold);letter-spacing:.04em}
+.meta i{display:inline-block;width:1px;height:14px;background:currentColor;opacity:.35}
+.panel{background:rgba(7,25,27,.94);border:1px solid var(--line);border-radius:20px}
+.summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:12px}
+.player{display:grid;gap:3px;text-align:left;background:rgba(7,25,27,.94);border:1px solid var(--line);border-radius:20px;padding:16px 20px;color:var(--ink);cursor:pointer}
+.player:hover{border-color:#d6b97799}
+.player.is-selected{border-color:var(--gold)}
+.player span{font-size:13px;color:var(--muted)}
+.player strong{font-size:clamp(24px,2.6vw,32px);color:var(--gold);font-variant-numeric:tabular-nums}
+.player small{font-size:12px;color:var(--dim)}
+.grades{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.grade{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;white-space:nowrap;padding:3px 7px;border-radius:999px;border:1px solid transparent;background:#183033;color:#c6d4ce}
+.grades .grade{font-size:12.5px;padding:6px 10px}
+.grade--brilliant{color:#c3f6ff;background:#0b3441;border-color:#7fe7ff66}
+.grade--best{color:#a7f3c0;background:#153a2c;border-color:#68d39166}
+.grade--excellent{color:#b7e9ff;background:#173747;border-color:#70c7f244}
+.grade--good{color:#bde3c5;background:#18372c;border-color:#6fbf8a33}
+.grade--inaccuracy{color:#f5dda1;background:#42371e;border-color:#d9b35d55}
+.grade--mistake{color:#ffc39c;background:#442d23;border-color:#e28b5955}
+.grade--blunder{color:#ffb2b2;background:#482528;border-color:#f0717155}
+.btn{display:inline-flex;align-items:center;justify-content:center;font:inherit;font-weight:700;border-radius:11px;padding:10px 16px;cursor:pointer;border:1px solid transparent;background:var(--panel-soft);color:var(--ink);transition:background .15s,border-color .15s}
+.btn:hover{background:#143034}
+.btn:disabled{opacity:.45;cursor:default}
+.btn:focus-visible,.move:focus-visible,.tab:focus-visible,.chip:focus-visible,.player:focus-visible,.opening-chip:focus-visible,.coach-fab:focus-visible,.opening-card summary:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.btn-gold{background:var(--gold-2);color:#102022;border:0}
+.btn-gold:hover{background:#e3c88c}
+.btn-ghost{background:#183033;border:1px solid var(--gold-2);color:#e9d4a5}
+.btn-ghost:hover{background:#1f3c3f}
+.btn-small{padding:7px 11px;font-size:12px;border-radius:9px}
+.chart-panel{padding:16px 20px 10px;margin-bottom:18px}
+.chart-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 14px;margin-bottom:6px}
+.chart-head h2{margin:0;font-size:19px}
+.chart-eval{margin:0;padding:4px 11px;border:1px solid rgba(214,185,119,.42);border-radius:999px;background:rgba(214,185,119,.12);color:#ecd7a4;font-size:12.5px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.chart svg{display:block;width:100%;height:auto;max-height:200px}
+.chart-grid{stroke:rgba(195,207,203,.13);stroke-width:1}
+.chart-zero{stroke:#81928f;stroke-width:1;stroke-dasharray:4 4}
+.chart-line{fill:none;stroke:#89c9a1;stroke-width:2.6;stroke-linejoin:round;stroke-linecap:round}
+.chart-area{pointer-events:none}
+.chart-point{fill:#d6b977;pointer-events:none}
+.chart-point.is-selected{fill:#f4dfae;stroke:#07191b;stroke-width:2.5}
+.chart-hit{fill:transparent;cursor:pointer}
+.chart-hit:focus-visible{stroke:var(--gold);stroke-width:2;outline:none}
+.chart-axis{fill:#93a39e;font:11px system-ui,sans-serif}
+.board-col{min-width:0;display:flex;flex-direction:column;gap:12px}
+.board-row{display:flex;gap:10px;align-items:stretch;min-width:0}
+.evalbar{position:relative;flex:0 0 28px;border-radius:8px;border:1px solid #ad986b;background:#e9e4d6;overflow:hidden;min-height:200px}
+.evalbar-black{position:absolute;left:0;right:0;top:0;background:#182728;transition:height .2s}
+.evalbar strong{position:absolute;bottom:8px;left:50%;transform:translateX(-50%) rotate(-90deg);color:#172b2b;font-size:11px;white-space:nowrap;text-shadow:0 0 3px #fff;font-variant-numeric:tabular-nums}
+.board-wrap{flex:1;min-width:0}
+.board{display:grid;grid-template-columns:repeat(8,1fr);width:100%;aspect-ratio:1;border-radius:12px;overflow:hidden;border:1px solid rgba(173,152,107,.7);container-type:inline-size;user-select:none}
+.sq{position:relative;display:grid;place-items:center}
+.sq.light{background:#e6dfce}
+.sq.dark{background:#6f8f86}
+.sq.is-last::after{content:"";position:absolute;inset:0;background:rgba(214,185,119,.4)}
+.piece{position:relative;z-index:1;font-size:8.4cqw;line-height:1;font-family:"Segoe UI Symbol","Noto Sans Symbols 2","DejaVu Sans",system-ui,sans-serif}
+.piece.w{color:#fbf7ea;text-shadow:0 0 1px #1c2a29,0 0 2px #1c2a29,0 1px 2px rgba(0,0,0,.55)}
+.piece.b{color:#152626;text-shadow:0 1px 0 rgba(255,255,255,.32)}
+.coord{position:absolute;font-size:1.6cqw;font-weight:700;line-height:1;z-index:2;opacity:.8}
+.coord-rank{top:4%;left:4%}
+.coord-file{bottom:4%;right:4%}
+.sq.light .coord{color:#4c615c}
+.sq.dark .coord{color:#e8e2d1}
+.board-caption{margin:0;text-align:center;font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
+.moves-panel{padding:16px;min-width:0;display:flex;flex-direction:column;gap:10px}
+.moves-panel h2{margin:0 0 4px;text-align:center;font-size:clamp(22px,2.2vw,28px);font-weight:800;line-height:1.2}
+.moves{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;overflow:auto;align-content:start;padding-right:2px;scrollbar-width:thin;scrollbar-color:#2a4744 transparent}
+.moves--single{grid-template-columns:1fr}
+.move{display:grid;gap:3px;text-align:left;background:#132729;border:1px solid transparent;color:var(--ink);border-radius:8px;padding:7px 8px;cursor:pointer;min-width:0}
+.move:hover{background:#172d2f;border-color:#ad986b55}
+.move.is-selected{background:#233532;border-color:var(--gold)}
+.move.is-theory{box-shadow:inset 3px 0 0 rgba(214,185,119,.6)}
+.move.is-deviation{box-shadow:inset 3px 0 0 #e28b59}
+.move-top{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
+.move-san{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.move-bot{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
+.move-eval{font-size:10.5px;color:#aab8b5;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.tag{display:inline-flex;align-items:center;gap:3px;font-size:10px;font-weight:700;padding:2px 5px;border-radius:999px;white-space:nowrap}
+.tag--book{color:#ecd7a4;background:rgba(214,185,119,.13);border:1px solid rgba(214,185,119,.45)}
+.tag--dev{color:#ffd2ac;background:rgba(226,139,89,.16);border:1px solid rgba(226,139,89,.55)}
+.hint{display:grid;gap:5px;background:#0f282b;border:1px solid #8ea4a355;border-left:3px solid var(--gold);border-radius:12px;padding:10px 12px;font-size:13px;color:#cbd8d4}
+.hint strong{color:#f4e3bd;font-size:14px}
+.hint p{margin:0}
+.hint-actions{display:flex;flex-wrap:wrap;gap:8px}
+.nav{display:grid;grid-template-columns:minmax(62px,1fr) minmax(56px,.8fr) minmax(116px,1.5fr) minmax(56px,.8fr) auto;gap:7px;align-items:center}
+.nav .btn{height:40px;padding:6px 4px;font-size:13px;white-space:nowrap}
+.nav-status{font-size:12px;color:var(--muted);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.action-note{font-size:12px;color:var(--muted)}
+.opening-name{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.opening-title{margin:0;font-size:clamp(19px,1.8vw,24px);font-weight:700;line-height:1.2}
+.eco{display:inline-flex;align-items:center;justify-content:center;padding:4px 9px;border-radius:8px;background:rgba(214,185,119,.14);border:1px solid rgba(214,185,119,.5);color:var(--gold);font-weight:800;font-size:12px;letter-spacing:.06em;white-space:nowrap}
+.opening-sub{margin:0;color:var(--muted);font-size:13px}
+.opening-sub strong{color:#ecd7a4}
+.progress{height:8px;border-radius:99px;background:#1c3434;overflow:hidden}
+.progress i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#d1b477,#8fcda2)}
+.deviation-line{margin:0;font-size:13px;color:#cbd8d4;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.deviation-line b{color:#f4e3bd}
+.opening-table{overflow-x:auto}
+.cont-table{width:100%;border-collapse:collapse;font-size:13px}
+.cont-table caption{caption-side:top;text-align:left;color:var(--dim);font-size:12px;padding-bottom:6px}
+.cont-table th,.cont-table td{padding:7px 8px;border-bottom:1px solid rgba(173,152,107,.2);text-align:left;vertical-align:middle}
+.cont-table thead th{font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--dim);font-weight:700}
+.cont-table tbody tr:last-child th,.cont-table tbody tr:last-child td{border-bottom:0}
+.cont-table tr.is-best{background:rgba(214,185,119,.09)}
+.cont-table tr.is-best th{border-left:3px solid var(--gold)}
+.cont-move{font-weight:800;font-size:14px;font-variant-numeric:tabular-nums}
+.best-pill{margin-left:5px;font-size:10px;font-weight:800;color:#102022;background:var(--gold);border-radius:999px;padding:2px 6px;white-space:nowrap}
+.num{white-space:nowrap}
+.pct{font-weight:800;font-variant-numeric:tabular-nums}
+.bar{display:block;width:64px;height:5px;border-radius:99px;background:#1c3434;margin-top:4px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--gold);border-radius:99px}
+.res{min-width:140px}
+.res-seg{display:flex;height:6px;border-radius:99px;overflow:hidden;background:#1c3434}
+.res-seg i{display:block;min-width:2px}
+.res-seg .w{background:#e8e2d1}
+.res-seg .d{background:#71908a}
+.res-seg .b{background:#2f4b47}
+.res-num{display:block;margin-top:3px;font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.chat{display:flex;flex-direction:column;gap:10px;padding:16px;min-width:0}
+.chat-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.chat-head h2{margin:0;font-size:18px}
+.chat-head p{margin:2px 0 0;font-size:12px;color:var(--dim)}
+.chat-badge{font-size:11px;font-weight:700;color:var(--gold);border:1px solid var(--line);border-radius:999px;padding:3px 8px;white-space:nowrap}
+.chat-log{display:grid;gap:8px;align-content:start;overflow:auto;padding-right:4px;scrollbar-width:thin;scrollbar-color:#2a4744 transparent}
+.msg{display:grid;grid-template-columns:26px minmax(0,1fr);gap:8px;align-items:start}
+.msg-avatar{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:rgba(214,185,119,.16);border:1px solid rgba(214,185,119,.5);color:var(--gold);font-weight:800;font-size:11px}
+.msg-body{background:#0e2729;border:1px solid rgba(173,152,107,.22);border-radius:12px;padding:8px 10px;font-size:13px;color:#dbe5e1;line-height:1.4}
+.msg-body p{margin:0}
+.msg--deviation .msg-body{border-color:rgba(226,139,89,.5);background:#1d2a26}
+.msg--explain .msg-body{border-color:rgba(214,185,119,.45);background:#17292a}
+.msg-meta{display:block;margin-bottom:2px;font-size:10px;color:var(--dim);letter-spacing:.03em;text-transform:uppercase;font-weight:700}
+.chat-compose{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;border-top:1px solid rgba(173,152,107,.22);padding-top:10px;margin-top:auto}
+.chat-current{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+@media(max-width:560px){
+ .page{padding:18px 12px 56px}
+ .summary{grid-template-columns:1fr}
+ .moves{grid-template-columns:1fr}
+ .nav{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ .nav .btn:nth-child(3){grid-column:1/-1;grid-row:1}
+ .nav-status{grid-column:1/-1;text-align:center}
+ .cont-table{font-size:12px}
+ .cont-table th,.cont-table td{padding:6px 5px}
+ .res{min-width:104px}
+ .bar{width:48px}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.opening-ribbon{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px 20px;padding:14px 20px;margin-bottom:18px;max-width:1240px;margin-left:auto;margin-right:auto}
+.ribbon-id{display:flex;align-items:center;gap:10px}
+.ribbon-id h2{margin:0;font-size:18px}
+.ribbon-id p{margin:0;font-size:12px;color:var(--muted)}
+.ribbon-track{display:flex;flex-wrap:wrap;gap:5px;list-style:none;margin:0;padding:0;align-items:center;justify-content:center}
+.chip{font:inherit;font-size:12px;font-weight:700;padding:5px 9px;border-radius:9px;border:1px solid transparent;cursor:pointer;white-space:nowrap}
+.chip--book{background:rgba(214,185,119,.14);border-color:rgba(214,185,119,.45);color:#ecd7a4}
+.chip--dev{background:rgba(226,139,89,.16);border-color:rgba(226,139,89,.6);color:#ffd2ac}
+.chip.is-current{outline:2px solid var(--gold);outline-offset:1px}
+.chip--more{font-size:11.5px;color:var(--dim);padding:5px 4px}
+.ribbon-note{margin:0;font-size:12.5px;color:var(--muted);display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-end}
+.ribbon-note b{color:#f4e3bd}
+.workspace-d{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(320px,.85fr);gap:22px;max-width:1240px;margin:0 auto;align-items:start}
+.workspace-d .moves{max-height:620px}
+.moves-note{margin:-8px 0 2px;text-align:center;font-size:12px;color:var(--dim)}
+.inline-card{grid-column:1/-1;display:grid;gap:8px;background:#0d2628;border:1px solid rgba(173,152,107,.35);border-left:3px solid var(--gold);border-radius:12px;padding:10px 12px;font-size:12.5px;color:#d6e1dd}
+.inline-card--dev{border-left-color:#e28b59;border-color:rgba(226,139,89,.4)}
+.inline-card .msg-row{display:flex;gap:8px;align-items:flex-start}
+.inline-card .msg-avatar{flex:0 0 24px;width:24px;height:24px;font-size:10px}
+.inline-card p{margin:0}
+.inline-card h3{margin:0;font-size:13.5px;color:#f4e3bd}
+.inline-card .cont-table{font-size:12px}
+.inline-card .cont-table caption{font-size:11px}
+.inline-card .cont-table th,.inline-card .cont-table td{padding:4px 6px}
+.inline-card .res{min-width:112px}
+.inline-card .bar{width:48px}
+.inline-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.inline-meta{font-size:11px;color:var(--dim)}
+.end-book{grid-column:1/-1;display:flex;align-items:center;gap:8px;font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.1em;font-weight:700;padding:2px 2px 4px}
+.end-book::before,.end-book::after{content:"";height:1px;background:rgba(173,152,107,.35);flex:1}
+@media(max-width:900px){
+ .opening-ribbon{grid-template-columns:1fr}
+ .ribbon-note{justify-content:flex-start}
+ .workspace-d{grid-template-columns:minmax(0,1fr);max-width:640px}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">К содержимому</a>
+<div class="proto-bar"><span><b>ПРОТОТИП</b> · Вариант D — дебютная лента над рабочей областью, комментарии тренера внутри списка ходов</span><a href="index.html">← Все варианты</a></div>
+<main class="page" id="main">
+<header class="heading">
+  <a class="back" href="index.html">← Все партии</a>
+  <div class="kicker">РАЗБОР ПАРТИИ</div>
+  <h1>Победа</h1>
+  <p class="meta"><b>Maia 1500</b><i aria-hidden="true"></i><span>21 дек 2026, 19:40</span></p>
+</header>
+<section class="summary" aria-label="Точность игроков">
+  <button type="button" class="player is-selected" aria-pressed="true"><span>Вы · белые</span><strong>84%</strong><small>Точность ходов</small></button>
+  <button type="button" class="player" aria-pressed="false"><span>Maia 1500 · чёрные</span><strong>79%</strong><small>Точность ходов</small></button>
+</section>
+<div class="grades" aria-label="Распределение оценок ходов">
+  <span class="grade grade--brilliant">◆ Бриллиантовый: 0</span>
+  <span class="grade grade--best">★ Лучший: 4</span>
+  <span class="grade grade--excellent">! Отличный: 0</span>
+  <span class="grade grade--good">✓ Хороший: 33</span>
+  <span class="grade grade--inaccuracy">?! Неточность: 2</span>
+  <span class="grade grade--mistake">? Ошибка: 1</span>
+  <span class="grade grade--blunder">?? Зевок: 0</span>
+</div>
+<section class="panel chart-panel" aria-label="Оценка партии">
+  <div class="chart-head"><h2>Оценка партии</h2><p class="chart-eval" id="chartEval">0.0 · равная позиция</p></div>
+  <div class="chart" id="chart"></div>
+</section>
+<section class="panel opening-ribbon" aria-label="Дебютный слой">
+  <div class="ribbon-id"><span class="eco">C50</span><div><h2>Итальянская партия</h2><p>5 из 40 полуходов по теории</p></div></div>
+  <ol class="ribbon-track" aria-label="Ходы дебютной фазы"><li><button type="button" class="chip chip--book" data-ply="0">1. e4</button></li><li><button type="button" class="chip chip--book" data-ply="1">1... e5</button></li><li><button type="button" class="chip chip--book" data-ply="2">2. Nf3</button></li><li><button type="button" class="chip chip--book" data-ply="3">2... Nc6</button></li><li><button type="button" class="chip chip--book" data-ply="4">3. Bc4</button></li><li><button type="button" class="chip chip--dev" data-ply="5">3... d6 ≠</button></li><li class="chip--more">далее вне теории…</li></ol>
+  <p class="ribbon-note"><span class="tag tag--dev">≠ Теория</span> 3... d6 · ожидался <b>Nf6</b> — 72% партий мастеров</p>
+</section>
+<div class="workspace-d">
+  <div class="board-col"><div class="board-row">
+  <div class="evalbar" id="evalbar" role="img" aria-label="Оценка позиции"></div>
+  <div class="board-wrap"><div class="board" id="board" role="img" aria-label="Позиция на доске"></div></div>
+</div>
+<p class="board-caption" id="boardCaption"></p></div>
+  <section class="panel moves-panel" aria-label="Ходы партии">
+    <h2>Ходы партии</h2>
+    <p class="moves-note">Комментарий тренера появляется один раз — у выбранного хода.</p>
+    <div class="moves" id="moves"></div>
+    <div class="nav" aria-label="Навигация по партии">
+  <button type="button" class="btn" id="navStart">Начало</button>
+  <button type="button" class="btn" id="navPrev">Назад</button>
+  <button type="button" class="btn btn-gold" id="navPlay">Воспроизвести</button>
+  <button type="button" class="btn" id="navNext">Далее</button>
+  <span class="nav-status" id="navStatus">6 / 40</span>
+</div>
+<div class="actions">
+  <button type="button" class="btn btn-ghost btn-small" id="copyPgn">Копировать PGN</button>
+  <button type="button" class="btn btn-ghost btn-small" id="savePgn">Скачать .pgn</button>
+  <span class="action-note" id="pgnNotice" role="status"></span>
+</div>
+  </section>
+</div>
+</main>
+<script>
+window.P = (function(){
+  "use strict";
+  var DEVIATION = 5;
+  var MOVES = [
+    {san:"e4",from:"e2",to:"e4",grade:"good",eval:25},
+    {san:"e5",from:"e7",to:"e5",grade:"good",eval:20},
+    {san:"Nf3",from:"g1",to:"f3",grade:"good",eval:25},
+    {san:"Nc6",from:"b8",to:"c6",grade:"best",eval:20},
+    {san:"Bc4",from:"f1",to:"c4",grade:"good",eval:30},
+    {san:"d6",from:"d7",to:"d6",grade:"good",eval:45},
+    {san:"d4",from:"d2",to:"d4",grade:"good",eval:40},
+    {san:"exd4",from:"e5",to:"d4",grade:"good",eval:45},
+    {san:"Nxd4",from:"f3",to:"d4",grade:"best",eval:35},
+    {san:"Nf6",from:"g8",to:"f6",grade:"good",eval:40},
+    {san:"Nc3",from:"b1",to:"c3",grade:"good",eval:35},
+    {san:"Be7",from:"f8",to:"e7",grade:"good",eval:35},
+    {san:"O-O",from:"e1",to:"g1",extra:[["h1","f1"]],grade:"good",eval:30},
+    {san:"O-O",from:"e8",to:"g8",extra:[["h8","f8"]],grade:"good",eval:30},
+    {san:"h3",from:"h2",to:"h3",grade:"good",eval:30},
+    {san:"Re8",from:"f8",to:"e8",grade:"good",eval:35},
+    {san:"Re1",from:"f1",to:"e1",grade:"good",eval:30},
+    {san:"Bd7",from:"c8",to:"d7",grade:"good",eval:30},
+    {san:"Bf4",from:"c1",to:"f4",grade:"good",eval:30},
+    {san:"a6",from:"a7",to:"a6",grade:"good",eval:35},
+    {san:"Qd2",from:"d1",to:"d2",grade:"good",eval:30},
+    {san:"b5",from:"b7",to:"b5",grade:"inaccuracy",eval:25},
+    {san:"Bb3",from:"c4",to:"b3",grade:"good",eval:30},
+    {san:"Na5",from:"c6",to:"a5",grade:"good",eval:35},
+    {san:"e5",from:"e4",to:"e5",grade:"good",eval:20},
+    {san:"dxe5",from:"d6",to:"e5",grade:"mistake",eval:35},
+    {san:"Rxe5",from:"e1",to:"e5",grade:"best",eval:30},
+    {san:"Bc6",from:"d7",to:"c6",grade:"good",eval:35},
+    {san:"Re1",from:"e5",to:"e1",grade:"good",eval:30},
+    {san:"Nxb3",from:"a5",to:"b3",grade:"inaccuracy",eval:55},
+    {san:"axb3",from:"a2",to:"b3",grade:"good",eval:50},
+    {san:"Bb7",from:"c6",to:"b7",grade:"good",eval:55},
+    {san:"Rad1",from:"a1",to:"d1",grade:"good",eval:50},
+    {san:"Qd7",from:"d8",to:"d7",grade:"good",eval:50},
+    {san:"Bg5",from:"f4",to:"g5",grade:"good",eval:45},
+    {san:"h6",from:"h7",to:"h6",grade:"good",eval:55},
+    {san:"Bh4",from:"g5",to:"h4",grade:"good",eval:50},
+    {san:"Qd8",from:"d7",to:"d8",grade:"good",eval:50},
+    {san:"Nf5",from:"d4",to:"f5",grade:"best",eval:45},
+    {san:"Qd6",from:"d8",to:"d6",grade:"good",eval:50}
+  ];
+  var GRADES = {
+    brilliant:["◆","Бриллиантовый"], best:["★","Лучший"], excellent:["!","Отличный"],
+    good:["✓","Хороший"], inaccuracy:["?!","Неточность"], mistake:["?","Ошибка"], blunder:["??","Зевок"]
+  };
+  var EXPLAIN = {
+    4:"3. Bc4 — классическое продолжение итальянской партии: слон нацелен на пешку f7.",
+    5:"3... d6 — скромный ход вне теории. Он не проигрывает сразу, но запирает слона c8 и не мешает белым занять центр ходом d4. Теория предпочитает 3... Nf6 — так играют 72% партий мастеров.",
+    8:"5. Nxd4 — конь занимает центральное поле и восстанавливает материальное равенство.",
+    21:"11... b5 — активный, но ослабляющий ход: пешки ферзевого фланга идут вперёд без подготовки.",
+    25:"13... dxe5 — размен в центре. После 14. Rxe5 белая ладья выходит на открытую линию.",
+    29:"15... Nxb3 — чёрные меняют коня на слона, но открывают белым линию a.",
+    38:"20. Nf5 — конь переходит на активный пункт и усиливает давление на королевский фланг."
+  };
+  var OPENING = {
+    name:"Итальянская партия", eco:"C50", theoryPlies:5, totalPlies:40,
+    continuations:[
+      {san:"Nf6", pct:72, w:38, d:34, b:28, best:true},
+      {san:"Bc5", pct:18, w:36, d:37, b:27},
+      {san:"Nge7", pct:6, w:35, d:38, b:27},
+      {san:"d6", pct:4, w:34, d:35, b:31}
+    ]
+  };
+  var PIECES = {k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"};
+
+  function startBoard(){
+    var b = {};
+    var back = "rnbqkbnr";
+    for(var f=0; f<8; f++){
+      var file = "abcdefgh"[f];
+      b[file+"8"] = back[f];
+      b[file+"7"] = "p";
+      b[file+"2"] = "P";
+      b[file+"1"] = back[f].toUpperCase();
+    }
+    return b;
+  }
+  var states = (function(){
+    var list = [startBoard()];
+    for(var i=0; i<MOVES.length; i++){
+      var m = MOVES[i];
+      var next = Object.assign({}, list[list.length-1]);
+      delete next[m.to];
+      next[m.to] = next[m.from];
+      delete next[m.from];
+      if(m.extra){
+        for(var k=0; k<m.extra.length; k++){
+          var f = m.extra[k][0], t = m.extra[k][1];
+          next[t] = next[f];
+          delete next[f];
+        }
+      }
+      list.push(next);
+    }
+    return list;
+  })();
+
+  function esc(s){
+    return String(s).replace(/[&<>"]/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];
+    });
+  }
+  function moveLabel(i){
+    var m = MOVES[i];
+    return (Math.floor(i/2)+1) + (i%2 ? "..." : ".") + " " + m.san;
+  }
+  function evalText(i){
+    if(i<0) return "0.0";
+    var v = MOVES[i].eval;
+    return (v>0 ? "+" : "") + (v/100).toFixed(1);
+  }
+  function evalSentence(i){
+    if(i<0) return "0.0 · равная позиция";
+    var v = MOVES[i].eval;
+    return evalText(i) + (v>0 ? " · лучше у белых" : v<0 ? " · лучше у чёрных" : " · равная позиция");
+  }
+  function autoEntry(i){
+    if(i>=0 && i<DEVIATION) return {kind:"theory", text:moveLabel(i)+" — ход теории"};
+    if(i===DEVIATION) return {kind:"deviation", text:"Отклонение: сыграно 3... d6, теория предлагает 3... Nf6 (играют в 72% партий мастеров)."};
+    return null;
+  }
+  function explainText(i){
+    return EXPLAIN[i] || (moveLabel(i)+" — ход вне теории. Оценка Stockfish "+evalText(i)+".");
+  }
+  function moveButtonHTML(i, selected){
+    var m = MOVES[i], g = GRADES[m.grade] || GRADES.good;
+    var isTheory = i < DEVIATION, isDev = i === DEVIATION;
+    var cls = "move" + (i===selected ? " is-selected" : "") + (isTheory ? " is-theory" : "") + (isDev ? " is-deviation" : "");
+    var tag = isTheory ? '<span class="tag tag--book">≡ Теория</span>' : isDev ? '<span class="tag tag--dev">≠ Теория</span>' : "";
+    var a11y = moveLabel(i) + ", " + g[1] + ", оценка Stockfish " + evalText(i) + (isTheory ? ", ход теории" : isDev ? ", отклонение от теории" : "");
+    return '<button type="button" class="' + cls + '" data-ply="' + i + '" aria-pressed="' + (i===selected) + '" aria-label="' + a11y + '">'
+      + '<span class="move-top"><span class="move-san">' + moveLabel(i) + '</span><span class="grade grade--' + m.grade + '">' + g[0] + ' ' + g[1] + '</span></span>'
+      + '<span class="move-bot"><span class="move-eval">Stockfish ' + evalText(i) + '</span>' + tag + '</span>'
+      + '</button>';
+  }
+  function messageHTML(m){
+    var meta = {theory:"Тренер · теория", deviation:"Тренер · отклонение", explain:"Тренер · объяснение"}[m.kind] || "Тренер";
+    return '<div class="msg msg--' + m.kind + '"><span class="msg-avatar" aria-hidden="true">Т</span><div class="msg-body"><span class="msg-meta">' + meta + '</span><p>' + esc(m.text) + '</p></div></div>';
+  }
+  function renderBoard(el, selected){
+    if(!el) return;
+    var b = states[selected+1] || states[0];
+    var last = selected >= 0 ? MOVES[selected] : null;
+    var html = "";
+    for(var r=0; r<8; r++){
+      var rank = 8-r;
+      for(var f=0; f<8; f++){
+        var file = "abcdefgh"[f];
+        var sq = file + rank;
+        var dark = (r+f)%2 === 1;
+        var isLast = false;
+        if(last){
+          isLast = sq === last.from || sq === last.to;
+          if(last.extra){
+            for(var k=0; k<last.extra.length; k++){
+              if(last.extra[k][0]===sq || last.extra[k][1]===sq) isLast = true;
+            }
+          }
+        }
+        var p = b[sq];
+        var piece = p ? '<span class="piece ' + (p===p.toUpperCase() ? "w" : "b") + '" aria-hidden="true">' + PIECES[p.toLowerCase()] + '</span>' : "";
+        html += '<div class="sq ' + (dark ? "dark" : "light") + (isLast ? " is-last" : "") + '">'
+          + (f===0 ? '<span class="coord coord-rank" aria-hidden="true">' + rank + '</span>' : "")
+          + (r===7 ? '<span class="coord coord-file" aria-hidden="true">' + file + '</span>' : "")
+          + piece + '</div>';
+      }
+    }
+    el.innerHTML = html;
+    el.setAttribute("aria-label", selected<0 ? "Начальная позиция" : "Позиция после хода " + moveLabel(selected) + " (" + evalSentence(selected) + ")");
+  }
+  function renderEvalBar(el, selected){
+    if(!el) return;
+    var cp = selected >= 0 ? MOVES[selected].eval : 0;
+    var top = Math.max(5, Math.min(95, 50 - Math.tanh(cp/450)*45));
+    el.innerHTML = '<span class="evalbar-black" style="height:' + top.toFixed(1) + '%"></span><strong>' + (selected>=0 ? evalText(selected) : "—") + '</strong>';
+    el.setAttribute("aria-label", "Оценка позиции: " + evalSentence(selected));
+  }
+  function chartSVG(selected){
+    var w = 800, h = 190, pad = {l:38, r:14, t:14, b:24};
+    var pw = w - pad.l - pad.r, ph = h - pad.t - pad.b, mid = pad.t + ph/2, amp = ph/2 - 2;
+    var n = MOVES.length - 1;
+    var pts = MOVES.map(function(m, i){
+      return {i:i, x:pad.l + (i/n)*pw, y:mid - Math.tanh(m.eval/450)*amp};
+    });
+    var line = pts.map(function(p){ return p.x.toFixed(1) + "," + p.y.toFixed(1); }).join(" ");
+    var area = "M " + pts[0].x.toFixed(1) + " " + mid + " L " + pts.map(function(p){ return p.x.toFixed(1) + " " + p.y.toFixed(1); }).join(" L ") + " L " + pts[pts.length-1].x.toFixed(1) + " " + mid + " Z";
+    var g = "";
+    [0, .5, 1].forEach(function(k){
+      var y = pad.t + ph*k;
+      g += '<line x1="' + pad.l + '" x2="' + (w-pad.r) + '" y1="' + y + '" y2="' + y + '" class="chart-grid"/>';
+    });
+    for(var mv=1; mv<=20; mv+=5){
+      var idx = (mv-1)*2;
+      var x = pad.l + (idx/n)*pw;
+      g += '<line x1="' + x + '" x2="' + x + '" y1="' + (mid+ph/2) + '" y2="' + (mid+ph/2+4) + '" stroke="#7d8f8a" stroke-opacity=".5"/>';
+      g += '<text x="' + x + '" y="' + (h-7) + '" text-anchor="middle" class="chart-axis">' + mv + '</text>';
+    }
+    var sp = selected >= 0 ? pts[selected] : null;
+    var guide = sp ? '<line x1="' + sp.x + '" x2="' + sp.x + '" y1="' + pad.t + '" y2="' + (mid+ph/2) + '" stroke="rgba(214,185,119,.4)" stroke-dasharray="3 4"/>' : "";
+    var dots = pts.map(function(p){
+      return '<g><circle class="chart-hit" cx="' + p.x + '" cy="' + p.y + '" r="11" data-ply="' + p.i + '" tabindex="0" role="button" aria-label="Ход ' + moveLabel(p.i) + ': ' + evalSentence(p.i) + '"/>'
+        + '<circle class="chart-point' + (p.i===selected ? " is-selected" : "") + '" cx="' + p.x + '" cy="' + p.y + '" r="' + (p.i===selected ? 6 : 2.6) + '"/></g>';
+    }).join("");
+    return '<svg viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="График оценки партии. Точки можно выбирать">'
+      + '<defs><linearGradient id="chartAreaGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="rgba(137,201,161,.28)"/><stop offset="100%" stop-color="rgba(137,201,161,.03)"/></linearGradient></defs>'
+      + g
+      + '<text x="' + (pad.l-8) + '" y="' + (pad.t+4) + '" text-anchor="end" class="chart-axis">+5</text>'
+      + '<text x="' + (pad.l-8) + '" y="' + mid + '" text-anchor="end" dominant-baseline="middle" class="chart-axis">0</text>'
+      + '<text x="' + (pad.l-8) + '" y="' + (pad.t+ph-2) + '" text-anchor="end" class="chart-axis">−5</text>'
+      + '<line x1="' + pad.l + '" x2="' + (w-pad.r) + '" y1="' + mid + '" y2="' + mid + '" class="chart-zero"/>'
+      + guide
+      + '<path d="' + area + '" fill="url(#chartAreaGrad)" class="chart-area"/>'
+      + '<polyline points="' + line + '" class="chart-line"/>'
+      + dots
+      + '</svg>';
+  }
+  function openingTableHTML(){
+    var rows = OPENING.continuations.map(function(c){
+      return '<tr' + (c.best ? ' class="is-best"' : '') + '>'
+        + '<th scope="row"><span class="cont-move">' + c.san + '</span>' + (c.best ? '<span class="best-pill">★ Лучший</span>' : '') + '</th>'
+        + '<td class="num"><span class="pct">' + c.pct + '%</span><span class="bar" aria-hidden="true"><i style="width:' + c.pct + '%"></i></span></td>'
+        + '<td class="res"><span class="res-seg" aria-hidden="true"><i class="w" style="flex:' + c.w + '"></i><i class="d" style="flex:' + c.d + '"></i><i class="b" style="flex:' + c.b + '"></i></span><span class="res-num" title="Белые ' + c.w + '%, ничьи ' + c.d + '%, чёрные ' + c.b + '%">' + c.w + ' / ' + c.d + ' / ' + c.b + '</span></td>'
+        + '</tr>';
+    }).join("");
+    return '<table class="cont-table"><caption>Продолжения из позиции после 3... d6 · доля партий мастеров</caption>'
+      + '<thead><tr><th scope="col">Ход</th><th scope="col">Мастера</th><th scope="col">Белые · ничьи · чёрные</th></tr></thead>'
+      + '<tbody>' + rows + '</tbody></table>';
+  }
+  function progressHTML(){
+    var pct = Math.round(OPENING.theoryPlies / OPENING.totalPlies * 1000) / 10;
+    return '<div class="progress" role="img" aria-label="По теории пройдено ' + OPENING.theoryPlies + ' из ' + OPENING.totalPlies + ' полуходов"><i style="width:' + pct + '%"></i></div>';
+  }
+  function renderNav(selected, playing){
+    var len = MOVES.length;
+    var prev = document.querySelector("#navPrev"), start = document.querySelector("#navStart"), next = document.querySelector("#navNext");
+    if(prev) prev.disabled = selected < 0;
+    if(start) start.disabled = selected < 0;
+    if(next) next.disabled = selected >= len-1;
+    var play = document.querySelector("#navPlay");
+    if(play) play.textContent = playing ? "Пауза" : "Воспроизвести";
+    var status = document.querySelector("#navStatus");
+    if(status) status.textContent = selected < 0 ? "Начало партии" : (selected+1) + " / " + len;
+  }
+  var playTimer = null;
+  function isPlaying(){ return !!playTimer; }
+  function togglePlay(api){
+    if(playTimer){
+      clearInterval(playTimer);
+      playTimer = null;
+      api.select(api.get());
+      return;
+    }
+    if(api.get() >= MOVES.length-1) api.select(-1);
+    playTimer = setInterval(function(){
+      if(api.get() >= MOVES.length-1){
+        clearInterval(playTimer);
+        playTimer = null;
+        api.select(api.get());
+        return;
+      }
+      api.select(api.get()+1);
+    }, 500);
+    api.select(api.get());
+  }
+  function mount(api){
+    document.addEventListener("click", function(e){
+      var t = e.target;
+      var plyEl = t.closest("[data-ply]");
+      if(plyEl && !plyEl.closest("[role='tablist']")){
+        e.preventDefault();
+        api.select(Number(plyEl.dataset.ply));
+        return;
+      }
+      var player = t.closest(".player");
+      if(player){
+        document.querySelectorAll(".player").forEach(function(p){
+          p.classList.remove("is-selected");
+          p.setAttribute("aria-pressed", "false");
+        });
+        player.classList.add("is-selected");
+        player.setAttribute("aria-pressed", "true");
+        return;
+      }
+      if(t.closest("#navStart")){ api.select(-1); return; }
+      if(t.closest("#navPrev")){ api.select(api.get()-1); return; }
+      if(t.closest("#navNext")){ api.select(api.get()+1); return; }
+      if(t.closest("#navPlay")){ togglePlay(api); return; }
+      if(t.closest("#copyPgn")){
+        var n1 = document.querySelector("#pgnNotice");
+        if(n1) n1.textContent = "PGN скопирован";
+        return;
+      }
+      if(t.closest("#savePgn")){
+        var n2 = document.querySelector("#pgnNotice");
+        if(n2) n2.textContent = "Файл PGN сохранён";
+        return;
+      }
+    });
+    document.addEventListener("keydown", function(e){
+      if((e.key === " " || e.key === "Enter") && e.target.matches && e.target.matches("[data-ply][role='button']")){
+        e.preventDefault();
+        api.select(Number(e.target.dataset.ply));
+      }
+    });
+  }
+  return {
+    DEVIATION:DEVIATION, MOVES:MOVES, GRADES:GRADES, OPENING:OPENING,
+    moveLabel:moveLabel, evalText:evalText, evalSentence:evalSentence,
+    autoEntry:autoEntry, explainText:explainText, moveButtonHTML:moveButtonHTML,
+    messageHTML:messageHTML, renderBoard:renderBoard, renderEvalBar:renderEvalBar,
+    chartSVG:chartSVG, openingTableHTML:openingTableHTML, progressHTML:progressHTML,
+    renderNav:renderNav, mount:mount, isPlaying:isPlaying, esc:esc
+  };
+})();
+</script>
+<script>
+(function(){
+  "use strict";
+  var P = window.P;
+  var state = {selected:5, seen:{}, comments:{}, explained:{}};
+  state.seen[P.DEVIATION] = true;
+
+  function addComment(i, entry){
+    if(!entry) return;
+    if(!state.comments[i]) state.comments[i] = [];
+    state.comments[i].push(entry);
+  }
+  addComment(P.DEVIATION, P.autoEntry(P.DEVIATION));
+
+  function select(i){
+    i = Math.max(-1, Math.min(P.MOVES.length-1, i));
+    state.selected = i;
+    if(i>=0 && !state.seen[i]){
+      state.seen[i] = true;
+      addComment(i, P.autoEntry(i));
+    }
+    render();
+  }
+  function explain(){
+    var i = state.selected;
+    if(i<0 || state.explained[i]) return;
+    state.explained[i] = true;
+    addComment(i, {kind:"explain", text:P.explainText(i)});
+    render();
+  }
+  function inlineCardHTML(i){
+    if(i<0) return "";
+    var entries = state.comments[i] || [];
+    var explained = !!state.explained[i];
+    var isDev = i === P.DEVIATION;
+    var body = entries.map(function(e){
+      return '<div class="msg-row"><span class="msg-avatar" aria-hidden="true">Т</span><p>' + P.esc(e.text) + '</p></div>';
+    }).join("");
+    var devBlock = isDev
+      ? '<h3>Ожидался ход: Nf6</h3><p>3... d6 — мягкий выход из книги, позиция остаётся играемой.</p>' + P.openingTableHTML()
+      : "";
+    var btn = explained ? "" : '<button type="button" class="btn btn-gold btn-small" data-explain="' + i + '">Объяснить ход</button>';
+    var meta = explained ? "Объяснение показано" : "Комментарий к ходу " + P.moveLabel(i);
+    return '<div class="inline-card' + (isDev ? " inline-card--dev" : "") + '" role="note" aria-label="Комментарий тренера к ходу ' + P.moveLabel(i) + '">'
+      + devBlock + body
+      + '<div class="inline-actions">' + btn + '<span class="inline-meta">' + meta + '</span></div>'
+      + '</div>';
+  }
+  function render(){
+    P.renderBoard(document.querySelector("#board"), state.selected);
+    P.renderEvalBar(document.querySelector("#evalbar"), state.selected);
+    document.querySelector("#chart").innerHTML = P.chartSVG(state.selected);
+    document.querySelector("#chartEval").textContent = P.evalSentence(state.selected);
+    var html = "";
+    P.MOVES.forEach(function(_, i){
+      html += P.moveButtonHTML(i, state.selected);
+      if(i === P.DEVIATION-1){
+        html += '<div class="end-book"><span>конец книги · ' + P.DEVIATION + ' полуходов по теории</span></div>';
+      }
+      if(i === state.selected) html += inlineCardHTML(i);
+    });
+    document.querySelector("#moves").innerHTML = html;
+    document.querySelector("#boardCaption").textContent = state.selected<0
+      ? "Начальная позиция"
+      : "Ход " + P.moveLabel(state.selected) + " · оценка Stockfish " + P.evalText(state.selected);
+    document.querySelectorAll(".ribbon-track .chip[data-ply]").forEach(function(c){
+      var on = Number(c.dataset.ply) === state.selected;
+      c.classList.toggle("is-current", on);
+      if(on) c.setAttribute("aria-current", "step"); else c.removeAttribute("aria-current");
+    });
+    P.renderNav(state.selected, P.isPlaying());
+  }
+  P.mount({select:select, get:function(){ return state.selected; }, explain:explain});
+  document.addEventListener("click", function(e){
+    if(e.target.closest("[data-explain]")) explain();
+  });
+  render();
+})();
+</script>
+</body>
+</html>

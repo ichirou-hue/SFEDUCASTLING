@@ -4,6 +4,7 @@ import chess
 import pytest
 
 import backend.services.game_review as game_review
+from backend.analysis import engine_eval
 
 
 class FakeEngine:
@@ -24,6 +25,60 @@ class FakeEngine:
     def get_evaluation(self, searchtime: int | None = None) -> dict:
         value = self.evals.pop(0) if self.evals else 0
         return {"type": "cp", "value": value}
+
+
+class RecordingEngine(FakeEngine):
+    """FakeEngine, запоминающий время поиска каждого вызова."""
+
+    def __init__(self, evals: list[int] | None = None):
+        super().__init__(evals)
+        self.search_times: list[int | None] = []
+
+    def get_evaluation(self, searchtime: int | None = None) -> dict:
+        self.search_times.append(searchtime)
+        return super().get_evaluation(searchtime)
+
+
+def _position_key(board: chess.Board) -> str:
+    """Ключ позиции без счётчиков ходов (для контроля повторов)."""
+    return " ".join(board.fen().split()[:4])
+
+
+def _long_game(plies: int = 120) -> list[str]:
+    """Длинная партия без пятикратных повторов: движок оценивает все ходы.
+
+    Генерируется детерминированно: на каждом полуходе берётся первый по
+    алфавиту легальный ход, ведущий в позицию, которая ещё не встречалась
+    дважды. Так партия не заканчивается правилом пятикратного повтора и
+    каждый полуход действительно уходит в движок.
+    """
+    board = chess.Board()
+    moves: list[str] = []
+    seen: dict[str, int] = {_position_key(board): 1}
+
+    for _ in range(plies):
+        chosen = None
+        for move in sorted(board.legal_moves, key=lambda item: item.uci()):
+            board.push(move)
+            key = _position_key(board)
+            board.pop()
+            if seen.get(key, 0) < 2:
+                chosen = move
+                break
+        if chosen is None:
+            break
+
+        board.push(chosen)
+        key = _position_key(board)
+        seen[key] = seen.get(key, 0) + 1
+        moves.append(chosen.uci())
+        if board.is_game_over(claim_draw=False):
+            break
+
+    # Инвариант заглушки: партия не оборвалась раньше срока (иначе тест
+    # на адаптивное время молча проверял бы короткую партию).
+    assert len(moves) == plies
+    return moves
 
 
 # --- win_percent / move_accuracy ---
@@ -354,6 +409,33 @@ class TestEnsureSingleLine:
         assert engine.updated is None
 
 
+# --- search_time_for_game: время поиска под длину партии ---
+
+class TestSearchTimeForGame:
+    def test_short_game_keeps_default_time(self):
+        assert engine_eval.search_time_for_game(20) == engine_eval.DEFAULT_SEARCH_MS
+        assert engine_eval.search_time_for_game(80) == engine_eval.DEFAULT_SEARCH_MS
+
+    def test_long_game_fits_total_budget(self):
+        # Партия на 109 полуходов раньше считалась 109 * 300 мс ~ 33 с.
+        per_ply = engine_eval.search_time_for_game(109)
+
+        assert per_ply < engine_eval.DEFAULT_SEARCH_MS
+        assert per_ply * 109 <= engine_eval.TOTAL_REVIEW_BUDGET_MS
+
+    def test_very_long_game_never_goes_below_floor(self):
+        assert engine_eval.search_time_for_game(600) == engine_eval.MIN_REVIEW_SEARCH_MS
+
+    def test_time_does_not_grow_with_length(self):
+        times = [engine_eval.search_time_for_game(n) for n in (10, 80, 109, 200, 600)]
+
+        assert times == sorted(times, reverse=True)
+
+    def test_degenerate_length(self):
+        assert engine_eval.search_time_for_game(0) == engine_eval.DEFAULT_SEARCH_MS
+        assert engine_eval.search_time_for_game(-5) == engine_eval.DEFAULT_SEARCH_MS
+
+
 # --- review_game ---
 
 FORCED_LOSS = ("f2f3", "e7e5", "g2g4", "d8h4")  # мат чёрных после 2. g4
@@ -378,6 +460,41 @@ class TestReviewGame:
 
         with pytest.raises(game_review.EngineUnavailable):
             game_review.review_game(["e2e4"])
+
+    def test_default_search_time_follows_game_length(self, monkeypatch):
+        engine = RecordingEngine()
+        monkeypatch.setattr(game_review, "ensure_stockfish", lambda: engine)
+        moves = _long_game(120)
+
+        result = game_review.review_game(moves, player_color="w")
+
+        # Время считается по числу поисков: полуходы + стартовая позиция.
+        expected = engine_eval.search_time_for_game(len(moves) + 1)
+        assert expected < engine_eval.DEFAULT_SEARCH_MS
+        # Стартовая позиция белых и каждый полуход - в одном темпе.
+        assert set(engine.search_times) == {expected}
+        assert len(engine.search_times) == len(moves) + 1
+        assert result["truncated"] is False
+
+    def test_default_search_time_respects_plies_limit(self, monkeypatch):
+        engine = RecordingEngine()
+        monkeypatch.setattr(game_review, "ensure_stockfish", lambda: engine)
+        moves = _long_game(120)
+
+        game_review.review_game(moves, player_color="w", max_plies=10)
+
+        # Оценивается только 10 полуходов: время подбирается под них, а не
+        # под всю партию, поэтому движок думает дольше обычного.
+        assert set(engine.search_times) == {engine_eval.DEFAULT_SEARCH_MS}
+
+    def test_explicit_search_time_is_used_as_is(self, monkeypatch):
+        engine = RecordingEngine()
+        monkeypatch.setattr(game_review, "ensure_stockfish", lambda: engine)
+        moves = _long_game(120)
+
+        game_review.review_game(moves, player_color="w", search_time_ms=1)
+
+        assert set(engine.search_times) == {1}
 
     def test_invalid_move(self, monkeypatch):
         monkeypatch.setattr(game_review, "ensure_stockfish", lambda: FakeEngine())
@@ -629,6 +746,22 @@ class TestReviewBothSides:
                 assert entry["classification"] is not None
             else:
                 assert entry["classification"] is None
+
+    def test_both_sides_use_adaptive_search_time(self, monkeypatch):
+        # Страница разбора запрашивает именно both_sides: адаптивное время
+        # должно применяться и здесь, а не только в review_game.
+        engine = RecordingEngine()
+        monkeypatch.setattr(game_review, "ensure_stockfish", lambda: engine)
+        moves = _long_game(120)
+
+        both = game_review.review_both_sides(moves)
+
+        expected = engine_eval.search_time_for_game(len(moves) + 1)
+        assert expected < engine_eval.DEFAULT_SEARCH_MS
+        assert set(engine.search_times) == {expected}
+        assert len(engine.search_times) == len(moves) + 1
+        assert both["white"]["truncated"] is False
+        assert both["black"]["truncated"] is False
 
 
 # --- brilliant ---

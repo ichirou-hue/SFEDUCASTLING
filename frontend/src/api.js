@@ -419,6 +419,15 @@ export async function unequipGigacoinCosmetic(cosmeticId) {
   return data;
 }
 
+// === Квесты дня ===
+
+export async function claimQuestReward(code) {
+  // Сервер начисляет награду идемпотентно: повторный клик не даст дубль.
+  const data = await requestPvpApi("POST", "/api/quests/claim", { code });
+  announceGigacoinReward(data);
+  return data;
+}
+
 // === Админ-панель: пользователи, профиль, статистика, роли ===
 
 export async function fetchAdminUsers() {
@@ -548,8 +557,9 @@ export async function fetchLocalGameHistory() {
 
 /*
  * Разбор партии движком: точность ходов игрока и звёзды (3/2/1).
- * Запрос синхронный: на партию из 40 ходов сервер отвечает не дольше
- * 40 секунд, поэтому кнопку разбора показываем с индикатором.
+ * Запрос синхронный: сервер разбирает партию примерно за 24 секунды
+ * (длинные партии считаются с меньшим временем на ход, очень длинные -
+ * дольше), поэтому кнопку разбора показываем с индикатором.
  */
 export async function reviewGame(moves, playerColor = "w", startFen = null, bothSides = false) {
   const { data } = await api.post("/api/game/review", {
@@ -557,6 +567,23 @@ export async function reviewGame(moves, playerColor = "w", startFen = null, both
     player_color: playerColor,
     ...(startFen ? { start_fen: startFen } : {}),
     ...(bothSides ? { both_sides: true } : {}),
+  });
+  return data;
+}
+
+export async function reviewOpening(moves, startFen = null, online = true) {
+  // Дебютный слой разбора: теория, отклонение и статистика продолжений.
+  const { data } = await api.post("/api/review/opening", {
+    moves: Array.isArray(moves) ? moves : [],
+    ...(startFen ? { start_fen: startFen } : {}),
+    online,
+  });
+  return data;
+}
+
+export async function fetchReviewOpeningForGame(gameId, online = true) {
+  const { data } = await api.get(`/api/review/${encodeURIComponent(gameId)}/opening`, {
+    params: { online },
   });
   return data;
 }

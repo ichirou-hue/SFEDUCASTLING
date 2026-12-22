@@ -28,6 +28,7 @@ from backend.services.gigacoin_service import (
     puzzle_reward,
     training_solve_reward,
 )
+from backend.services.quests import quest_reason
 
 
 @pytest_asyncio.fixture
@@ -160,6 +161,25 @@ async def test_puzzles_keep_rewarding_after_other_daily_cap(db):
         session, user, "puzzle", "puzzle-after-cap", 3, now=now
     ) == 3
     assert user.gigacoins == DAILY_CAP + 3
+
+
+@pytest.mark.asyncio
+async def test_quest_rewards_do_not_consume_daily_cap(db):
+    """Награды за квесты выдаются поверх дневного лимита.
+
+    Они не должны уменьшать остаток обычных наград за день: иначе
+    выполненный квест «съедал» бы лимит партий и заданий.
+    """
+    session, user = db
+    now = datetime(2026, 10, 21, 9, tzinfo=timezone.utc)
+
+    assert await award_gigacoins(
+        session, user, quest_reason("active_week"), "2026-W43", 10, now=now, exempt_daily_cap=True
+    ) == 10
+    assert await award_gigacoins(
+        session, user, "training_first", "task-1", DAILY_CAP, now=now
+    ) == DAILY_CAP
+    assert user.gigacoins == DAILY_CAP + 10
 
 
 @pytest.mark.asyncio

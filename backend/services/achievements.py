@@ -1,14 +1,19 @@
 """Система достижений — декларативный каталог и оценка прогресса.
 
-ACHIEVEMENTS — список словарей {code, title, description, check}.
+ACHIEVEMENTS — список словарей {code, title, description, category, tier,
+icon, progress_key, target}. У каждого достижения есть счётчик прогресса
+(``progress_key`` — ключ из ``collect_stats``) и цель ``target``:
+достижение открыто, когда счётчик >= цели.
+
 evaluate(stats) -> list[str] возвращает коды newly-earned achievements
 без обращения к БД.
 collect_stats(db, user_id) -> dict считает статистику из БД через select/count.
 """
 
-from typing import Any, Dict, List
+from datetime import date, timedelta
+from typing import Any, Dict, Iterable, List
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.models.game import Game
@@ -16,73 +21,212 @@ from backend.models.puzzle_attempt import PuzzleAttempt
 from backend.models.training_attempt import TrainingAttempt
 from backend.models.user_activity_day import UserActivityDay
 
+# Категории каталога (порядок важен для отображения на фронтенде).
+CATEGORIES = ("games", "puzzles", "learning", "activity")
+# Тиры (редкость) достижений.
+TIERS = ("bronze", "silver", "gold")
+
+# Числовые счётчики, которые умеет считать collect_stats.
+STAT_KEYS = (
+    "wins",
+    "games",
+    "maia_best",
+    "solved_puzzles",
+    "training_solved",
+    "days_active",
+    "activity_streak",
+)
+
 
 # ── Декларативный каталог достижений ──────────────────────────────────────
 ACHIEVEMENTS: List[Dict[str, Any]] = [
+    # --- Партии ---
     {
         "code": "first_win",
-        "title": "First Win",
-        "description": "Ваша первая победа в любой партии",
-        "check": lambda s: s["wins"] >= 1,
+        "title": "Первая победа",
+        "description": "Одержать первую победу в партии",
+        "category": "games",
+        "tier": "bronze",
+        "icon": "flag",
+        "progress_key": "wins",
+        "target": 1,
     },
     {
         "code": "ten_wins",
-        "title": "Ten Wins",
-        "description": "10 побед в партиях",
-        "check": lambda s: s["wins"] >= 10,
+        "title": "Десятка",
+        "description": "Одержать 10 побед",
+        "category": "games",
+        "tier": "silver",
+        "icon": "medal",
+        "progress_key": "wins",
+        "target": 10,
+    },
+    {
+        "code": "fifty_wins",
+        "title": "Полсотни",
+        "description": "Одержать 50 побед",
+        "category": "games",
+        "tier": "gold",
+        "icon": "trophy",
+        "progress_key": "wins",
+        "target": 50,
+    },
+    {
+        "code": "hundred_wins",
+        "title": "Центурион",
+        "description": "Одержать 100 побед",
+        "category": "games",
+        "tier": "gold",
+        "icon": "crown",
+        "progress_key": "wins",
+        "target": 100,
     },
     {
         "code": "hundred_games",
-        "title": "Hundred Games",
-        "description": "100 сыгранных партий",
-        "check": lambda s: s["games"] >= 100,
+        "title": "Сотня партий",
+        "description": "Сыграть 100 партий",
+        "category": "games",
+        "tier": "silver",
+        "icon": "knight",
+        "progress_key": "games",
+        "target": 100,
     },
     {
-        "code": "puzzle_10",
-        "title": "Puzzle Rookie",
-        "description": "10 решённых тактических пазлов",
-        "check": lambda s: s["solved_puzzles"] >= 10,
-    },
-    {
-        "code": "puzzle_streak_7",
-        "title": "Seven-Day Streak",
-        "description": "Серия из 7 дней подряд заходили в приложение",
-        "check": lambda s: s["puzzle_streak"] >= 7,
+        "code": "marathon",
+        "title": "Марафонец",
+        "description": "Сыграть 500 партий",
+        "category": "games",
+        "tier": "gold",
+        "icon": "hourglass",
+        "progress_key": "games",
+        "target": 500,
     },
     {
         "code": "clean_maia_1200",
-        "title": "Clean 1200",
-        "description": "Чистая победа над Maia (hints_used <= 3) и Elo >= 1200",
-        "check": lambda s: s["clean_maia_wins"] >= 1 and s.get("maia_best", 0) >= 1200,
+        "title": "Чистая победа над Maia 1200",
+        "description": "Победить Maia 1200, использовав не более 3 подсказок",
+        "category": "games",
+        "tier": "gold",
+        "icon": "shield",
+        "progress_key": "maia_best",
+        "target": 1200,
+    },
+    # --- Тактика ---
+    {
+        "code": "puzzle_10",
+        "title": "Новичок тактики",
+        "description": "Решить 10 тактических пазлов",
+        "category": "puzzles",
+        "tier": "bronze",
+        "icon": "target",
+        "progress_key": "solved_puzzles",
+        "target": 10,
+    },
+    {
+        "code": "puzzle_50",
+        "title": "Тактик",
+        "description": "Решить 50 тактических пазлов",
+        "category": "puzzles",
+        "tier": "silver",
+        "icon": "bolt",
+        "progress_key": "solved_puzzles",
+        "target": 50,
+    },
+    {
+        "code": "puzzle_100",
+        "title": "Гроссмейстер тактики",
+        "description": "Решить 100 тактических пазлов",
+        "category": "puzzles",
+        "tier": "gold",
+        "icon": "star",
+        "progress_key": "solved_puzzles",
+        "target": 100,
+    },
+    # --- Обучение ---
+    {
+        "code": "training_10",
+        "title": "Первые шаги",
+        "description": "Выполнить 10 учебных заданий",
+        "category": "learning",
+        "tier": "bronze",
+        "icon": "book",
+        "progress_key": "training_solved",
+        "target": 10,
     },
     {
         "code": "module_master",
-        "title": "Module Master",
-        "description": "Решено >= 50 учебных заданий",
-        "check": lambda s: s["training_solved"] >= 50,
+        "title": "Мастер модуля",
+        "description": "Выполнить 50 учебных заданий",
+        "category": "learning",
+        "tier": "silver",
+        "icon": "graduation",
+        "progress_key": "training_solved",
+        "target": 50,
     },
     {
+        "code": "training_100",
+        "title": "Знаток курса",
+        "description": "Выполнить 100 учебных заданий",
+        "category": "learning",
+        "tier": "gold",
+        "icon": "scroll",
+        "progress_key": "training_solved",
+        "target": 100,
+    },
+    # --- Постоянство ---
+    {
         "code": "veteran",
-        "title": "Veteran",
-        "description": "7 дней активности в приложении",
-        "check": lambda s: s["days_active"] >= 7,
+        "title": "Ветеран",
+        "description": "Заходить в приложение 7 разных дней",
+        "category": "activity",
+        "tier": "bronze",
+        "icon": "calendar",
+        "progress_key": "days_active",
+        "target": 7,
+    },
+    {
+        "code": "days_active_30",
+        "title": "Постоянство",
+        "description": "Заходить в приложение 30 разных дней",
+        "category": "activity",
+        "tier": "silver",
+        "icon": "calendar",
+        "progress_key": "days_active",
+        "target": 30,
+    },
+    {
+        "code": "puzzle_streak_7",
+        "title": "Неделя без пропусков",
+        "description": "Заходить в приложение 7 дней подряд",
+        "category": "activity",
+        "tier": "silver",
+        "icon": "flame",
+        "progress_key": "activity_streak",
+        "target": 7,
+    },
+    {
+        "code": "streak_30",
+        "title": "Месяц без пропусков",
+        "description": "Заходить в приложение 30 дней подряд",
+        "category": "activity",
+        "tier": "gold",
+        "icon": "flame",
+        "progress_key": "activity_streak",
+        "target": 30,
     },
 ]
 
 
-def _parse_stats(raw: Dict[str, Any]) -> Dict[str, Any]:
-    """Normalize raw counters from DB into flat numeric stats dict."""
-    out: Dict[str, Any] = {
-        "wins": int(raw.get("wins", 0) or 0),
-        "games": int(raw.get("games", 0) or 0),
-        "solved_puzzles": int(raw.get("solved_puzzles", 0) or 0),
-        "puzzle_streak": int(raw.get("puzzle_streak", 0) or 0),
-        "clean_maia_wins": int(raw.get("clean_maia_wins", 0) or 0),
-        "training_solved": int(raw.get("training_solved", 0) or 0),
-        "days_active": int(raw.get("days_active", 0) or 0),
-    }
-    out["maia_best"] = int(raw.get("maia_best", 0) or 0)
-    return out
+def _parse_stats(raw: Dict[str, Any]) -> Dict[str, int]:
+    """Normalize raw counters into a flat numeric stats dict."""
+    return {key: int(raw.get(key, 0) or 0) for key in STAT_KEYS}
+
+
+def achievement_progress(ach: Dict[str, Any], stats: Dict[str, Any]) -> int:
+    """Текущий прогресс по достижению, ограниченный целью."""
+    value = int(stats.get(ach["progress_key"], 0) or 0)
+    target = int(ach["target"])
+    return max(0, min(value, target))
 
 
 def evaluate(stats: Dict[str, Any]) -> List[str]:
@@ -92,132 +236,157 @@ def evaluate(stats: Dict[str, Any]) -> List[str]:
     out codes already stored for the user.
     """
     norm = _parse_stats(stats)
-    newly: List[str] = []
-    seen: set = set()
-    for ach in ACHIEVEMENTS:
-        code = ach["code"]
-        if code in seen:
-            continue
-        seen.add(code)
-        if ach["check"](norm):
-            newly.append(code)
-    return newly
+    return [
+        ach["code"]
+        for ach in ACHIEVEMENTS
+        if norm[ach["progress_key"]] >= int(ach["target"])
+    ]
+
+
+# ── Чистые помощники ──────────────────────────────────────────────────────
+
+
+def longest_consecutive_streak(dates: Iterable[date]) -> int:
+    """Самая длинная серия идущих подряд календарных дней.
+
+    Даты могут повторяться и идти в любом порядке — дубли и порядок
+    нормализуются. Пустой ввод даёт 0.
+    """
+    ordered = sorted(set(dates))
+    best = 0
+    current = 0
+    previous: date | None = None
+    for day in ordered:
+        if previous is not None and (day - previous) == timedelta(days=1):
+            current += 1
+        else:
+            current = 1
+        best = max(best, current)
+        previous = day
+    return best
+
+
+# ── SQL-предикаты ─────────────────────────────────────────────────────────
+
+
+def _bot_games(user_id: int):
+    """Партии пользователя против бота (не PvP)."""
+    return and_(Game.user_id == user_id, Game.engine != "pvp")
+
+
+def _bot_win():
+    """Партия против бота, где игрок («player») победил."""
+    return or_(
+        and_(Game.white == "player", Game.result == "1-0"),
+        and_(Game.black == "player", Game.result == "0-1"),
+    )
+
+
+def _pvp_side(user_id: int, side: str):
+    return Game.meta[f"{side}_user_id"].as_integer() == user_id
+
+
+def _pvp_participant(user_id: int):
+    return and_(
+        Game.engine == "pvp",
+        or_(_pvp_side(user_id, "white"), _pvp_side(user_id, "black")),
+    )
+
+
+def _pvp_win(user_id: int):
+    return and_(
+        Game.engine == "pvp",
+        or_(
+            and_(_pvp_side(user_id, "white"), Game.result == "1-0"),
+            and_(_pvp_side(user_id, "black"), Game.result == "0-1"),
+        ),
+    )
+
+
+def _all_games(user_id: int):
+    """Все завершённые партии пользователя: с ботом и PvP."""
+    return or_(_bot_games(user_id), _pvp_participant(user_id))
+
+
+def _all_wins(user_id: int):
+    """Все победы пользователя: с ботом и PvP."""
+    return or_(and_(_bot_games(user_id), _bot_win()), _pvp_win(user_id))
 
 
 # ── Сбор статистики из БД ─────────────────────────────────────────────────
 
 
 async def _count_games_user(db: AsyncSession, user_id: int) -> int:
-    """Total games for user. PvP games (engine='pvp') count as games,
-    but not toward clean_maia_wins."""
-    result = await db.scalar(
-        select(func.count(Game.id)).where(Game.user_id == user_id)
-    )
+    result = await db.scalar(select(func.count(Game.id)).where(_all_games(user_id)))
     return int(result or 0)
 
 
 async def _count_wins_user(db: AsyncSession, user_id: int) -> int:
-    """User wins. PvP games count toward wins but NOT toward clean_maia_wins."""
-    result = await db.scalar(
-        select(func.count(Game.id)).where(
-            Game.user_id == user_id,
-            Game.result == "win",
-        )
-    )
+    result = await db.scalar(select(func.count(Game.id)).where(_all_wins(user_id)))
     return int(result or 0)
 
 
-async def _count_clean_maia_wins(db: AsyncSession, user_id: int) -> int:
-    """Wins over Maia with hints_used <= 3.
-
-    engine='pvp' goes into games but NOT into clean_maia_wins.
-    """
+async def _max_clean_maia_elo(db: AsyncSession, user_id: int) -> int:
+    """Максимальный Elo соперника среди чистых побед (0, если побед нет)."""
     result = await db.scalar(
-        select(func.count(Game.id))
-        .where(
-            Game.user_id == user_id,
-            Game.result == "win",
-            Game.engine != "pvp",
+        select(func.max(Game.elo)).where(
+            _bot_games(user_id),
+            _bot_win(),
             Game.hints_used <= 3,
         )
     )
     return int(result or 0)
 
 
-async def _count_clean_maia_wins_1200(db: AsyncSession, user_id: int) -> int:
-    """Wins over Maia with hints_used <= 3 and elo >= 1200."""
+async def _count_puzzles_solved(db: AsyncSession, user_id: int) -> int:
+    """Число уникальных пазлов, решённых верно (повторы не считаются)."""
     result = await db.scalar(
-        select(func.count(Game.id))
-        .where(
-            Game.user_id == user_id,
-            Game.result == "win",
-            Game.engine != "pvp",
-            Game.hints_used <= 3,
-            Game.elo >= 1200,
-        )
-    )
-    return int(result or 0)
-
-
-async def _count_puzzle_attempts_solved(db: AsyncSession, user_id: int) -> int:
-    result = await db.scalar(
-        select(func.count(PuzzleAttempt.id)).where(
+        select(func.count(func.distinct(PuzzleAttempt.puzzle_id))).where(
             PuzzleAttempt.user_id == user_id,
-            PuzzleAttempt.correct == True,
+            PuzzleAttempt.correct == True,  # noqa: E712
         )
-    )
-    return int(result or 0)
-
-
-async def _count_puzzle_streak(db: AsyncSession, user_id: int) -> int:
-    """Count of activity days used for the streak metric."""
-    result = await db.scalar(
-        select(func.count(UserActivityDay.activity_date))
-        .where(UserActivityDay.user_id == user_id)
     )
     return int(result or 0)
 
 
 async def _count_training_solved(db: AsyncSession, user_id: int) -> int:
+    """Число уникальных учебных заданий, решённых верно."""
     result = await db.scalar(
-        select(func.count(TrainingAttempt.id)).where(
+        select(func.count(func.distinct(TrainingAttempt.task_id))).where(
             TrainingAttempt.user_id == user_id,
-            TrainingAttempt.correct == True,
+            TrainingAttempt.correct == True,  # noqa: E712
         )
     )
     return int(result or 0)
 
 
+async def _activity_dates(db: AsyncSession, user_id: int) -> List[date]:
+    result = await db.scalars(
+        select(UserActivityDay.activity_date).where(
+            UserActivityDay.user_id == user_id
+        )
+    )
+    return list(result.all())
+
+
 async def collect_stats(db: AsyncSession, user_id: int) -> Dict[str, Any]:
     """Compute all counters for a user via select/count and return dict.
 
-    Stats keys match the lambda args used in ACHIEVEMENTS checks.
+    Ключи совпадают с ``progress_key`` в каталоге ACHIEVEMENTS.
     """
     wins = await _count_wins_user(db, user_id)
     games = await _count_games_user(db, user_id)
-    solved_puzzles = await _count_puzzle_attempts_solved(db, user_id)
-    puzzle_streak = await _count_puzzle_streak(db, user_id)
-    clean_maia_wins = await _count_clean_maia_wins(db, user_id)
+    maia_best = await _max_clean_maia_elo(db, user_id)
+    solved_puzzles = await _count_puzzles_solved(db, user_id)
     training_solved = await _count_training_solved(db, user_id)
-
-    # days_active: count distinct activity dates
-    result = await db.scalar(
-        select(func.count(func.distinct(UserActivityDay.activity_date)))
-        .where(UserActivityDay.user_id == user_id)
-    )
-    days_active = int(result or 0)
-
-    # best Maia elo among clean wins (used by clean_maia_1200 check)
-    maia_best = await _count_clean_maia_wins_1200(db, user_id)
-    maia_best = 1200 if maia_best > 0 else 0
+    activity_dates = await _activity_dates(db, user_id)
 
     return {
         "wins": wins,
         "games": games,
-        "solved_puzzles": solved_puzzles,
-        "puzzle_streak": puzzle_streak,
-        "clean_maia_wins": clean_maia_wins,
-        "training_solved": training_solved,
-        "days_active": days_active,
         "maia_best": maia_best,
+        "solved_puzzles": solved_puzzles,
+        "training_solved": training_solved,
+        "days_active": len(set(activity_dates)),
+        "activity_streak": longest_consecutive_streak(activity_dates),
     }

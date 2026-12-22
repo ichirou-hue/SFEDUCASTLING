@@ -2,13 +2,23 @@ import { useState, useRef, useEffect, useLayoutEffect, useMemo } from "react";
 import { Chess } from "chess.js";
 import {
   askLLM,
-  checkOpeningMove,
-  fetchOpeningByFen,
   fetchOpeningExplorer,
   fetchOpenings,
 } from "../api.js";
 import { isStartingPosition } from "../chessStatus.js";
 import { topContinuation } from "../openingExplorerModel.js";
+import {
+  SEARCH_LIMIT,
+  buildOpeningCatalog,
+  ecoVolume,
+  enterCatalogTarget,
+  groupByVolume,
+  highlightParts,
+  normalizeQuery,
+  searchOpeningLines,
+  splitNotation,
+  stepCatalogActive,
+} from "../openingCatalog.js";
 import formatMarkdown from "../formatMarkdown.js";
 import useChatAutoScroll from "../useChatAutoScroll.js";
 import MiniBoard from "./MiniBoard.jsx";
@@ -58,42 +68,42 @@ function buildHintArrows(hintMessage) {
 }
 
 /*
- * Каталог дебютов для панели чата. База отдаёт ~3800 записей (все линии),
- * поэтому в списке по умолчанию показываем только семейства - самую
- * короткую линию каждого базового названия (149 записей). Поиск идёт по
- * всем линиям, но результаты ограничены, чтобы не рендерить тысячи кнопок.
+ * Подсветка совпадения в строке каталога: найденный кусок оборачивается
+ * в <mark>, остальное остаётся текстом. Пустой запрос - строка как есть.
  */
-function buildOpeningCatalog(openings) {
-  const families = new Map();
-  const lines = new Map();
+function renderHighlighted(text, query) {
+  return highlightParts(text, query).map((part, index) => (
+    part.hit ? (
+      <mark className="chat-catalog-hit" key={index}>{part.text}</mark>
+    ) : (
+      <span key={index}>{part.text}</span>
+    )
+  ));
+}
 
-  for (const opening of openings) {
-    const name = String(opening?.name || "");
-    if (!name) continue;
-    const moveCount = Array.isArray(opening.moves) ? opening.moves.length : 0;
-
-    const base = name.split(":")[0].trim();
-    const currentBase = families.get(base);
-    if (!currentBase || moveCount < currentBase.moveCount) {
-      families.set(base, { opening, moveCount });
-    }
-
-    const key = name.toLowerCase();
-    const currentLine = lines.get(key);
-    if (!currentLine || moveCount < currentLine.moveCount) {
-      lines.set(key, { opening, moveCount });
-    }
-  }
-
-  const title = (opening) => opening.name_ru || opening.name || "";
-  const familyList = [...families.values()]
-    .map((item) => item.opening)
-    .sort((a, b) => title(a).localeCompare(title(b), "ru"));
-
-  return {
-    families: familyList,
-    lines: [...lines.values()].map((item) => item.opening),
-  };
+/*
+ * Ходы линии для показа: номер хода приглушается, сам ход набирается
+ * моноширинным, совпадение с поиском уже размечено в кусках токена.
+ */
+function renderNotation(pgn, query) {
+  const tokens = splitNotation(pgn, query);
+  return tokens.flatMap((token, index) => {
+    const node = (
+      <span
+        key={`token-${index}`}
+        className={token.kind === "number" ? "chat-catalog-moveno" : "chat-catalog-san"}
+      >
+        {token.parts.map((part, partIndex) => (
+          part.hit ? (
+            <mark className="chat-catalog-hit" key={partIndex}>{part.text}</mark>
+          ) : (
+            <span key={partIndex}>{part.text}</span>
+          )
+        ))}
+      </span>
+    );
+    return index < tokens.length - 1 ? [node, " "] : [node];
+  });
 }
 
 /* UCI-ход из базы знаний (e2e4) → SAN для показа человеку (e4). */
@@ -153,6 +163,16 @@ export default function ChatPanel({
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState(null);
   const [catalogQuery, setCatalogQuery] = useState("");
+  // Строка, выбранная стрелками: -1 - выбор только мышью/Enter при
+  // единственном результате.
+  const [catalogActive, setCatalogActive] = useState(-1);
+  const catalogRef = useRef(null);
+  const catalogListRef = useRef(null);
+  const catalogSearchRef = useRef(null);
+  const catalogToggleRef = useRef(null);
+  // Было ли окно каталога открыто на прошлом рендере: нужно, чтобы вернуть
+  // фокус на кнопку-переключатель ровно один раз при закрытии.
+  const catalogWasOpenRef = useRef(false);
 
   /*
    * Плавное сворачивание/разворачивание: ширина колонки едет к новому
@@ -350,27 +370,54 @@ export default function ChatPanel({
   };
 
   /*
-   * Поиск по каталогу: пустой запрос показывает семейства, иначе ищем по
-   * русскому/английскому названию, ECO и линии. Ограничение в 60 строк
-   * достаточно для выбора мышью и не заставляет браузер рисовать всё.
+   * Что показать в каталоге: пустой запрос - семейства дебютов, иначе
+   * результаты поиска по всем линиям. И в том и в другом случае список
+   * разложен по томам ECO (A..E), а плоский массив нужен для навигации
+   * стрелками: индекс строки в разметке совпадает с индексом здесь.
    */
-  const catalogResults = useMemo(() => {
-    if (!catalog) return [];
-    const query = catalogQuery.trim().toLocaleLowerCase("ru");
-    if (!query) return catalog.families;
+  const catalogView = useMemo(() => {
+    if (!catalog) {
+      return { groups: [], flat: [], total: 0, shown: 0, searching: false };
+    }
 
-    const matched = catalog.lines.filter((opening) =>
-      [opening.name, opening.name_ru, opening.eco, opening.pgn]
-        .filter(Boolean)
-        .join(" ")
-        .toLocaleLowerCase("ru")
-        .includes(query),
-    );
-    return matched.slice(0, 60);
+    const searching = Boolean(normalizeQuery(catalogQuery));
+    let groups;
+    let total;
+
+    if (searching) {
+      const found = searchOpeningLines(catalog.lines, catalogQuery, SEARCH_LIMIT);
+      groups = found.groups;
+      total = found.total;
+    } else {
+      groups = groupByVolume(catalog.families);
+      total = catalog.families.length;
+    }
+
+    let index = 0;
+    const flat = [];
+    const indexedGroups = groups.map((group) => ({
+      ...group,
+      items: group.items.map((opening) => {
+        const item = { opening, index };
+        flat.push(opening);
+        index += 1;
+        return item;
+      }),
+    }));
+
+    return {
+      groups: indexedGroups,
+      flat,
+      total,
+      shown: flat.length,
+      searching,
+    };
   }, [catalog, catalogQuery]);
 
   const openCatalog = async () => {
     setCatalogOpen(true);
+    setCatalogQuery("");
+    setCatalogActive(-1);
     if (catalog || catalogLoading) return;
 
     setCatalogLoading(true);
@@ -393,6 +440,7 @@ export default function ChatPanel({
   const handlePickOpening = (opening) => {
     setCatalogOpen(false);
     setCatalogQuery("");
+    setCatalogActive(-1);
 
     const title = opening.name_ru || opening.name;
     const lines = [`**${title}**${opening.eco ? ` (${opening.eco})` : ""}`];
@@ -402,19 +450,117 @@ export default function ChatPanel({
     if (opening.pgn) {
       lines.push(`Линия: ${opening.pgn}`);
     }
-    // Финальная позиция линии - на мини-доске в сообщении.
-    addMessage("ai", lines.join("\n"), opening.fen || null);
+    // Финальная позиция линии - на мини-доске в сообщении. Пустая строка
+    // между блоками: иначе "Линия:" прилипает к названию в одном абзаце.
+    addMessage("ai", lines.join("\n\n"), opening.fen || null);
   };
 
-  // Escape закрывает каталог, не сворачивая сам чат.
+  /*
+   * Escape работает независимо от того, где фокус: сначала очищает
+   * запрос, и только следующее нажатие закрывает каталог (сам чат при
+   * этом не сворачивается).
+   */
   useEffect(() => {
     if (!active || !catalogOpen) return undefined;
     const handleKeyDown = (event) => {
-      if (event.key === "Escape") setCatalogOpen(false);
+      if (event.key !== "Escape") return;
+      if (normalizeQuery(catalogQuery)) {
+        setCatalogQuery("");
+        setCatalogActive(-1);
+        catalogSearchRef.current?.focus({ preventScroll: true });
+        return;
+      }
+      setCatalogOpen(false);
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [catalogOpen, active]);
+  }, [catalogOpen, active, catalogQuery]);
+
+  /*
+   * Открыли каталог - курсор сразу в поиске: можно печатать с ходу.
+   * Закрыли - фокус возвращается на кнопку-переключатель в шапке, а не
+   * проваливается в body.
+   */
+  useEffect(() => {
+    if (catalogOpen) {
+      catalogWasOpenRef.current = true;
+      catalogSearchRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (catalogWasOpenRef.current) {
+      catalogWasOpenRef.current = false;
+      catalogToggleRef.current?.focus({ preventScroll: true });
+    }
+  }, [catalogOpen]);
+
+  // Новый запрос - список начинаем с начала, а не с середины старой выдачи.
+  useEffect(() => {
+    if (catalogListRef.current) catalogListRef.current.scrollTop = 0;
+  }, [catalogQuery]);
+
+  // Строка, выбранная стрелками, должна оставаться на виду в списке.
+  useEffect(() => {
+    if (!catalogOpen || catalogActive < 0) return;
+    const list = catalogListRef.current;
+    const row = list?.querySelector(`[data-catalog-index="${catalogActive}"]`);
+    row?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [catalogActive, catalogOpen]);
+
+  /*
+   * Клавиатура в поиске: стрелки ходят по строкам, Enter открывает
+   * выбранную (а при единственном результате - её же).
+   */
+  const handleCatalogKeyDown = (event) => {
+    const count = catalogView.flat.length;
+
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (count === 0) return;
+      event.preventDefault();
+      setCatalogActive((prev) => stepCatalogActive(prev, event.key, count));
+      return;
+    }
+
+    if (event.key === "Enter") {
+      const target = enterCatalogTarget(catalogView.flat, catalogActive);
+      if (!target) return;
+      event.preventDefault();
+      handlePickOpening(target);
+    }
+  };
+
+  /*
+   * Диалог модальный: Tab и Shift+Tab ходят по кругу внутри каталога и не
+   * уводят фокус в чат под ним. Строки списка из обхода исключены
+   * (tabIndex=-1): по ним ходят стрелками.
+   */
+  const handleCatalogTrap = (event) => {
+    if (event.key !== "Tab") return;
+    const root = catalogRef.current;
+    if (!root) return;
+
+    const focusable = [...root.querySelectorAll("button, input")].filter(
+      (element) => !element.disabled && element.tabIndex >= 0,
+    );
+    if (focusable.length === 0) return;
+
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const current = document.activeElement;
+
+    if (event.shiftKey && (current === first || current === root)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && current === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+
+  const clearCatalogQuery = () => {
+    setCatalogQuery("");
+    setCatalogActive(-1);
+    catalogSearchRef.current?.focus({ preventScroll: true });
+  };
 
   /*
    * Дебют из базы знаний: определяем дебют по текущей позиции и
@@ -520,19 +666,26 @@ export default function ChatPanel({
         </div>
         <div className="chat-header-actions">
           <button
+            ref={catalogToggleRef}
             type="button"
             className="chat-collapse-btn chat-catalog-toggle"
-            onClick={openCatalog}
+            onClick={() => (catalogOpen ? setCatalogOpen(false) : openCatalog())}
             title="Каталог дебютов"
-            aria-label="Открыть каталог дебютов"
+            aria-label={catalogOpen ? "Закрыть каталог дебютов" : "Открыть каталог дебютов"}
             aria-expanded={catalogOpen}
+            aria-controls="chat-catalog-dialog"
           >
             ♜
           </button>
           <button
             type="button"
             className="chat-collapse-btn"
-            onClick={onToggleCollapsed}
+            onClick={() => {
+              // Свёрнутая панель каталог не показывает - закрываем его,
+              // чтобы при разворачивании не остался скрытый оверлей.
+              setCatalogOpen(false);
+              onToggleCollapsed();
+            }}
             title="Свернуть чат"
             aria-label="Свернуть чат"
             aria-expanded={true}
@@ -543,16 +696,29 @@ export default function ChatPanel({
       </div>
 
       {catalogOpen && (
-        <div className="chat-catalog" role="dialog" aria-label="Каталог дебютов">
+        <div
+          className="chat-catalog"
+          id="chat-catalog-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Каталог дебютов"
+          ref={catalogRef}
+          onKeyDown={handleCatalogTrap}
+        >
           <div className="chat-catalog-header">
             <div className="chat-catalog-title">
               <strong>Каталог дебютов</strong>
-              {!catalogLoading && !catalogError && (
+              {catalog && !catalogLoading && !catalogError && (
                 <span
                   className="chat-catalog-count"
-                  title={`Найдено: ${catalogResults.length}`}
+                  aria-live="polite"
+                  title={
+                    catalogView.searching
+                      ? `Найдено: ${catalogView.total} из ${catalog.totalLines} линий`
+                      : `Дебютов: ${catalogView.total}`
+                  }
                 >
-                  {catalogResults.length}
+                  {catalogView.total}
                 </span>
               )}
             </div>
@@ -590,42 +756,162 @@ export default function ChatPanel({
               />
             </svg>
             <input
+              ref={catalogSearchRef}
               type="text"
+              role="combobox"
               className="chat-catalog-search"
               value={catalogQuery}
-              onChange={(e) => setCatalogQuery(e.target.value)}
+              onChange={(e) => {
+                setCatalogQuery(e.target.value);
+                setCatalogActive(-1);
+              }}
+              onKeyDown={handleCatalogKeyDown}
               placeholder="Название, ECO или ходы"
               aria-label="Поиск дебюта"
+              aria-autocomplete="list"
+              aria-expanded={catalogView.shown > 0}
+              aria-controls="chat-catalog-list"
+              aria-activedescendant={
+                catalogActive >= 0 ? `chat-catalog-option-${catalogActive}` : undefined
+              }
             />
-          </div>
-          <div className="chat-catalog-list">
-            {catalogLoading && (
-              <div className="chat-catalog-note chat-catalog-note--loading">
-                Загружаем каталог…
-              </div>
-            )}
-            {catalogError && (
-              <div className="chat-catalog-note chat-catalog-note--error">
-                {catalogError}
-              </div>
-            )}
-            {!catalogLoading && !catalogError && catalogResults.length === 0 && (
-              <div className="chat-catalog-note">Ничего не найдено.</div>
-            )}
-            {catalogResults.map((opening) => (
+            {catalogQuery && (
               <button
                 type="button"
-                className="chat-catalog-item"
-                key={`${opening.eco}-${opening.name}-${opening.pgn}`}
-                onClick={() => handlePickOpening(opening)}
-                title={opening.pgn || opening.name}
+                className="chat-catalog-clear"
+                onClick={clearCatalogQuery}
+                title="Очистить поиск"
+                aria-label="Очистить поиск"
               >
-                <span className="chat-catalog-eco">{opening.eco}</span>
-                <span className="chat-catalog-name">
-                  {opening.name_ru || opening.name}
-                </span>
-                <span className="chat-catalog-line">{opening.pgn}</span>
+                ×
               </button>
+            )}
+          </div>
+          {/* Служебные состояния - под поиском, а не внутри listbox:
+              скринридер слышит их как status/alert, а не как опции. */}
+          {catalogLoading && (
+            <div
+              className="chat-catalog-note chat-catalog-note--loading"
+              role="status"
+            >
+              Загружаем каталог…
+            </div>
+          )}
+          {catalogError && (
+            <div
+              className="chat-catalog-note chat-catalog-note--error"
+              role="alert"
+            >
+              {catalogError}
+              <button
+                type="button"
+                className="chat-catalog-retry"
+                onClick={openCatalog}
+              >
+                Повторить
+              </button>
+            </div>
+          )}
+          {!catalogLoading && !catalogError && catalogView.shown === 0 && (
+            <div className="chat-catalog-note" role="status">
+              Ничего не найдено.
+            </div>
+          )}
+          {!catalogLoading &&
+            !catalogError &&
+            catalogView.searching &&
+            catalogView.total > catalogView.shown && (
+              <div className="chat-catalog-note chat-catalog-note--hint" role="status">
+                Показано {catalogView.shown} из {catalogView.total} — уточните запрос.
+              </div>
+            )}
+          <div
+            className="chat-catalog-list"
+            id="chat-catalog-list"
+            ref={catalogListRef}
+            role="listbox"
+            aria-label="Дебюты"
+          >
+            {catalogView.groups.map((group) => (
+              <div
+                className="chat-catalog-group"
+                key={group.letter}
+                data-volume={group.letter}
+                role="group"
+                aria-labelledby={`chat-catalog-volume-${group.letter}`}
+              >
+                <div
+                  className="chat-catalog-group-head"
+                  id={`chat-catalog-volume-${group.letter}`}
+                  role="presentation"
+                >
+                  <span className="chat-catalog-volume">{group.letter}</span>
+                  <span className="chat-catalog-group-title">{group.title}</span>
+                  <span
+                    className="chat-catalog-group-count"
+                    title={
+                      group.total && group.total > group.items.length
+                        ? `Показано ${group.items.length} из ${group.total}`
+                        : undefined
+                    }
+                  >
+                    {group.total ?? group.items.length}
+                  </span>
+                </div>
+                {group.items.map(({ opening, index }) => {
+                  const volume = ecoVolume(opening.eco);
+                  const active = index === catalogActive;
+                  const displayName = opening.name_ru || opening.name;
+                  // Поиск идёт и по английскому названию: если совпадение
+                  // только там, показываем его отдельной строкой с подсветкой.
+                  const searching = Boolean(normalizeQuery(catalogQuery));
+                  const nameMatched =
+                    searching && highlightParts(displayName, catalogQuery).some((part) => part.hit);
+                  const showAltName =
+                    searching &&
+                    !nameMatched &&
+                    Boolean(opening.name) &&
+                    opening.name !== displayName &&
+                    highlightParts(opening.name, catalogQuery).some((part) => part.hit);
+                  return (
+                    <div
+                      role="option"
+                      aria-selected={active}
+                      id={`chat-catalog-option-${index}`}
+                      tabIndex={-1}
+                      className={`chat-catalog-item${active ? " is-active" : ""}`}
+                      key={`${opening.eco}-${opening.name}-${opening.pgn}`}
+                      data-volume={volume.letter}
+                      data-catalog-index={index}
+                      onClick={() => handlePickOpening(opening)}
+                      title={
+                        opening.name && opening.name !== displayName
+                          ? `${displayName} / ${opening.name}${opening.pgn ? ` — ${opening.pgn}` : ""}`
+                          : opening.pgn || displayName
+                      }
+                    >
+                      <span className="chat-catalog-eco">
+                        {renderHighlighted(opening.eco, catalogQuery)}
+                      </span>
+                      <span className="chat-catalog-body">
+                        <span className="chat-catalog-name">
+                          {renderHighlighted(displayName, catalogQuery)}
+                        </span>
+                        {showAltName && (
+                          <span className="chat-catalog-name-alt">
+                            {renderHighlighted(opening.name, catalogQuery)}
+                          </span>
+                        )}
+                        {opening.pgn && (
+                          <span className="chat-catalog-line">
+                            {renderNotation(opening.pgn, catalogQuery)}
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             ))}
           </div>
         </div>
