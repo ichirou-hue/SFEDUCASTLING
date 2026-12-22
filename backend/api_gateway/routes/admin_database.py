@@ -210,6 +210,78 @@ async def _storage_info(db: AsyncSession) -> dict[str, Any]:
     return {"engine": engine_name, "size_bytes": size_bytes, "note": note}
 
 
+async def _postgres_table_sizes(db: AsyncSession) -> dict[str, dict[str, int]]:
+    """Размеры таблиц и индексов в текущей схеме PostgreSQL (только при PG)."""
+    result = await db.execute(text(
+        """
+        SELECT c.relname,
+               pg_relation_size(c.oid) AS table_bytes,
+               pg_indexes_size(c.oid) AS index_bytes,
+               pg_total_relation_size(c.oid) AS total_bytes
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.relkind IN ('r', 'p')
+          AND n.nspname = current_schema()
+        """
+    ))
+    sizes: dict[str, dict[str, int]] = {}
+    for name, table_bytes, index_bytes, total_bytes in result:
+        sizes[str(name)] = {
+            "size_bytes": int(table_bytes or 0),
+            "index_bytes": int(index_bytes or 0),
+            "total_bytes": int(total_bytes or 0),
+        }
+    return sizes
+
+
+async def _postgres_overview(db: AsyncSession) -> dict[str, Any] | None:
+    """PostgreSQL-метрики для панели БД (None на других движках и при сбое)."""
+    try:
+        bind = db.get_bind()  # type: ignore[attr-defined]
+        dialect = getattr(getattr(bind, "dialect", None), "name", "")
+    except Exception:
+        return None
+    if dialect != "postgresql":
+        return None
+    try:
+        version = await db.scalar(text("SHOW server_version"))
+        database = await db.scalar(text("SELECT current_database()"))
+        started_at = await db.scalar(text("SELECT pg_postmaster_start_time()"))
+        raw_max = await db.scalar(text("SHOW max_connections"))
+        try:
+            max_connections: int | None = int(str(raw_max))
+        except (TypeError, ValueError):
+            max_connections = None
+        connections = await db.scalar(text(
+            """
+            SELECT count(*)
+            FROM pg_stat_activity
+            WHERE datname = current_database() AND pid <> pg_backend_pid()
+            """
+        ))
+        dead_tuples = await db.scalar(text(
+            "SELECT COALESCE(sum(n_dead_tup), 0) FROM pg_stat_user_tables"
+        ))
+        sizes = await _postgres_table_sizes(db)
+    except Exception:
+        # Статистика PostgreSQL - вспомогательная: сбой прав/версии не должен
+        # ломать всю панель «База данных».
+        return None
+    table_bytes = sum(item["size_bytes"] for item in sizes.values())
+    index_bytes = sum(item["index_bytes"] for item in sizes.values())
+    return {
+        "version": str(version) if version else None,
+        "database": str(database) if database else None,
+        "started_at": _iso(started_at),
+        "connections": int(connections or 0),
+        "max_connections": max_connections,
+        "table_bytes": table_bytes,
+        "index_bytes": index_bytes,
+        "dead_tuples": int(dead_tuples or 0),
+        "tables": sizes,
+    }
+
+
 def _catalog() -> list[dict[str, Any]]:
     """Справочники, которые живут в JSON-файлах, а не в таблицах БД."""
     puzzle_base = state.puzzle_base or {}
@@ -307,6 +379,13 @@ async def build_admin_database_overview(
         current = current.replace(tzinfo=UTC)
     today = current.astimezone(UTC).date()
 
+    storage = await _storage_info(db)
+    postgres = await _postgres_overview(db) if storage.get("engine") == "postgresql" else None
+    table_sizes = (postgres or {}).get("tables") or {}
+    if postgres is not None:
+        # Размеры таблиц уже разложены по группам ниже - второй копией не шлём.
+        postgres = {key: value for key, value in postgres.items() if key != "tables"}
+
     tables: dict[str, dict[str, Any]] = {}
     total_rows = 0
     for key, label, table, timestamp_column in _TABLE_SPECS:
@@ -315,12 +394,15 @@ async def build_admin_database_overview(
         if timestamp_column is not None:
             last_value = await db.scalar(select(func.max(timestamp_column)))
             last_record_at = _iso(last_value)
+        size_info = table_sizes.get(table.name)
         tables[key] = {
             "key": key,
             "label": label,
             "table": table.name,
             "count": count,
             "last_record_at": last_record_at,
+            "size_bytes": size_info["size_bytes"] if size_info else None,
+            "index_size_bytes": size_info["index_bytes"] if size_info else None,
         }
         total_rows += count
 
@@ -404,10 +486,24 @@ async def build_admin_database_overview(
             ),
         },
     ]
+    if postgres is not None:
+        dead_tuples = int(postgres.get("dead_tuples") or 0)
+        checks.append({
+            "key": "dead_tuples",
+            "label": "Мёртвые строки (VACUUM)",
+            "value": dead_tuples,
+            "severity": "ok" if dead_tuples == 0 else "info",
+            "hint": (
+                "Мёртвых строк нет."
+                if dead_tuples == 0
+                else "PostgreSQL накопил мёртвые строки после UPDATE/DELETE — поможет VACUUM ANALYZE."
+            ),
+        })
 
     return {
         "generated_at": current.astimezone(UTC).isoformat(),
-        "storage": await _storage_info(db),
+        "storage": storage,
+        "postgres": postgres,
         "totals": {
             "table_rows": total_rows,
             "tables": len(tables),

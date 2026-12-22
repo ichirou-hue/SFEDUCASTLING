@@ -5,6 +5,7 @@ SQLite в памяти используется как изолированно�
 
 import asyncio
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -14,6 +15,7 @@ from sqlalchemy.pool import StaticPool
 
 from backend.api_gateway import state
 from backend.api_gateway.dependecies import get_current_user
+from backend.api_gateway.routes import admin_database
 from backend.api_gateway.routes.admin_database import (
     build_admin_database_overview,
     router,
@@ -120,6 +122,7 @@ def test_database_overview_counts_groups_and_dynamics(monkeypatch):
         ))
 
         assert result["storage"]["engine"] == "sqlite"
+        assert result["postgres"] is None
         assert result["totals"]["users"] == 2
         assert result["totals"]["games"] == 2
         assert result["totals"]["puzzles"] == 2
@@ -139,6 +142,8 @@ def test_database_overview_counts_groups_and_dynamics(monkeypatch):
         activity_tables = {item["key"]: item for item in groups["activity"]["tables"]}
         assert activity_tables["games"]["count"] == 2
         assert activity_tables["games"]["last_record_at"].startswith("2026-04-20")
+        assert activity_tables["games"]["size_bytes"] is None
+        assert activity_tables["games"]["index_size_bytes"] is None
         assert activity_tables["game_moves"]["count"] == 1
         assert activity_tables["puzzle_attempts"]["count"] == 1
         assert activity_tables["training_attempts"]["count"] == 1
@@ -171,6 +176,129 @@ def test_database_overview_counts_groups_and_dynamics(monkeypatch):
         assert checks["tasks_without_attempts"]["value"] == 1
         assert checks["games_without_moves"]["value"] == 1
         assert checks["disabled_tasks"]["value"] == 1
+    finally:
+        session.close()
+        engine.dispose()
+
+
+class _Rows:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def __iter__(self):
+        return iter(self._rows)
+
+
+class _FakePgSession:
+    def get_bind(self):
+        return SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+
+    async def scalar(self, stmt):
+        sql = str(stmt)
+        if "server_version" in sql:
+            return "16.4"
+        if "pg_postmaster_start_time" in sql:
+            return datetime(2026, 4, 1, 9, 0, tzinfo=timezone.utc)
+        if "max_connections" in sql:
+            return "100"
+        if "pg_stat_activity" in sql:
+            return 3
+        if "n_dead_tup" in sql:
+            return 42
+        if "current_database" in sql:
+            return "gigachess"
+        raise AssertionError(sql)
+
+    async def execute(self, stmt):
+        sql = str(stmt)
+        if "pg_relation_size" in sql:
+            return _Rows([
+                ("users", 8192, 16384, 24576),
+                ("games", 65536, 32768, 98304),
+            ])
+        raise AssertionError(sql)
+
+
+def test_postgres_overview_reads_version_connections_and_sizes():
+    overview = asyncio.run(admin_database._postgres_overview(_FakePgSession()))
+    assert overview["version"] == "16.4"
+    assert overview["database"] == "gigachess"
+    assert overview["started_at"] == "2026-04-01T09:00:00+00:00"
+    assert overview["connections"] == 3
+    assert overview["max_connections"] == 100
+    assert overview["table_bytes"] == 8192 + 65536
+    assert overview["index_bytes"] == 16384 + 32768
+    assert overview["dead_tuples"] == 42
+    assert overview["tables"]["users"] == {
+        "size_bytes": 8192,
+        "index_bytes": 16384,
+        "total_bytes": 24576,
+    }
+
+    sqlite_db = SimpleNamespace(
+        get_bind=lambda: SimpleNamespace(dialect=SimpleNamespace(name="sqlite"))
+    )
+    assert asyncio.run(admin_database._postgres_overview(sqlite_db)) is None
+
+    class _BrokenPgSession:
+        def get_bind(self):
+            return SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+
+        async def scalar(self, stmt):
+            raise RuntimeError("permission denied")
+
+    assert asyncio.run(admin_database._postgres_overview(_BrokenPgSession())) is None
+
+
+def test_database_overview_includes_postgres_block_sizes_and_vacuum_check(monkeypatch):
+    engine, session = make_session()
+    try:
+        async def fake_storage(db):
+            return {"engine": "postgresql", "size_bytes": 524288, "note": ""}
+
+        async def fake_overview(db):
+            return {
+                "version": "16.4",
+                "database": "gigachess",
+                "started_at": "2026-04-01T09:00:00+00:00",
+                "connections": 3,
+                "max_connections": 100,
+                "table_bytes": 73728,
+                "index_bytes": 49152,
+                "dead_tuples": 5,
+                "tables": {
+                    "games": {
+                        "size_bytes": 65536,
+                        "index_bytes": 32768,
+                        "total_bytes": 98304,
+                    },
+                },
+            }
+
+        monkeypatch.setattr(admin_database, "_storage_info", fake_storage)
+        monkeypatch.setattr(admin_database, "_postgres_overview", fake_overview)
+        monkeypatch.setattr(state, "puzzle_base", {"puzzles": []})
+        monkeypatch.setattr(state, "knowledge_base", {"openings": []})
+
+        result = asyncio.run(build_admin_database_overview(AsyncFromSync(session)))
+        postgres = result["postgres"]
+        assert postgres["version"] == "16.4"
+        assert postgres["connections"] == 3
+        assert postgres["max_connections"] == 100
+        assert "tables" not in postgres
+
+        tables = {
+            item["key"]: item
+            for group in result["groups"]
+            for item in group["tables"]
+        }
+        assert tables["games"]["size_bytes"] == 65536
+        assert tables["games"]["index_size_bytes"] == 32768
+        assert tables["users"]["size_bytes"] is None
+
+        checks = {item["key"]: item for item in result["checks"]}
+        assert checks["dead_tuples"]["value"] == 5
+        assert checks["dead_tuples"]["severity"] == "info"
     finally:
         session.close()
         engine.dispose()

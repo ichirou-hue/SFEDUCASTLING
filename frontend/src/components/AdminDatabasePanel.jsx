@@ -119,6 +119,7 @@ export default function AdminDatabasePanel() {
   const dynamics = data?.dynamics || {};
   const checks = data?.checks || [];
   const groups = data?.groups || [];
+  const postgres = data?.postgres || null;
   const engineLabel = storage.engine === "postgresql" ? "PostgreSQL" : storage.engine === "sqlite" ? "SQLite" : (storage.engine || "—");
 
   return (
@@ -204,6 +205,48 @@ export default function AdminDatabasePanel() {
               hint={storage.note ? `${engineLabel} · ${storage.note}` : engineLabel}
             />
           </div>
+
+          {postgres ? (
+            <article className="db-card db-card--wide db-postgres">
+              <div className="db-card__heading">
+                <div>
+                  <h2>PostgreSQL</h2>
+                  <p>
+                    Версия {postgres.version || "—"} · база {postgres.database || "—"}
+                    {postgres.started_at
+                      ? ` · сервер с ${formatAdminDateTime(postgres.started_at)}`
+                      : ""}
+                  </p>
+                </div>
+              </div>
+              <div className="db-postgres__stats">
+                <StatCard
+                  label="Таблицы"
+                  value={formatBytes(postgres.table_bytes)}
+                  hint="Суммарный размер данных"
+                />
+                <StatCard
+                  label="Индексы"
+                  value={formatBytes(postgres.index_bytes)}
+                  hint="Суммарный размер индексов"
+                />
+                <StatCard
+                  label="Соединения"
+                  value={
+                    postgres.max_connections != null
+                      ? `${fmt.format(postgres.connections || 0)} из ${fmt.format(postgres.max_connections)}`
+                      : fmt.format(postgres.connections || 0)
+                  }
+                  hint="Активные к этой БД (pg_stat_activity)"
+                />
+              </div>
+            </article>
+          ) : (
+            <p className="db-engine-note">
+              Движок: {engineLabel}. PostgreSQL-статистика (версия, соединения, размеры
+              таблиц) появится при переходе на <code>postgresql+asyncpg://</code>.
+            </p>
+          )}
 
           <article className="db-card db-card--wide">
             <div className="db-card__heading">
@@ -313,6 +356,7 @@ export default function AdminDatabasePanel() {
                     <tr>
                       <th scope="col">Показатель</th>
                       <th scope="col" className="db-table__num">Записей</th>
+                      {postgres && <th scope="col" className="db-table__num">Размер</th>}
                       <th scope="col">Последняя запись</th>
                     </tr>
                   </thead>
@@ -326,6 +370,18 @@ export default function AdminDatabasePanel() {
                         <td className="db-table__num">
                           <strong>{fmt.format(table.count)}</strong>
                         </td>
+                        {postgres && (
+                          <td
+                            className="db-table__num db-table__size"
+                            title={
+                              table.index_size_bytes != null
+                                ? `Индексы: ${formatBytes(table.index_size_bytes)}`
+                                : undefined
+                            }
+                          >
+                            {formatBytes(table.size_bytes)}
+                          </td>
+                        )}
                         <td className="db-table__date">{formatAdminDateTime(table.last_record_at)}</td>
                       </tr>
                     ))}

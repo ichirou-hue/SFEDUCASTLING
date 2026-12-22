@@ -112,8 +112,43 @@ function databaseFixture(days) {
       dates,
       metrics: [{ key: 'games', label: 'Сохранённые партии', total: 2, values: [1, 1, 0] }],
     },
-    checks: [],
-    groups: [],
+    checks: [
+      {
+        key: 'dead_tuples',
+        label: 'Мёртвые строки (VACUUM)',
+        value: 12,
+        severity: 'info',
+        hint: 'PostgreSQL накопил мёртвые строки после UPDATE/DELETE — поможет VACUUM ANALYZE.',
+      },
+    ],
+    groups: [
+      {
+        key: 'content',
+        title: 'Контент и справочники',
+        description: 'Учебный курс и загруженные документы.',
+        tables: [
+          {
+            key: 'training_modules',
+            label: 'Учебные модули',
+            table: 'training_modules',
+            count: 3,
+            last_record_at: '2026-03-01T10:00:00Z',
+            size_bytes: 16384,
+            index_size_bytes: 8192,
+          },
+        ],
+      },
+    ],
+    postgres: {
+      version: '16.4',
+      database: 'gigachess',
+      started_at: '2026-03-01T09:00:00Z',
+      connections: 3,
+      max_connections: 100,
+      table_bytes: 524288,
+      index_bytes: 131072,
+      dead_tuples: 12,
+    },
   };
 }
 
@@ -431,6 +466,31 @@ test('admin database period switch requests the chosen window', async ({ page })
   await expect(page.getByRole('heading', { name: 'Динамика за 7 дней' })).toBeVisible();
   const dbRequest = api.requests.filter((item) => item.path === '/api/admin/database').pop();
   expect(dbRequest?.query.days).toBe('7');
+});
+
+test('database panel shows PostgreSQL stats and per-table sizes', async ({ page }) => {
+  await seedAdminSession(page);
+  await mockAdminApi(page);
+
+  await page.goto('/admin/database');
+  const card = page.locator('.db-postgres');
+  await expect(card).toBeVisible();
+  await expect(card).toContainText('Версия 16.4');
+  await expect(card).toContainText('база gigachess');
+  await expect(card).toContainText('3 из 100');
+  await expect(card).toContainText('512 КБ');
+  await expect(card).toContainText('128 КБ');
+
+  const table = page.locator('.db-table');
+  await expect(table.getByRole('columnheader', { name: 'Размер' })).toBeVisible();
+  const row = table.locator('tbody tr').first();
+  await expect(row).toContainText('Учебные модули');
+  const sizeCell = row.locator('.db-table__size');
+  await expect(sizeCell).toContainText('16 КБ');
+  await expect(sizeCell).toHaveAttribute('title', 'Индексы: 8.0 КБ');
+
+  await expect(page.locator('.db-checks')).toContainText('Мёртвые строки (VACUUM)');
+  await expect(page.locator('.db-checks')).toContainText('12');
 });
 
 test('catalogs live in database panel and validate JSON before applying', async ({ page }) => {
