@@ -1,13 +1,16 @@
 """Тесты статистики дебютов и заполнения opening в record_game."""
 
 from datetime import UTC, datetime
-from unittest.mock import MagicMock
+from unittest.mock import Mock
+from uuid import uuid4
 
-import chess
 import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from backend.db.session import async_session_factory
+from backend.db.session import engine
 from backend.models.game import Game
+from backend.models.user import User
 from backend.services import game_recorder
 from backend.services.opening_stats import build_opening_stats
 
@@ -106,65 +109,57 @@ def test_build_opening_stats_limit_10():
 
 
 # -------------------------------------------------
-# Тесты integration-like: record_game
+# Запись дебюта в БД
 # -------------------------------------------------
 
 
-async def _run_record_game(**kwargs):
-    """Запускает record_game в своей асинхронной сессии."""
-    async with async_session_factory() as db:
-        await game_recorder.record_game(**kwargs)
-        await db.commit()
-        from sqlalchemy import select
-        game = (await db.scalars(
-            select(Game).order_by(Game.id.desc()).limit(1)
-        )).first()
-        return game.opening if game else None
+async def _run_record_game(monkeypatch, resolver):
+    """Проверяем запись через отдельную сессию в той же тестовой транзакции."""
+    async with engine.connect() as connection:
+        transaction = await connection.begin()
+        try:
+            # Внутренние commit() сервиса освобождают только SAVEPOINT.
+            sessions = async_sessionmaker(
+                connection, expire_on_commit=False, join_transaction_mode="create_savepoint"
+            )
+            monkeypatch.setattr(game_recorder, "async_session_factory", sessions)
+            monkeypatch.setattr(game_recorder, "ensure_stockfish", lambda: None)
+            monkeypatch.setattr("backend.services.opening_explorer.resolve_opening", resolver)
+
+            async with sessions.begin() as db:
+                user = User(login=f"opening_{uuid4().hex[:20]}", password_hash="!")
+                db.add(user)
+
+            recorded = await game_recorder.record_game(
+                moves=["e2e4"], user_id=user.id, elo=1100, engine="maia3",
+                result="1-0", status="checkmate",
+            )
+            assert recorded is True
+            resolver.assert_called_once()
+
+            async with sessions() as db:
+                games = await db.scalars(select(Game).where(Game.user_id == user.id))
+                # Даже при opening=None обязана существовать ровно одна запись.
+                return games.one().opening
+        finally:
+            await transaction.rollback()
 
 
-def test_record_game_writes_opening_when_resolve_succeeds(monkeypatch):
-    """record_game пишет opening в колонку БД."""
-
-    def mock_classify(moves, start_fen=None):
-        return [{"fen": "start", "uci": m, "san": m, "turn": "w",
-                 "classification": None, "ev_before": None, "ev_after": None,
-                 "diff_cp": None, "mate": None} for m in moves]
-
-    monkeypatch.setattr(game_recorder, "_classify_game", mock_classify)
-    monkeypatch.setattr("backend.services.opening_explorer.resolve_opening",
-                        lambda fen, moves=None: {
-                            "eco": "B00",
-                            "name": "King's Pawn Game",
-                            "name_ru": "Королевская пешка",
-                        })
-
-    opening = asyncio_run(
-        _run_record_game(moves=["e2e4"], user_id=1, elo=1100, engine="maia3",
-                         result="1-0", status="checkmate")
-    )
+@pytest.mark.asyncio
+async def test_record_game_writes_opening_when_resolve_succeeds(monkeypatch):
+    """record_game пишет в БД код и русское название дебюта."""
+    resolver = Mock(return_value={
+        "eco": "B00",
+        "name": "King's Pawn Game",
+        "name_ru": "Королевская пешка",
+    })
+    opening = await _run_record_game(monkeypatch, resolver)
     assert opening == "B00: Королевская пешка"
 
 
-def test_record_game_opening_none_when_resolve_fails(monkeypatch):
-    """Падение resolve_opening не ломает запись: opening=None."""
-
-    def mock_classify(moves, start_fen=None):
-        return [{"fen": "start", "uci": m, "san": m, "turn": "w",
-                 "classification": None, "ev_before": None, "ev_after": None,
-                 "diff_cp": None, "mate": None} for m in moves]
-
-    monkeypatch.setattr(game_recorder, "_classify_game", mock_classify)
-    monkeypatch.setattr("backend.services.opening_explorer.resolve_opening",
-                        lambda fen, moves=None: (_ for _ in ()).throw(
-                            RuntimeError("explorer down")))
-
-    opening = asyncio_run(
-        _run_record_game(moves=["e2e4"], user_id=1, elo=1100, engine="maia3",
-                         result="1-0", status="checkmate")
-    )
+@pytest.mark.asyncio
+async def test_record_game_opening_none_when_resolve_fails(monkeypatch):
+    """При сбое справочника партия сохраняется без названия дебюта."""
+    resolver = Mock(side_effect=RuntimeError("explorer down"))
+    opening = await _run_record_game(monkeypatch, resolver)
     assert opening is None
-
-
-def asyncio_run(coro):
-    import asyncio
-    return asyncio.run(coro)
