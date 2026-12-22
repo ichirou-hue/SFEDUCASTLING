@@ -6,6 +6,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.models.puzzle_attempt import PuzzleAttempt
+from backend.models.game_mistake import GameMistake
+from backend.services.game_mistakes import topic_game_totals
 from backend.models.training_attempt import TrainingAttempt
 from backend.models.training_lesson import TrainingLesson
 from backend.models.training_module import TrainingModule
@@ -92,12 +94,24 @@ async def build_weakness_profile(
         if correct:
             stats[slug]["puzzle_correct"] += 1
 
+    game_rows = (await db.scalars(
+        select(GameMistake).where(GameMistake.user_id == user_id)
+    )).all()
+    game_stats, games_summary = topic_game_totals(game_rows)
+
     topics: list[dict] = []
     for slug in ordered_slugs:
         s = stats[slug]
-        attempts = s["training_attempts"] + s["puzzle_attempts"]
-        correct = s["training_correct"] + s["puzzle_correct"]
+        learning_attempts = s["training_attempts"] + s["puzzle_attempts"]
+        learning_correct = s["training_correct"] + s["puzzle_correct"]
+        game = game_stats.get(slug, {"mistakes": 0, "blunders": 0, "practiced": 0, "solved": 0})
+        # Every game mistake adds one negative observation; a successful
+        # independent correction adds ONE positive observation forever.
+        attempts = learning_attempts + game["mistakes"] + game["solved"]
+        correct = learning_correct + game["solved"]
         accuracy = round(correct * 100 / attempts, 1) if attempts else None
+        learning_accuracy = (round(learning_correct * 100 / learning_attempts, 1)
+                             if learning_attempts else None)
         topics.append(
             {
                 "slug": slug,
@@ -105,6 +119,12 @@ async def build_weakness_profile(
                 "attempts": attempts,
                 "correct": correct,
                 "accuracy": accuracy,
+                "learning_accuracy": learning_accuracy,
+                "learning_attempts": learning_attempts,
+                "games": {
+                    "mistakes": game["mistakes"], "blunders": game["blunders"],
+                    "practiced": game["practiced"], "solved": game["solved"],
+                },
                 "training": {
                     "attempts": s["training_attempts"],
                     "correct": s["training_correct"],
@@ -122,6 +142,7 @@ async def build_weakness_profile(
         "weak_topics": weak_topics,
         "strong_topics": strong_topics,
         "unmapped_puzzle_attempts": unmapped_puzzle_attempts,
+        "games": games_summary,
         "selection_rule": {
             "weak_share": 0.70,
             "strong_share": 0.30,

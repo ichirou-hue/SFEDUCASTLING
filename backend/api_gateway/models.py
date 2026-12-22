@@ -222,6 +222,7 @@ class FinishGameRequest(BaseModel):
             ходы, иначе партия из FEN не разбирается.
         game_uid: Клиентский идентификатор партии: по нему сервер считает
             подсказки этой партии.
+        client_game_id: ID партии в локальном архиве для восстановления ошибок.
     """
 
     moves: list[str] = Field(default_factory=list, max_length=600)
@@ -234,6 +235,8 @@ class FinishGameRequest(BaseModel):
     player_color: str = "w"
     game_uid: str | None = None
     start_fen: str | None = None
+    # Stable ID for one particular played game; an identical NEW game gets a new ID.
+    client_game_id: str | None = Field(default=None, min_length=8, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
 
     @field_validator("start_fen")
     @classmethod

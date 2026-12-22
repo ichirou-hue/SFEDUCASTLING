@@ -15,15 +15,22 @@
 чтобы длительная оценка Stockfish (0.5 с на ход) не блокировала запрос.
 """
 
+from datetime import datetime
+
 import chess
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import select
+from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
 
 from backend.analysis.classifier import classify_move
+from backend.analysis.win_probability import is_decided, player_win_percent
 from backend.analysis.engine_eval import ensure_single_line, position_eval
 from backend.api_gateway.state import ensure_stockfish, stockfish_lock
 from backend.db.session import async_session_factory
 from backend.models.game import Game, GameMove
+from backend.models.game_mistake import GameMistake
+from backend.services.game_mistakes import classify_game_mistake_topic
+from backend.services.game_identity import game_fingerprint
 
 
 def _opening_label(start_fen, moves):
@@ -67,7 +74,12 @@ def _start_board(start_fen: str | None) -> chess.Board:
     return chess.Board()
 
 
-def _classify_game(moves: list[str], start_fen: str | None = None, evaluate: bool = True) -> list[dict]:
+def _classify_game(
+    moves: list[str],
+    start_fen: str | int | None = None,
+    evaluate: bool = True,
+    search_ms: int = SEARCH_MS,
+) -> list[dict]:
     """Проигрывает партию и оценивает каждый ход.
 
     Оценка берётся один раз на позицию: стартовая позиция, затем позиция
@@ -78,6 +90,9 @@ def _classify_game(moves: list[str], start_fen: str | None = None, evaluate: boo
         Список записей ходов: fen, uci, san, turn, classification,
         ev_before, ev_after (сантипешки от лица белых), mate.
     """
+    # Совместимость с вызовами восстановления _classify_game(moves, search_ms).
+    if isinstance(start_fen, int):
+        search_ms, start_fen = start_fen, None
     board = _start_board(start_fen)
     try:
         engine = ensure_stockfish() if evaluate else None
@@ -91,7 +106,7 @@ def _classify_game(moves: list[str], start_fen: str | None = None, evaluate: boo
         try:
             with stockfish_lock:
                 ensure_single_line(engine)
-            prev_cp, _ = position_eval(engine, board, SEARCH_MS)
+            prev_cp, _ = position_eval(engine, board, search_ms)
         except Exception as exc:
             print(f"[Game analysis] Stockfish failed; saving moves without scores: {exc}")
             engine = None
@@ -113,7 +128,7 @@ def _classify_game(moves: list[str], start_fen: str | None = None, evaluate: boo
         mate: int | None = None
         if engine is not None:
             try:
-                cp, mate = position_eval(engine, board, SEARCH_MS)
+                cp, mate = position_eval(engine, board, search_ms)
             except Exception as exc:
                 print(f"[Game analysis] Stockfish failed; saving remaining moves without scores: {exc}")
                 engine = None
@@ -157,26 +172,39 @@ async def record_game(
     start_fen: str | None = None,
     hints_used: int = 0,
     finish_ref: str | None = None,
+    client_game_id: str | None = None,
+    played_at: datetime | None = None,
 ) -> bool:
-    """Создаёт Game + GameMove в БД. Идемпотентна для пустого списка ходов.
-
-    Подсказки к этому моменту уже засчитаны в ``/api/game/finish``
-    (там же, где начисляются монеты), поэтому здесь только пишется партия
-    и её отпечаток: повторная отправка той же партии не создаёт вторую
-    запись.
-    """
+    """Сохраняет партию, ходы и ошибки одной транзакцией. Возвращает True при записи."""
     if not moves:
         return False
 
-    # Повторная отправка той же партии: вторая запись не создаётся и
-    # монеты не начисляются второй раз (проверка до работы движка).
-    async with async_session_factory() as db:
-        if user_id is not None and finish_ref:
-            duplicate = await db.scalar(select(Game.id).where(
-                Game.user_id == user_id,
-                Game.finish_ref == finish_ref,
-            ).limit(1))
-            if duplicate is not None:
+    fingerprint = None
+    if user_id is not None:
+        fingerprint = game_fingerprint(
+            engine=engine, elo=elo, result=result, status=status,
+            white=white, black=black, moves=moves, client_game_id=client_game_id,
+        )
+
+    async def already_recorded(db) -> bool:
+        if user_id is None:
+            return False
+        keys = []
+        if finish_ref:
+            keys.append(Game.finish_ref == finish_ref)
+        if fingerprint is not None:
+            keys.append(Game.game_fingerprint == fingerprint)
+        if not keys:
+            return False
+        existing = await db.scalar(
+            select(Game.id).where(Game.user_id == user_id, or_(*keys)).limit(1)
+        )
+        return existing is not None
+
+    # Повторный finish или повторное восстановление из архива.
+    if user_id is not None:
+        async with async_session_factory() as db:
+            if await already_recorded(db):
                 return False
 
     if engine == "import":
@@ -200,29 +228,56 @@ async def record_game(
             hints_used=hints_used,
             finish_ref=finish_ref,
             meta={"start_fen": start_fen} if start_fen else None,
+            game_fingerprint=fingerprint,
+            **({"created_at": played_at} if played_at is not None else {}),
         )
         db.add(game)
-        await db.flush()
-
-        for i, rec in enumerate(classified, start=1):
-            db.add(
-                GameMove(
-                    game_id=game.id,
-                    move_no=i,
-                    fen=rec["fen"],
-                    uci=rec["uci"],
-                    san=rec["san"],
-                    turn=rec["turn"],
+        try:
+            await db.flush()
+            saved_moves = []
+            for i, rec in enumerate(classified, start=1):
+                move_row = GameMove(
+                    game_id=game.id, move_no=i, fen=rec["fen"], uci=rec["uci"],
+                    san=rec["san"], turn=rec["turn"],
                     classification=rec["classification"],
-                    ev_before=rec["ev_before"],
-                    ev_after=rec["ev_after"],
+                    ev_before=rec["ev_before"], ev_after=rec["ev_after"],
                     diff_cp=rec["diff_cp"],
-                    eval_raw={
-                        "model": "win_probability",
-                        "mate": rec["mate"],
-                    },
+                    eval_raw={"model": "win_probability", "mate": rec["mate"]},
                 )
-            )
+                db.add(move_row)
+                saved_moves.append((i, rec, move_row))
+            await db.flush()  # game_move_id is now known for unique mistake rows
 
-        await db.commit()
+            if user_id is not None:
+                player_color = "w" if white == "player" else "b"
+                for i, rec, move_row in saved_moves:
+                    if rec["turn"] != player_color:
+                        continue  # never save Maia's errors to the user's profile
+                    if rec["classification"] not in ("mistake", "blunder"):
+                        continue  # invalid/unscored positions must never look scored
+                    if rec["ev_before"] is None or rec["ev_after"] is None:
+                        continue
+                    if is_decided(player_win_percent(
+                        rec["ev_before"], player_color == "w"
+                    )):
+                        continue
+                    topic_slug, topic_source = classify_game_mistake_topic(
+                        rec["fen"], rec["uci"], rec["ev_after"], rec["mate"]
+                    )
+                    db.add(GameMistake(
+                        user_id=user_id, game_id=game.id, game_move_id=move_row.id,
+                        ply=i, fen_before=rec["fen"], played_move_uci=rec["uci"],
+                        played_move_san=rec["san"], player_color=player_color,
+                        classification=rec["classification"],
+                        eval_before_cp=rec["ev_before"], eval_after_cp=rec["ev_after"],
+                        loss_cp=rec["diff_cp"] or 0.0,
+                        topic_slug=topic_slug, topic_source=topic_source,
+                    ))
+            await db.commit()
+        except IntegrityError:
+            # Две фоновые задачи могли проверить одну партию до первого commit.
+            await db.rollback()
+            if await already_recorded(db):
+                return False
+            raise
         return True

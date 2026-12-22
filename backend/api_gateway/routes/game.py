@@ -759,7 +759,8 @@ async def local_game_history(
     return {"items": history, "next_cursor": next_cursor} if paged else history
 
 
-@router.get("/api/game/{game_id}")
+# Строковые пути вроде /api/game/mistakes обслуживают отдельные роутеры.
+@router.get("/api/game/{game_id:int}")
 async def get_game(
     game_id: int,
     user: User = Depends(get_current_user),
@@ -903,6 +904,7 @@ async def finish_game(
         start_fen=req.start_fen,
         hints_used=hints_used,
         finish_ref=finish_ref,
+        client_game_id=req.client_game_id,
     )
     return {
         "ok": True,

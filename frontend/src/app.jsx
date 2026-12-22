@@ -16,6 +16,7 @@ import OnboardingModal from "./components/OnboardingModal.jsx";
 import PuzzlesPage from "./components/PuzzlesPage.jsx";
 import TrainingPage from "./components/TrainingPage.jsx";
 import GameReviewPage from "./components/GameReviewPage.jsx";
+import GameMistakesPage from "./components/GameMistakesPage.jsx";
 import UserProfilePage from "./components/UserProfilePage.jsx";
 import GigacoinShopPage from "./components/GigacoinShopPage.jsx";
 import AdminPage from "./components/AdminPage.jsx";
@@ -516,6 +517,8 @@ export default function App() {
         />
         <Route path="/review" element={<GameReviewPage />} />
         <Route path="/review/game/:gameId" element={<GameReviewPage />} />
+        <Route path="/mistakes" element={<GameMistakesPage />} />
+        <Route path="/mistakes/:mistakeId" element={<GameMistakesPage />} />
         <Route
           path="/oauth/callback"
           element={<OAuthCallbackPage onSuccess={setUser} />}

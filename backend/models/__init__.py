@@ -10,6 +10,7 @@ from backend.models.dataset_move import DatasetMove
 from backend.models.game import Game, GameMove
 from backend.models.game_review import GameReview
 from backend.models.game_hint import GameHint
+from backend.models.game_mistake import GameMistake, GameMistakeAttempt
 from backend.models.gigacoin_event import GigacoinEvent
 from backend.models.level_test import LevelTest
 from backend.models.puzzle_attempt import PuzzleAttempt
@@ -34,6 +35,8 @@ __all__ = [
     "GameHint",
     "GameMove",
     "GameReview",
+    "GameMistake",
+    "GameMistakeAttempt",
     "GigacoinEvent",
     "LevelTest",
     "PuzzleAttempt",

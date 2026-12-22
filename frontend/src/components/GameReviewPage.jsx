@@ -2,7 +2,16 @@ import { ArchiveImport } from "./Club.jsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { Link, useParams } from "react-router-dom";
-import { requestPvpApi as api, fetchStockfishAnalysis, getAccessToken, getStoredUser, reviewGame } from "../api.js";
+import {
+  requestPvpApi as api,
+  fetchLocalGameHistory,
+  fetchGameMistakes,
+  submitGameMistakeAttempt,
+  evaluateMistakeMove,
+  getAccessToken,
+  getStoredUser,
+  reviewGame,
+} from "../api.js";
 import copyText from "../clipboard.js";
 import { getLocalBotGames } from "../localBotGames.js";
 import { playMoveSound } from "../moveSound.js";
@@ -41,7 +50,7 @@ function fromServerGame(saved) {
     chess = new Chess(saved.start_fen || undefined);
     saved.moves.forEach((move) => chess.move(move));
   } catch { return null; }
-  if (chess.history().length < 2) return null;
+  if (chess.history().length < 1) return null;
   if (saved.white) chess.header("White", saved.white);
   if (saved.black) chess.header("Black", saved.black);
   chess.header("Result", saved.result || "*");
@@ -323,6 +332,12 @@ export default function GameReviewPage() {
   const [practiceMessage, setPracticeMessage] = useState("");
   const [practiceLoading, setPracticeLoading] = useState(false);
   const [pgnNotice, setPgnNotice] = useState("");
+  const [promotion, setPromotion] = useState("q");
+  const [hintShown, setHintShown] = useState(false);
+  const [savedMistakes, setSavedMistakes] = useState([]);
+  const [savedGameId, setSavedGameId] = useState(null);
+  const [serverPending, setServerPending] = useState(false);
+  const practiceRequestRef = useRef(0);
 
   const [kind,filter] = useState("all");
   const [cursor,page] = useState("");
@@ -403,6 +418,50 @@ export default function GameReviewPage() {
     return () => { active = false; };
   }, [detail, selectedGame?.id]);
 
+  // У серверной партии уже есть точный ID. Для локальной ждём фоновую запись
+  // и сверяем начальную позицию, ходы и сторону игрока с его архивом.
+  useEffect(() => {
+    setSavedMistakes([]);
+    setSavedGameId(null);
+    setServerPending(false);
+    if (!detail || !selectedGame || !getAccessToken()) return;
+    const serverId = /^server-([0-9]+)$/.exec(selectedGame.id)?.[1];
+    const signature = serverId ? null : moveSignature(selectedGame);
+    if (!serverId && !signature) return;
+    let active = true;
+    let timer;
+    const sync = async () => {
+      try {
+        let id = serverId;
+        if (!id) {
+          const history = await fetchLocalGameHistory();
+          if (!active) return;
+          const linked = history.find((game) => {
+            if (game.engine !== (selectedGame.engine || "maia3")) return false;
+            if (game.player_color !== selectedGame.playerColor || game.result !== selectedGame.result) return false;
+            const candidate = fromServerGame(game);
+            return candidate && moveSignature(candidate) === signature;
+          });
+          id = linked?.id;
+        }
+        if (id) {
+          const stored = await fetchGameMistakes({ game_id: id, limit: 100 });
+          if (!active) return;
+          setSavedMistakes(stored.items || []);
+          setSavedGameId(id);
+          setServerPending(false);
+          return;
+        }
+      } catch {
+        if (!active) return;
+      }
+      setServerPending(true);
+      timer = setTimeout(sync, 9000);
+    };
+    sync();
+    return () => { active = false; clearTimeout(timer); };
+  }, [detail, selectedGame]);
+
   // Автопрокрутка на время разбора: доходим до последнего хода и просто
   // останавливаемся - запрос может всё ещё выполняться.
   useEffect(() => {
@@ -420,16 +479,26 @@ export default function GameReviewPage() {
     return () => clearTimeout(timer);
   }, [playing, reviewing, parsed, selected]);
 
-  useEffect(() => { setPractice(false); setBestMove(null); setPracticeMessage(""); }, [selected]);
+  useEffect(() => {
+    practiceRequestRef.current += 1;
+    setPractice(false); setBestMove(null); setPracticeMessage(""); setPracticeLoading(false);
+  }, [selected, selectedGame?.id]);
 
-  const plies = useMemo(() => parsed?.moves.map((move, index) => ({
-    ply: index + 1,
-    move_no: Math.floor(index / 2) + 1,
-    san: parsed.sanMoves[index],
-    fen: parsed.positions[index],
-    analysis: (index % 2 === 0 ? report?.white : report?.black)?.plies[index],
-    classification: (index % 2 === 0 ? report?.white : report?.black)?.plies[index]?.classification,
-  })) || [], [parsed, report]);
+  const plies = useMemo(() => parsed?.moves.map((move, index) => {
+    const fen = parsed.positions[index];
+    const fields = fen.split(" ");
+    const turn = fields[1];
+    const analysis = (turn === "w" ? report?.white : report?.black)?.plies[index];
+    return {
+      ply: index + 1,
+      move_no: Number(fields[5]) || Math.floor(index / 2) + 1,
+      san: parsed.sanMoves[index],
+      fen,
+      turn,
+      analysis,
+      classification: analysis?.classification,
+    };
+  }) || [], [parsed, report]);
   const current = parsed?.positions[selected + 1] || new Chess().fen();
   const analysisPlies = report?.white?.plies || [];
   const currentAnalysis = selected >= 0 ? analysisPlies[selected] : null;
@@ -472,31 +541,49 @@ export default function GameReviewPage() {
     setPgnNotice("Файл PGN сохранён");
   }
 
-  async function startPractice() {
-    const ply = plies[selected];
-    if (!ply) return;
-    setPracticeLoading(true);
+  function startPractice() {
+    if (!plies[selected]) return;
+    setBestMove(null);
+    setHintShown(false);
     setPracticeMessage("");
-    try {
-      const result = await fetchStockfishAnalysis(ply.fen);
-      if (!result.best_move) throw new Error(result.error || "Движок не нашёл ход.");
-      setBestMove(result);
-      setPractice(true);
-    } catch (cause) { setPracticeMessage(cause.message || "Не удалось подготовить позицию."); }
-    finally { setPracticeLoading(false); }
+    setPractice(true);
   }
 
   function tryPracticeMove(from, to) {
-    if (!practice || !bestMove) return false;
+    if (!practice || practiceLoading || !plies[selected]) return false;
+    const ply = plies[selected];
+    let uci;
     try {
-      const game = new Chess(plies[selected].fen);
-      if (!game.move({ from, to, promotion: "q" })) return false;
-    } catch {
-      return false;
-    }
-    playMoveSound();
-    setPracticeMessage(`${from}${to}` === bestMove.best_move.slice(0, 4)
-      ? `Верно! Лучший ход: ${bestMove.san}` : "Попробуйте другой ход.");
+      const game = new Chess(ply.fen);
+      const piece = game.get(from);
+      if (!piece || piece.color !== ply.turn) return false;
+      const isPromotion = piece.type === "p" && (to[1] === "1" || to[1] === "8");
+      const move = game.move({ from, to, ...(isPromotion ? { promotion } : {}) });
+      if (!move) return false;
+      uci = move.from + move.to + (move.promotion || "");
+    } catch { return false; }
+    const requestId = ++practiceRequestRef.current;
+    setPracticeLoading(true);
+    setPracticeMessage("");
+    const saved = selectedGame?.playerColor === ply.turn
+      ? savedMistakes.find((item) => item.ply === ply.ply)
+      : null;
+    const request = saved
+      ? submitGameMistakeAttempt(saved.id, { uci, hint_used: hintShown })
+      : evaluateMistakeMove(ply.fen, uci);
+    request.then((result) => {
+      if (requestId !== practiceRequestRef.current) return;
+      playMoveSound();
+      setBestMove(result);
+      const assessment = `${result.classification} · ${result.score}%`;
+      setPracticeMessage(`${result.successful_move ? (hintShown ? "Ход найден с подсказкой." : "Сильный ход!") : "Попробуйте другой вариант."} ${assessment}. Потеря: ${(result.loss_vs_best / 100).toFixed(2)} пешки.`);
+      if (saved) {
+        setSavedMistakes((items) => items.map((item) => item.id === saved.id ? { ...item, status: result.status } : item));
+        window.dispatchEvent(new Event("sfedu-progress-updated"));
+      }
+    }).catch((error) => {
+      if (requestId === practiceRequestRef.current) setPracticeMessage(error?.response?.data?.detail || "Не удалось оценить ход Stockfish.");
+    }).finally(() => { if (requestId === practiceRequestRef.current) setPracticeLoading(false); });
     return false;
   }
 
@@ -530,7 +617,7 @@ export default function GameReviewPage() {
       {selectedGame && <p className="review-meta">
         <span className="review-meta-elo">{selectedGame.engine === "pvp"
           ? `${selectedGame.white || "Белые"} — ${selectedGame.black || "Чёрные"}`
-          : game.engine==="import" ? "Импорт" : `Maia ${selectedGame.elo ?? "—"}`}</span>
+          : selectedGame.engine === "import" ? "Импорт" : `Maia ${selectedGame.elo ?? "—"}`}</span>
         <span className="review-meta-divider" aria-hidden="true" />
         <time className="review-meta-date" dateTime={gameTimestamp(selectedGame.playedAt)?.toISOString()}
           title={gameTimestamp(selectedGame.playedAt)?.toLocaleString("ru-RU")}>{formatGameDate(selectedGame.playedAt)}</time>
@@ -540,6 +627,8 @@ export default function GameReviewPage() {
     {parsed && <section className="review-report">
       <div className="review-stage" role="status"><strong>{stage}</strong><span>{selected + 1} / {plies.length} ходов</span>
         <div className="review-stage-track"><span style={{ width: `${Math.round(((selected + 1) / Math.max(1, plies.length)) * 100)}%` }} /></div></div>
+      {serverPending && <p className="review-saved-pending" role="status">Сохраняем оценки и ошибки партии на сервере…</p>}
+      {savedGameId && savedMistakes.length > 0 && <p className="review-saved-ready">Сохранено в «Мои ошибки»: {savedMistakes.length} позиций. <Link to="/mistakes">Открыть архив</Link></p>}
       {report && <><div className="review-summary">
         {[["w", "white", "Белые"], ["b", "black", "Чёрные"]].map(([color, key, fallback]) =>
           <button type="button" key={key} className={`review-player ${side === color ? "is-selected" : ""}`} onClick={() => setSide(color)}>
@@ -569,15 +658,27 @@ export default function GameReviewPage() {
         <MiniBoard fen={practice && selected >= 0 ? plies[selected].fen : current}
           width={Math.min(620, Math.max(250, window.innerWidth - 210))}
           orientation={side === "w" ? "white" : "black"} arePiecesDraggable={practice}
-          arrows={selected >= 0 && plies[selected]?.analysis?.best_move
+          arrows={(!practice || hintShown) && selected >= 0 && plies[selected]?.analysis?.best_move
             ? [{ from: plies[selected].analysis.best_move.slice(0, 2), to: plies[selected].analysis.best_move.slice(2, 4) }]
             : []}
           onPieceDrop={tryPracticeMove} /></div></div>
         {selected >= 0 && ["inaccuracy", "mistake", "blunder"].includes(plies[selected]?.classification) &&
-          <div className="review-practice"><button type="button" onClick={startPractice} disabled={practiceLoading}>
-            {practiceLoading ? "Ищем лучший ход…" : "Переиграть ошибку"}</button>
-            {practice && <button type="button" onClick={() => setPracticeMessage(`Лучший ход: ${bestMove.san}`)}>Показать ответ</button>}
-            {practice && <p>Сделайте лучший ход на доске.</p>}{practiceMessage && <p role="status">{practiceMessage}</p>}
+          <div className="review-practice">
+            <button type="button" onClick={startPractice} disabled={practiceLoading}>
+              {practiceLoading ? "Оцениваем ход…" : "Переиграть ошибку"}
+            </button>
+            {savedMistakes.filter((item) => item.ply === selected + 1).map((item) =>
+              selectedGame?.playerColor === plies[selected]?.turn && <span key={item.id}>
+                Сохранено в работу над ошибками · <Link to={`/mistakes/${item.id}`}>Разобрать позицию</Link>
+              </span>
+            )}
+            {practice && <label>Превращение пешки <select value={promotion} disabled={practiceLoading} onChange={(e) => setPromotion(e.target.value)}>
+              <option value="q">Ферзь</option><option value="r">Ладья</option><option value="b">Слон</option><option value="n">Конь</option>
+            </select></label>}
+            {practice && <p>Сделайте ход на доске. Ответ Stockfish появится после попытки.</p>}
+            {bestMove && !hintShown && <button type="button" onClick={() => setHintShown(true)}>Показать лучший ход</button>}
+            {bestMove && hintShown && <p>Лучший ход: {bestMove.best_move_san} (дальнейшие попытки считаются с подсказкой)</p>}
+            {practiceMessage && <p role="status">{practiceMessage}</p>}
           </div>}</div>
           <div className="review-moves-panel"><h2>Ходы партии</h2>
           <div className="review-moves">{plies.map((ply, index) => {
@@ -595,7 +696,7 @@ export default function GameReviewPage() {
               title={`${gradeLabel}: ${evalText ?? "нет оценки"}`}
               aria-label={`${ply.move_no} ${ply.san}, ${gradeLabel}, оценка ${evalText ?? "нет"}`}>
               <span className="review-move-copy">
-                <span>{ply.move_no}{index % 2 ? "..." : "."} {ply.san}</span>
+                <span>{ply.move_no}{ply.turn === "b" ? "..." : "."} {ply.san}</span>
                 <small className="review-move-eval" title="Оценка Stockfish после хода">
                   {evalText == null ? (report ? "Stockfish: —" : "") : `Stockfish ${evalText}`}
                 </small>

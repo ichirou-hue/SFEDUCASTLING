@@ -40,6 +40,8 @@ from backend.api_gateway.state import (
 )
 
 from backend.api_gateway.routes.game import router as game_router
+from backend.api_gateway.routes.game_mistake_recovery import router as game_mistake_recovery_router
+from backend.api_gateway.routes.game_mistakes import router as game_mistakes_router
 from backend.api_gateway.routes.analysis import router as analysis_router
 from backend.api_gateway.routes.mate_in import router as mate_in_router
 from backend.api_gateway.routes.knowledge import router as knowledge_router
@@ -133,6 +135,8 @@ app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
 
 # Подключаем маршруты, разбитые по доменам
 app.include_router(game_router)
+app.include_router(game_mistake_recovery_router)
+app.include_router(game_mistakes_router)
 app.include_router(analysis_router)
 app.include_router(mate_in_router)
 app.include_router(knowledge_router)

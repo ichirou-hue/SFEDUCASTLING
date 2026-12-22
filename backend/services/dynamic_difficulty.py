@@ -34,7 +34,7 @@ from backend.services.difficulty_logic import (
 
 def _accuracy_by_slug(profile: dict) -> dict[str, float | None]:
     return {
-        str(topic.get("slug")): topic.get("accuracy")
+        str(topic.get("slug")): topic.get("learning_accuracy", topic.get("accuracy"))
         for topic in profile.get("topics", [])
         if topic.get("slug")
     }
@@ -74,7 +74,7 @@ async def ensure_user_theme_difficulties(
     existing_slugs = {row.theme_slug for row in existing}
     accuracy_by_slug = _accuracy_by_slug(profile)
     attempts_by_slug = {
-        str(topic.get("slug")): int(topic.get("attempts") or 0)
+        str(topic.get("slug")): int(topic.get("learning_attempts", topic.get("attempts")) or 0)
         for topic in profile.get("topics", []) if topic.get("slug")
     }
     starting_difficulty = (
@@ -203,7 +203,7 @@ async def update_theme_difficulty_after_attempt(
         (item for item in profile.get("topics", []) if item.get("slug") == theme_slug),
         None,
     )
-    accuracy = topic.get("accuracy") if topic else None
+    accuracy = topic.get("learning_accuracy", topic.get("accuracy")) if topic else None
 
     previous = int(row.current_difficulty)
     current = next_difficulty(previous, accuracy)

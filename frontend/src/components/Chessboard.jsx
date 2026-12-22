@@ -1016,6 +1016,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       playerColor,
       gameUid: gameUidRef.current,
       startFen: startFenRef.current === START_POSITION ? null : startFenRef.current,
+      clientGameId: archiveId,
     }).then((data) => {
       if (finishGeneration === gameGenRef.current) setCoinChange(Number(data.gigacoins_earned || 0));
     }).catch(() => {
@@ -1057,6 +1058,8 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         status: "timeout",
         playerColor,
         gameUid: gameUidRef.current,
+        clientGameId: `${Date.now()}-${gameGenRef.current}-timeout`,
+        startFen: startFenRef.current === START_POSITION ? null : startFenRef.current,
       })
         .then((data) => setCoinChange(Number(data.gigacoins_earned || 0)))
         .catch(() => setCoinChange("unavailable"));
@@ -1127,6 +1130,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       playerColor,
       gameUid: gameUidRef.current,
       startFen: startFenRef.current === START_POSITION ? null : startFenRef.current,
+      clientGameId: archiveId,
     }).then((data) => {
       if (resignGeneration === gameGenRef.current) setCoinChange(Number(data.gigacoins_earned || 0));
     }).catch(() => {
@@ -1784,8 +1788,10 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         });
 
         if (forfeit) {
+          const archiveId = `${Date.now()}-${gameGenRef.current}-abandoned`;
           const response = await finishGame({
             ...forfeit,
+            clientGameId: archiveId,
             gameUid: gameUidRef.current,
             startFen: startFenRef.current === START_POSITION ? null : startFenRef.current,
           });
@@ -1794,7 +1800,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
           }
           finishSentRef.current = true;
           saveLocalBotGame({
-            id: `${Date.now()}-${gameGenRef.current}-abandoned`,
+            id: archiveId,
             userId: getCurrentUserId(),
             pgn: game.pgn(),
             playedAt: new Date().toISOString(),

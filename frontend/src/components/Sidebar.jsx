@@ -55,6 +55,16 @@ export default function Sidebar({ isOpen, onClose, user }) {
             <span className="sidebar-icon">♘</span>
             Обучение
           </NavLink>
+          {user && <NavLink
+            to="/mistakes"
+            className={({ isActive }) =>
+              `sidebar-link ${isActive ? "sidebar-link--active" : ""}`
+            }
+            onClick={onClose}
+          >
+            <span className="sidebar-icon">♖</span>
+            Мои ошибки
+          </NavLink>}
           {isAdmin && (
             <NavLink
               to="/admin"

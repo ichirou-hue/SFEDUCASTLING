@@ -514,6 +514,7 @@ export async function finishGame({
   status,
   playerColor = "w",
   gameUid = null,
+  clientGameId = null,
   startFen = null,
 }) {
   const { data } = await api.post("/api/game/finish", {
@@ -525,6 +526,7 @@ export async function finishGame({
     player_color: playerColor,
     game_uid: gameUid,
     ...(startFen ? { start_fen: startFen } : {}),
+    client_game_id: clientGameId,
   });
   announceGigacoinReward(data);
   if (getAccessToken() && typeof window !== "undefined") {
@@ -901,5 +903,38 @@ export async function deleteAdminInternalDocument(id) {
 // === Админ: статистика платформы ===
 export async function fetchAdminAnalytics(months = 12) {
   const { data } = await api.get("/api/admin/analytics", { params: { months } });
+  return data;
+}
+
+// Отдельный архив ошибок — данные всегда принадлежат токену текущего пользователя.
+export async function fetchGameMistakes(params = {}) {
+  const { data } = await api.get("/api/game/mistakes", { params });
+  return data;
+}
+export async function fetchGameMistake(id) {
+  const { data } = await api.get(`/api/game/mistakes/${encodeURIComponent(id)}`);
+  return data;
+}
+export async function submitGameMistakeAttempt(id, body) {
+  const { data } = await api.post(`/api/game/mistakes/${encodeURIComponent(id)}/attempt`, body);
+  return data;
+}
+export async function evaluateMistakeMove(fen_before, uci) {
+  const { data } = await api.post("/api/game/mistakes/evaluate", { fen_before, uci });
+  return data;
+}
+
+// Восстановление ошибок из исторических партий текущего аккаунта.
+// Выполняется в фоне: GET показывает состояние и реальные счётчики БД.
+export async function fetchMistakeRecoveryStatus() {
+  const { data } = await api.get('/api/game/mistakes/recovery');
+  return data;
+}
+export async function startMistakeRecovery() {
+  const { data } = await api.post('/api/game/mistakes/recovery');
+  return data;
+}
+export async function importLocalMistakeGames(games) {
+  const { data } = await api.post('/api/game/mistakes/import-local', { games });
   return data;
 }

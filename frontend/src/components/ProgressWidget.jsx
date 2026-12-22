@@ -209,6 +209,15 @@ export default function ProgressWidget() {
         </div>
       )}
 
+      {weakness?.games?.total > 0 && (
+        <div className="progress-widget__game-mistakes">
+          <div><strong>Ошибки в партиях</strong>
+            <span>Зевков: {weakness.games.blunders} · Всего ошибок: {weakness.games.total} ·
+              Не исправлено: {weakness.games.remaining} · Исправлено: {weakness.games.solved}</span>
+          </div>
+          <button type="button" onClick={() => navigate("/mistakes")}>Разобрать позиции</button>
+        </div>
+      )}
       {activeTopics.length > 0 && (
         <div className="progress-widget__topics">
           <div className="progress-topic-list">
@@ -234,6 +243,10 @@ export default function ProgressWidget() {
                     </span>
                   )}
                   <strong>{percent(topic.accuracy)}</strong>
+                  {topic.games?.mistakes > 0 &&
+                    <small title="Ошибки из ваших партий и успешные исправления">
+                      Партии: {topic.games.mistakes} ошибок · {topic.games.solved} исправлено
+                    </small>}
                 </div>
               );
             })}
