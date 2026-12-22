@@ -105,6 +105,7 @@ export default function ProfileStatistics({ userId }) {
         running.current = null;
         setProgress(null);
         setRevision(v => v + 1);
+        window.dispatchEvent(new Event("sfedu-reviews-updated"));
       }
     }
   }

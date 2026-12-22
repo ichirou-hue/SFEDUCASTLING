@@ -22,7 +22,7 @@ def test_allocation_is_70_30_for_twenty():
     assert allocation_for_count(20) == (14, 6)
 
 
-def test_rank_uses_bottom_three_and_top_two():
+def test_rank_limits_weak_topics_without_inventing_strong_ones():
     topics = [
         _topic("pieces", 20),
         _topic("king-safety", 30),
@@ -32,7 +32,7 @@ def test_rank_uses_bottom_three_and_top_two():
     ]
     weak, strong = rank_topic_profile(topics)
     assert [x["slug"] for x in weak] == ["pieces", "king-safety", "endgames"]
-    assert [x["slug"] for x in strong] == ["openings", "tactics"]
+    assert strong == []
 
 
 def test_unseen_topics_are_neither_weak_nor_strong():
@@ -72,8 +72,8 @@ def test_unseen_topic_never_enters_strong_topics():
         _topic("openings", None, attempts=0),
     ]
     weak, strong = rank_topic_profile(topics)
-    assert [x["slug"] for x in weak] == ["tactics", "king-safety", "endgames"]
-    assert [x["slug"] for x in strong] == ["pieces"]
+    assert [x["slug"] for x in weak] == ["endgames", "pieces"]
+    assert strong == []
     assert "openings" not in {x["slug"] for x in strong}
 
 
@@ -230,9 +230,9 @@ def test_weak_game_phase_gets_more_phase_tagged_tasks():
         for i in range(12)
     ]
     phases = [
-        {"key": "opening", "accuracy_percent": 95, "moves_evaluated": 10},
-        {"key": "middlegame", "accuracy_percent": 75, "moves_evaluated": 15},
-        {"key": "endgame", "accuracy_percent": 40, "moves_evaluated": 20},
+        {"key": "opening", "accuracy_percent": 95, "games_count": 2, "moves_evaluated": 10},
+        {"key": "middlegame", "accuracy_percent": 75, "games_count": 2, "moves_evaluated": 15},
+        {"key": "endgame", "accuracy_percent": 40, "games_count": 2, "moves_evaluated": 20},
     ]
 
     picked, meta = select_adaptive_puzzles(
@@ -265,7 +265,7 @@ def test_phase_bias_waits_for_enough_evaluated_moves():
         weak_topics=[{"slug": "knight"}],
         strong_topics=[],
         count=5,
-        phase_stats=[{"key": "endgame", "accuracy_percent": 0, "moves_evaluated": 4}],
+        phase_stats=[{"key": "endgame", "accuracy_percent": 0, "games_count": 2, "moves_evaluated": 4}],
     )
 
     assert len(picked) == 5
@@ -287,10 +287,34 @@ def test_sparse_phase_pool_falls_back_without_duplicates_or_missing_tasks():
         weak_topics=[{"slug": "knight"}],
         strong_topics=[],
         count=20,
-        phase_stats=[{"key": "endgame", "accuracy_percent": 20, "moves_evaluated": 8}],
+        phase_stats=[{"key": "endgame", "accuracy_percent": 20, "games_count": 2, "moves_evaluated": 8}],
     )
 
     assert len(picked) == 20
     assert len({p["id"] for p in picked}) == 20
     assert sum(p["adaptive_group"] == "phase_focus" for p in picked) == 1
     assert meta["phase_adjustment"]["selected"] == 1
+
+
+def test_accurate_topics_are_never_forced_into_weak_group():
+    weak, strong = rank_topic_profile([_topic("tactics", 100), _topic("openings", 90), _topic("endgames", 80)])
+    assert weak == []
+    assert [t["slug"] for t in strong] == ["tactics", "openings", "endgames"]
+    weak, strong = rank_topic_profile([_topic("pieces", 65), _topic("tactics", 79.9), _topic("endgames", 100, 4)])
+    assert weak == strong == []
+
+
+def test_phase_evidence_trains_the_observed_topic(monkeypatch):
+    monkeypatch.setattr("backend.services.adaptive_logic.random.shuffle", lambda values: None)
+    puzzles = [
+        {"id": "fork", "themes": ["fork", "middlegame"], "rating": 800},
+        {"id": "quiet", "themes": ["middlegame"], "rating": 800},
+    ]
+    phase = dict(key="middlegame", accuracy_percent=50, moves_evaluated=20, games_count=1,
+                 focus_topics=["tactics", "middlegame"])
+    def focus():
+        picks, _ = select_adaptive_puzzles(puzzles, weak_topics=[], strong_topics=[], count=5, phase_stats=[phase])
+        return [p["id"] for p in picks if p["adaptive_group"] == "phase_focus"]
+    assert focus() == []
+    phase["games_count"] = 2
+    assert focus() == ["fork"]

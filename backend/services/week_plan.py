@@ -29,21 +29,25 @@ def build_week_plan(
 
     # 1. Худший этап по errors_per_100_moves (если >= 20)
     worst_phase_name = None
+    worst_label = ""
     worst_errors = 0.0
     for phase_data in phases:
+        if phase_data.get("strength_level") == "insufficient":
+            continue
         phase_name = phase_data.get("key") or phase_data.get("name") or ""
         errors = phase_data.get("errors_per_100_moves")
         if isinstance(errors, (int, float)) and errors >= 20 and errors > worst_errors:
             worst_errors = errors
             worst_phase_name = phase_name
+            worst_label = phase_data.get("label") or phase_name
 
     if worst_phase_name:
         errors_int = int(round(worst_errors))
         tasks.append(
             {
                 "code": f"phase_{worst_phase_name}",
-                "title": f"Работа над этапом {worst_phase_name}",
-                "why": f"errors_per_100_moves = {errors_int} в этапе '{worst_phase_name}'",
+                "title": f"Тренировка этапа «{worst_label}»",
+                "why": f"На 100 оценённых ходов приходится примерно {errors_int} ошибок",
                 "target": "5 задач на этот этап",
                 "action": "Разбор типичных ошибок и решение типовых позиций",
             }
@@ -87,7 +91,7 @@ def build_week_plan(
             {
                 "code": f"topic_{weak_topic.get('slug', 'unknown')}",
                 "title": f"Работа над темой «{topic_title}»",
-                "why": f"accuracy = {accuracy_str} по теме «{topic_title}»",
+                "why": f"Точность по теме «{topic_title}» — {accuracy_str}%" if isinstance(topic_accuracy, (int, float)) else "Пока мало данных",
                 "target": "10 задач темы",
                 "action": "Решение задач по слабой теме",
             }
@@ -99,7 +103,7 @@ def build_week_plan(
             {
                 "code": "clock_games",
                 "title": "Играть 3 партии с часами",
-                "why": "Все показатели в норме: нет слабых этапов, дебютов и тем",
+                "why": "Новые партии помогут точнее оценить ваши навыки",
                 "target": "3 партии с часами",
                 "action": "Поиграть 3 партии с использованием часов",
             }

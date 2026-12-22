@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.api_gateway import state
 from backend.api_gateway.dependecies import get_current_user
 from backend.models.user import User
 from backend.models.game import Game
@@ -44,7 +45,7 @@ async def learning_week_plan(
     weakness_profile = await build_weakness_profile(
         db,
         user_id=user.id,
-        puzzle_base={},
+        puzzle_base=state.puzzle_base,
     )
 
     # 4. Формируем недельный план

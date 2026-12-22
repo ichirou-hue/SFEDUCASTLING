@@ -16,6 +16,7 @@ from backend.models.gigacoin_event import GigacoinEvent
 from backend.models.level_test import LevelTest
 from backend.models.puzzle_attempt import PuzzleAttempt
 from backend.models.rating_history import RatingHistory
+from backend.models.skill_metrics import UserPhaseHistory, UserPhaseMetric, UserTopicMetric
 from backend.models.tournament_match import TournamentMatch
 from backend.models.training_attempt import TrainingAttempt
 from backend.models.training_lesson import TrainingLesson
@@ -56,5 +57,8 @@ __all__ = [
     "UserActivityDay",
     "UserCosmetic",
     "UserChessAccount",
+    "UserPhaseHistory",
+    "UserPhaseMetric",
+    "UserTopicMetric",
     "UserThemeDifficulty",
 ]

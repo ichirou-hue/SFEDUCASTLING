@@ -6,11 +6,18 @@ import chess
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from backend.api_gateway.dependecies import get_current_user
-from backend.api_gateway.routes import profile_statistics as routes
+from backend.api_gateway.routes import profile_statistics as routes, learning, progress
+from backend.api_gateway import state
+from backend.models.skill_metrics import UserPhaseHistory, UserPhaseMetric, UserTopicMetric
+from backend.models.puzzle_attempt import PuzzleAttempt
+from sqlalchemy import select
+from backend.services.skill_metrics import compare_periods
+from backend.services.skill_levels import strength
 from backend.db.base import Base
 from backend.db.session import get_db
 from backend.models.game import Game, GameMove
@@ -72,6 +79,9 @@ def profile(tmp_path):
     asyncio.run(setup())
     app = FastAPI()
     app.include_router(routes.router)
+    app.include_router(learning.router)
+    app.include_router(progress.router)
+    app.state.factory = factory
     app.dependency_overrides[get_db] = session
     with TestClient(app) as client:
         def login(index):
@@ -166,3 +176,140 @@ def test_endgame_from_fen_and_undated_archive():
     assert len(stats.values["endgame"]) == 5
     assert stats.undated == 1 and stats.summary()["records"]["streak"] == 0
     assert stats.summary()["win_percent"] == 50
+
+
+def test_phase_history_is_idempotent_and_user_scoped(profile, monkeypatch):
+    client, login = profile
+    login(1)
+    phases = "/api/learning/phase-accuracy"
+    # До разбора есть 7 ходов в одной партии, остальные пока не оценены.
+    first = client.get(phases).json()
+    opening = first["phases"][0]
+    assert opening["moves_scored"] == 7 and opening["moves_without_eval"] == 5
+    assert opening["strength_level"] == "insufficient"
+    assert client.get(phases).json() == first
+
+    monkeypatch.setattr(game_review, "ensure_stockfish", lambda: object())
+    monkeypatch.setattr(game_review, "_ensure_single_line", lambda engine: None)
+    monkeypatch.setattr(game_review, "_position_eval", lambda *args: (0, None))
+    assert client.post(URL+"/analyze/pvp/2").is_success
+    assert client.post(URL+"/analyze/tournament/17").is_success
+    after = client.get(phases).json()
+    assert after["phases"][0]["moves_scored"] == 12
+    assert after["strong_phases"] == ["opening"]
+    assert after["weak_phases"] == []
+    assert after["phases"][0]["accuracy_percent"] == client.get(URL).json()["accuracy"][0]["percent"]
+    parent = client.get("/api/profile/parent-report?days=30").json()
+    assert (parent["games"], parent["wins"], parent["draws"]) == (2, 1, 1)
+    assert parent["accuracy_by_phase"] == {"Дебют": 100}
+    assert parent["weakest_phase"] is None
+    months = after["comparisons"][1]["phases"][0]
+    assert (months["previous_moves"], months["current_moves"], months["delta"]) == (7, 5, 0)
+    assert client.get(URL+"?period=7&mode=tournament").json()["games"] == 1
+    login(2)
+    assert client.get(phases).json()["phases"][0]["moves_scored"] == 6
+
+    async def verify():
+        async with client.app.state.factory() as db:
+            rows = list(await db.scalars(select(UserPhaseHistory)))
+            assert len(rows) == 5
+            assert (await db.get(UserPhaseMetric, (1, "opening"))).moves_count == 12
+            assert (await db.get(UserPhaseMetric, (2, "opening"))).moves_count == 6
+            assert not await db.get(UserPhaseMetric, (3, "opening"))
+            await db.delete(await db.get(TournamentMatch, (1, 17)))
+            await db.commit()
+    asyncio.run(verify())
+    login(1)
+    assert client.get(phases).json()["phases"][0]["moves_scored"] == 11
+
+
+def test_skill_levels_and_observations(profile, monkeypatch):
+    assert [strength(p, True) for p in (None, 49.9, 50, 64.9, 65, 79.9, 80, 89.9, 90, 100)] == [
+        "insufficient", "very_weak", "weak", "weak", "average", "average", "strong", "strong",
+        "very_strong", "very_strong"]
+    assert strength(100, False) == "insufficient"
+    client, login = profile
+    login(3)
+    monkeypatch.setattr(state, "puzzle_base", {"puzzles": [
+        {"id": "p", "themes": ["fork"]}, {"id": "o", "themes": ["opening"]},
+    ]})
+
+    async def seed():
+        async with client.app.state.factory() as db:
+            for i in range(5):
+                db.add(PuzzleAttempt(user_id=3, puzzle_id="p", correct=True))
+                db.add(PuzzleAttempt(user_id=3, puzzle_id="o", correct=i == 0))
+            await db.commit()
+    asyncio.run(seed())
+    data = client.get("/api/learning/weaknesses").json()
+    assert [x["slug"] for x in data["strong_topics"]] == ["tactics"]
+    assert [x["slug"] for x in data["weak_topics"]] == ["openings"]
+    assert client.get("/api/learning/weaknesses").json() == data
+
+    async def check():
+        async with client.app.state.factory() as db:
+            assert (await db.get(UserTopicMetric, (3, "tactics"))).strength_level == "very_strong"
+            assert (await db.get(UserTopicMetric, (3, "openings"))).attempts == 5
+    asyncio.run(check())
+
+
+def test_changes_use_play_dates_and_keep_empty_periods_unknown():
+    now = datetime(2026, 12, 22, 12)
+    def row(offset, values):
+        match = Match("maia3", 1, now-timedelta(days=offset) if offset is not None else None, "1-0", 700, "w", MATE)
+        return match, {"phases": {"opening": dict(total=len(values), decided=0, values=values, errors={}, topics={})}}
+    samples = [row(6, [90]*3), row(7, [70]*4), row(13, [70]*3), row(14, [100]*5), row(None, [1]*50)]
+    comparison = compare_periods(samples, 7, now.date())["phases"]
+    assert comparison[0]["delta"] == 20
+    assert comparison[0]["previous_moves"] == 7
+    assert comparison[1]["delta"] is None
+
+
+def test_new_report_replaces_topic_evidence_and_does_not_duplicate_saved_mistakes(profile, monkeypatch):
+    from backend.models.game_mistake import GameMistake
+    from backend.models.game_review import GameReview
+
+    client, login = profile
+    login(1)
+    monkeypatch.setattr(state, "puzzle_base", {"puzzles": []})
+    monkeypatch.setattr(game_review, "ensure_stockfish", lambda: object())
+    monkeypatch.setattr(game_review, "_ensure_single_line", lambda engine: None)
+    monkeypatch.setattr(game_review, "_position_eval", lambda *args: (0, None))
+    for mode in ("pvp/2", "tournament/17"):
+        assert client.post(URL + "/analyze/" + mode).is_success
+
+    def king_safety():
+        topics = client.get("/api/learning/weaknesses").json()["topics"]
+        return next(t for t in topics if t["slug"] == "king-safety")
+
+    assert king_safety()["attempts"] == 0
+
+    async def revise():
+        async with client.app.state.factory() as db:
+            for review in await db.scalars(select(GameReview)):
+                payload = review.payload
+                ply = payload["white"]["plies"][0]
+                ply.update(accuracy=10, classification="blunder", eval_cp=-9999, mate=-1)
+                review.created_at += timedelta(seconds=1)
+                flag_modified(review, "payload")
+            await db.commit()
+    asyncio.run(revise())
+    assert king_safety()["review_mistakes"] == 2
+    assert king_safety()["attempts"] == 2
+    opening = client.get("/api/learning/phase-accuracy").json()["phases"][0]
+    assert opening["moves_scored"] == 12
+    assert opening["errors"]["blunder"] == 2
+    assert opening["topic_evidence"][0]["errors"] == 2
+
+    async def record():
+        async with client.app.state.factory() as db:
+            move = await db.scalar(select(GameMove).where(GameMove.game_id == 2, GameMove.move_no == 1))
+            db.add(GameMistake(user_id=1, game_id=2, game_move_id=move.id, ply=1, fen_before=move.fen,
+                               played_move_uci=move.uci, player_color="w", classification="blunder",
+                               eval_before_cp=0, eval_after_cp=-9999, loss_cp=9999, topic_slug="king-safety"))
+            await db.commit()
+    asyncio.run(record())
+    assert king_safety()["review_mistakes"] == 1
+    assert king_safety()["attempts"] == 2
+    login(2)
+    assert king_safety()["attempts"] == 0

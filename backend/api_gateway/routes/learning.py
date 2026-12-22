@@ -71,6 +71,7 @@ from backend.services.gigacoin_service import (
 )
 from backend.services.local_time import LOCAL_TZ, local_today
 from backend.services.phase_accuracy import load_user_phase_accuracy
+from backend.services.skill_metrics import player_history, save_topics
 from backend.services.user_records import build_user_records
 from backend.services.opening_stats import build_opening_stats
 
@@ -835,11 +836,10 @@ async def learning_weaknesses(
     """Профиль сильных/слабых тем по объединённым учебным попыткам."""
     if not state.puzzle_base:
         raise HTTPException(status_code=503, detail="База паззлов не загружена")
-    return await build_weakness_profile(
-        db,
-        user_id=user.id,
-        puzzle_base=state.puzzle_base,
-    )
+    await player_history(db, user.id)
+    profile = await build_weakness_profile(db, user_id=user.id, puzzle_base=state.puzzle_base)
+    await save_topics(db, user.id, profile["topics"])
+    return profile
 
 
 @router.get("/api/learning/puzzles/adaptive")
@@ -873,6 +873,7 @@ async def get_adaptive_puzzles(
         payload["allocation"] = None
         return payload
 
+    phase_profile = await load_user_phase_accuracy(db, user_id=user.id)
     profile, topic_difficulties = await get_user_theme_difficulties(
         db,
         user_id=user.id,
@@ -893,7 +894,7 @@ async def get_adaptive_puzzles(
             valid_puzzles = capped_pool
         elif own_pool:
             valid_puzzles = own_pool
-    phase_profile = await load_user_phase_accuracy(db, user_id=user.id)
+    await save_topics(db, user.id, profile["topics"])
     picked, allocation = select_adaptive_puzzles(
         valid_puzzles,
         weak_topics=profile["weak_topics"],

@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+from collections import Counter
+
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.models.puzzle_attempt import PuzzleAttempt
 from backend.models.game_mistake import GameMistake
+from backend.models.skill_metrics import UserPhaseHistory
 from backend.services.game_mistakes import topic_game_totals
 from backend.models.training_attempt import TrainingAttempt
 from backend.models.training_lesson import TrainingLesson
 from backend.models.training_module import TrainingModule
 from backend.models.training_task import TrainingTask
 from backend.services.adaptive_logic import rank_topic_profile
+from backend.services.skill_levels import MIN_ATTEMPTS, strength
 from backend.services.course_topics import (
     COURSE_TOPIC_META,
     primary_course_topic_for_puzzle,
@@ -99,6 +103,18 @@ async def build_weakness_profile(
     )).all()
     game_stats, games_summary = topic_game_totals(game_rows)
 
+    # У турнирных партий своя нумерация. Для Maia и PvP по номеру
+    # партии и полухода исключаем ошибки, уже сохранённые для переигрывания.
+    saved = {(m.game_id, m.ply) for m in game_rows if m.topic_slug}
+    review_counts = Counter()
+    for mode, number, evidence in await db.execute(
+        select(UserPhaseHistory.mode, UserPhaseHistory.match_number, UserPhaseHistory.payload["review_topics"])
+        .where(UserPhaseHistory.user_id == user_id)
+    ):
+        for ply, slug in evidence or []:
+            if mode == "tournament" or (number, ply) not in saved:
+                review_counts[slug] += 1
+
     topics: list[dict] = []
     for slug in ordered_slugs:
         s = stats[slug]
@@ -107,7 +123,7 @@ async def build_weakness_profile(
         game = game_stats.get(slug, {"mistakes": 0, "blunders": 0, "practiced": 0, "solved": 0})
         # Every game mistake adds one negative observation; a successful
         # independent correction adds ONE positive observation forever.
-        attempts = learning_attempts + game["mistakes"] + game["solved"]
+        attempts = learning_attempts + game["mistakes"] + game["solved"] + review_counts[slug]
         correct = learning_correct + game["solved"]
         accuracy = round(correct * 100 / attempts, 1) if attempts else None
         learning_accuracy = (round(learning_correct * 100 / learning_attempts, 1)
@@ -119,8 +135,10 @@ async def build_weakness_profile(
                 "attempts": attempts,
                 "correct": correct,
                 "accuracy": accuracy,
+                "strength_level": strength(accuracy, attempts >= MIN_ATTEMPTS),
                 "learning_accuracy": learning_accuracy,
                 "learning_attempts": learning_attempts,
+                "review_mistakes": review_counts[slug],
                 "games": {
                     "mistakes": game["mistakes"], "blunders": game["blunders"],
                     "practiced": game["practiced"], "solved": game["solved"],
@@ -147,6 +165,7 @@ async def build_weakness_profile(
             "weak_share": 0.70,
             "strong_share": 0.30,
             "weak_topic_count": 3,
+            "min_attempts": MIN_ATTEMPTS,
         },
     }
 

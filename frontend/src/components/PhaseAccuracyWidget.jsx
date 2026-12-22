@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { fetchPhaseAccuracy, getAccessToken } from "../api.js";
+import { Link } from "react-router-dom";
+import { levelLabel } from "../skillLevels.js";
 import "./PhaseAccuracyWidget.css";
 
 const CHART = { width: 740, height: 202, left: 123, right: 617, top: 26, bottom: 178 };
@@ -37,12 +39,12 @@ function curvePath(items) {
 }
 
 function insightFor(phases, gamesAnalyzed) {
-  if (!gamesAnalyzed) return "Завершите партию с компьютером, чтобы увидеть оценки своих ходов.";
+  if (!gamesAnalyzed) return "Завершите партию, чтобы увидеть оценки своих ходов.";
   const sampled = phases
-    .filter(phase => phase.moves_scored >= MIN_MOVES_FOR_INSIGHT && phase.accuracy_percent != null)
+    .filter(phase => phase.strength_level !== "insufficient" && phase.moves_scored >= MIN_MOVES_FOR_INSIGHT && phase.accuracy_percent != null)
     .sort((a, b) => b.accuracy_percent - a.accuracy_percent);
   if (sampled.length < 2) {
-    return "Для процента нужны три оценённых хода в одном этапе. Сравнение появится, когда в двух этапах будет по пять ходов.";
+    return "Для сравнения нужны два этапа, на каждом из которых есть хотя бы пять оценённых ходов в двух или более партиях.";
   }
   const strongest = sampled[0];
   const weakest = sampled.at(-1);
@@ -155,6 +157,54 @@ function AccuracyChart({ phases, selectedKey, onSelect }) {
   );
 }
 
+function PhaseComparison({ phases, comparisons }) {
+  const [days, setDays] = useState(30);
+  const period = comparisons?.find(item => item.days === days);
+  if (!period) return null;
+  const date = value => value.split("-").slice(1).reverse().join(".");
+  const fmt = value => value == null ? "—" : value.toLocaleString("ru-RU") + "%";
+  return <section className="skill-change" aria-label="Динамика точности">
+    <div className="skill-change__header">
+      <h3>Динамика точности</h3>
+      <div role="group" aria-label="Длительность периода">
+        {comparisons.map(item => <button key={item.days} type="button" onClick={() => setDays(item.days)}
+          aria-pressed={days === item.days}>{item.days} дней</button>)}
+      </div>
+    </div>
+    <p>Сравнение двух периодов по {days} дней. Для каждого процента нужны хотя бы три оценённых хода.</p>
+    <table aria-live="polite">
+      <thead><tr><th>Этап</th><th>{date(period.previous_start)} – {date(period.previous_end)}</th>
+        <th>{date(period.start)} – {date(period.end)}</th><th>Изменение</th></tr></thead>
+      <tbody>{period.phases.map(p => <tr key={p.key}>
+        <th scope="row">{phases.find(x => x.key === p.key)?.label}</th>
+        <td>{fmt(p.previous)}<small>Ходов {p.previous_moves}</small></td>
+        <td>{fmt(p.current)}<small>Ходов {p.current_moves}</small></td>
+        <td className={p.delta > 0 ? "gain" : p.delta < 0 ? "drop" : ""}>
+          {p.delta == null ? "—" : (p.delta > 0 ? "+" : "") + p.delta.toLocaleString("ru-RU") + " п. п."}
+        </td>
+      </tr>)}</tbody>
+    </table>
+  </section>;
+}
+
+function PhasePractice({ phase }) {
+  const topics = phase.topic_evidence || [];
+  const focus = phase.focus_topics || [];
+  if (!topics.length && !focus.length) return null;
+  return <div className="skill-practice">
+    {topics.length > 0 && <div>
+      <strong>Темы распознанных ошибок</strong>
+      {topics.map(topic => <Link key={topic.slug} to={"/puzzles?topic=" + topic.slug}>
+        {topic.title} · {topic.errors} →
+      </Link>)}
+    </div>}
+    {focus.length > 0 && <div>
+      <span>В персональном наборе больше внимания получат задачи по этому этапу.</span>
+      <Link to="/puzzles?adaptive=1">Начать тренировку →</Link>
+    </div>}
+  </div>;
+}
+
 export default function PhaseAccuracyWidget() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -261,10 +311,13 @@ export default function PhaseAccuracyWidget() {
         startPolling();
       }
     };
+    const refresh = () => load(true);
+    window.addEventListener("sfedu-reviews-updated", refresh);
     window.addEventListener("sfedu-game-finished", handleGameFinished);
     return () => {
       cancelled = true;
       stopPolling();
+      window.removeEventListener("sfedu-reviews-updated", refresh);
       window.removeEventListener("sfedu-game-finished", handleGameFinished);
     };
   }, []);
@@ -333,7 +386,7 @@ export default function PhaseAccuracyWidget() {
       <header className="phase-accuracy__header">
         <div>
           <h2 id="phase-accuracy-title">Точность по этапам</h2>
-          <p>Ваши ходы в завершённых партиях с компьютером</p>
+          <p>Все партии за всё время · Maia, PvP и турнир</p>
         </div>
       </header>
 
@@ -342,6 +395,9 @@ export default function PhaseAccuracyWidget() {
         <p>Первые 10 полных ходов считаем дебютом. С 11-го по 20-й ход к дебюту относим только позиции из книги дебютов.</p>
         <p>В эндшпиле у обеих сторон вместе остаётся до 13 очков фигур, либо у каждой стороны до 13 очков и на доске нет ферзей. Ферзь стоит 9, ладья 5, слон и конь по 3. Остальные позиции после дебюта относятся к миттельшпилю.</p>
         <p>Для каждого хода сравниваем шансы на победу до и после него. При шансах до 15% или от 85% включительно считаем потерю оценки в сантипешках. Усредняем арифметическое и гармоническое средние точности ходов. Ходы без оценки пропускаем.</p>
+        <p>Уровень этапа появляется после пяти оценённых ходов минимум в двух партиях. Ниже 50% — очень слабый,
+          от 50% — слабый, от 65% — средний, от 80% — сильный, от 90% — очень сильный.</p>
+        <p>Сравнение периодов учитывает дату партии. Матчи без даты входят только в итог за всё время.</p>
       </details>
       <div className="phase-accuracy__insight">
 
@@ -363,7 +419,8 @@ export default function PhaseAccuracyWidget() {
           >
             <span>{phase.label}</span>
             <strong>{phase.accuracy_percent == null ? "Мало ходов" : `${phase.accuracy_percent.toLocaleString("ru-RU")}%`}</strong>
-            <small>{scoredLabel(phase)}</small>
+            <small>{scoredLabel(phase)} · партий {phase.games_count ?? 0}</small>
+            <b className="skill-tag" data-level={phase.strength_level}>{levelLabel(phase.strength_level, true)}</b>
           </button>
         ))}
       </div>
@@ -391,8 +448,10 @@ export default function PhaseAccuracyWidget() {
               </span>
             )}
           </div>
+          <PhasePractice phase={selected} />
         </div>
       )}
+      <PhaseComparison phases={phases} comparisons={data.comparisons} />
     </section>
   );
 }

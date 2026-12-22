@@ -24,9 +24,7 @@ from __future__ import annotations
 from typing import Iterable
 
 import chess
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from backend.analysis.win_probability import (
     DECIDED_WIN_PERCENT as DECIDED_WIN_PERCENT,
@@ -37,7 +35,6 @@ from backend.analysis.win_probability import (
     move_accuracy,
     player_win_percent,
 )
-from backend.models.game import Game
 
 PHASES = (
     ("opening", "Дебют"),
@@ -296,11 +293,7 @@ def build_phase_accuracy(games: Iterable) -> dict:
 
 
 async def load_user_phase_accuracy(db: AsyncSession, *, user_id: int) -> dict:
-    """Load completed games with moves and aggregate their phase accuracy."""
-    games = await db.scalars(
-        select(Game)
-        .options(selectinload(Game.moves))
-        .where(Game.user_id == user_id, Game.engine != "pvp", Game.result.in_(VALID_RESULTS))
-        .order_by(Game.created_at, Game.id)
-    )
-    return build_phase_accuracy(games.all())
+    """Те же партии и оценки, что в игровой статистике."""
+    from backend.services.skill_metrics import phase_report
+
+    return await phase_report(db, user_id)

@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import random
-from collections.abc import Iterable
 
 from backend.services.course_topics import primary_course_topic_for_puzzle
+from backend.services.skill_levels import MIN_ATTEMPTS, MIN_PHASE_MOVES, MIN_PHASE_GAMES, STRONG, WEAK, strength
 from backend.services.difficulty_logic import (
     DEFAULT_DIFFICULTY,
     puzzle_matches_difficulty,
@@ -34,16 +34,18 @@ def _phase_focus_puzzles(
         phase for phase in (phase_stats or [])
         if phase.get("key") in {"opening", "middlegame", "endgame"}
         and phase.get("accuracy_percent") is not None
-        and int(phase.get("moves_evaluated") or 0) >= 5
+        and int(phase.get("moves_evaluated") or 0) >= MIN_PHASE_MOVES
+        and int(phase.get("games_count") or 0) >= MIN_PHASE_GAMES
     ]
     reliable.sort(key=lambda phase: (float(phase["accuracy_percent"]), phase["key"]))
     metadata = {
         "enabled": False,
         "reason": "insufficient_history" if not reliable else "no_phase_slots",
-        "min_evaluated_moves": 5,
+        "min_evaluated_moves": MIN_PHASE_MOVES,
+        "min_games": MIN_PHASE_GAMES,
         "max_share": 0.20,
         "explanation": (
-            "Для учёта этапа нужно не менее 5 оценённых ходов."
+            "Для учёта этапа нужно не менее 5 оценённых ходов в 2 партиях."
             if not reliable else
             "В этом наборе слишком мало мест, чтобы выделить отдельную квоту для этапа."
         ),
@@ -95,6 +97,15 @@ def _phase_focus_puzzles(
             (preferred if puzzle_matches_difficulty(puzzle, difficulty) else other).append(puzzle)
         random.shuffle(preferred)
         random.shuffle(other)
+        # В рамках подходящей сложности отдаём приоритет причинам ошибок
+        # именно этого этапа. Затем идут обычные упражнения по его теме.
+        focus = phase.get("focus_topics") or []
+        def priority(puzzle):
+            slug = primary_course_topic_for_puzzle(puzzle)
+            return len(focus) - focus.index(slug) if slug in focus else 0
+        if focus:
+            preferred.sort(key=priority)
+            other.sort(key=priority)
         phase_pools.append(other + preferred)
 
     selected_ids: set[str] = set()
@@ -155,47 +166,20 @@ def _phase_focus_puzzles(
 
 
 def rank_topic_profile(topics: list[dict]) -> tuple[list[dict], list[dict]]:
-    """Выбирает нижние 3 и верхние 3 темы среди реально пройденных.
-
-    Тема без попыток (observed=False) не может считаться ни слабой, ни
-    сильной: по ней ещё нет данных. Поэтому в weak_topics/strong_topics
-    попадают только темы с attempts > 0. При нулевом прогрессе оба списка
-    пусты - иначе витрина/админка показывала бы «слабые: пешка, конь, слон»
-    у пользователя без единой попытки.
-    """
-    enriched = []
-    for index, topic in enumerate(topics):
-        item = dict(topic)
-        attempts = int(item.get("attempts") or 0)
-        accuracy = item.get("accuracy")
-        rank_accuracy = float(accuracy) if attempts > 0 and accuracy is not None else 50.0
-        item["rank_accuracy"] = rank_accuracy
-        item["observed"] = attempts > 0
-        item["_order"] = index
-        enriched.append(item)
-
-    observed = [item for item in enriched if item["observed"]]
-
-    weak = sorted(
-        observed,
-        key=lambda x: (x["rank_accuracy"], -int(x.get("attempts") or 0), x["_order"]),
-    )[:3]
-
-    weak_slugs = {item["slug"] for item in weak}
-    strong = sorted(
-        (item for item in observed if item["slug"] not in weak_slugs),
-        key=lambda x: (-x["rank_accuracy"], -int(x.get("attempts") or 0), x["_order"]),
-    )[:3]
-
-    def public(items: Iterable[dict]) -> list[dict]:
-        result = []
-        for item in items:
-            copy = dict(item)
-            copy.pop("_order", None)
-            result.append(copy)
-        return result
-
-    return public(weak), public(strong)
+    """Ранжируем только подтверждённые темы, нормальные результаты остаются нейтральными."""
+    weak, strong = [], []
+    for topic in topics:
+        attempts = int(topic.get("attempts") or 0)
+        accuracy = topic.get("accuracy")
+        level = strength(accuracy, attempts >= MIN_ATTEMPTS)
+        item = dict(topic, strength_level=level, rank_accuracy=accuracy, observed=attempts > 0)
+        if level in WEAK:
+            weak.append(item)
+        elif level in STRONG:
+            strong.append(item)
+    weak.sort(key=lambda t: (t["rank_accuracy"], -t["attempts"]))
+    strong.sort(key=lambda t: (-t["rank_accuracy"], -t["attempts"]))
+    return weak[:3], strong[:3]
 
 
 def _take_round_robin(

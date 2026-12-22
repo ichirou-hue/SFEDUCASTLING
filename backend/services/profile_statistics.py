@@ -12,6 +12,7 @@ from sqlalchemy.orm import selectinload
 
 from backend.analysis.win_probability import win_percent
 from backend.models.game import Game
+from backend.services.game_mistakes import classify_game_mistake_topic
 from backend.models.game_review import GameReview
 from backend.models.rating_history import RatingHistory
 from backend.models.tournament_match import TournamentMatch
@@ -39,18 +40,19 @@ class Match:
     saved: tuple = ()
 
     @classmethod
-    def from_row(cls, row, uid):
+    def from_row(cls, row, uid, header_only=False):
         if isinstance(row, TournamentMatch):
             return cls("tournament", row.version, row.created_at, row.result, row.elo, "w", row.moves)
         meta = row.meta or {}
         if row.engine == "pvp":
-            white = meta["white_user_id"] == uid
+            white = meta.get("white_user_id") == uid
             elo = meta.get("black_elo" if white else "white_elo")
         else:
             white, elo = row.white == "player", row.elo
         start = meta.get("start_fen")
+        moves = () if header_only else tuple(row.moves)
         return cls(row.engine, row.id, row.created_at, row.result, elo, "w" if white else "b",
-                   [m.uci for m in row.moves], start if start != chess.STARTING_FEN else None, tuple(row.moves))
+                   [m.uci for m in moves], start if start != chess.STARTING_FEN else None, moves)
 
     def keys(self):
         # Двусторонний отчёт доступен обоим игрокам независимо от заказавшей стороны.
@@ -118,7 +120,8 @@ def saved_scores(match, board):
             probabilities.append(win_percent(m.ev_before) if measure else 50.0)
         probabilities.append(win_percent(m.ev_after) if measure else 50.0)
         accuracy, grade, decided = measure or (None, None, False)
-        plies.append(dict(fen=m.fen, fen_after=board.fen(), by_player=(m.turn == match.color),
+        plies.append(dict(uci=m.uci, mate=(m.eval_raw or {}).get("mate") if measure else None,
+                          fen=m.fen, fen_after=board.fen(), by_player=(m.turn == match.color),
                           eval_cp=m.ev_after if measure else None, accuracy=accuracy,
                           classification=grade, decided=decided))
     for i, p in enumerate(plies):
@@ -143,18 +146,43 @@ def score(match, reports):
     else:
         plies, accuracy = [], None
         for uci in match.moves:
+            plies.append(dict(fen=board.fen(), by_player=board.turn == (match.color == "w"), accuracy=None))
             board.push_uci(uci)
-    values = {key: [] for key in MINIMUM}
+    phases = {}
+    review_topics = []
     brilliant = 0
     for i, p in enumerate(plies, 1):
-        if not p["by_player"] or p["accuracy"] is None:
+        if not p["by_player"]:
             continue
-        phase = _phase_for_position(p["fen"], i)
-        values[phase].append(p["accuracy"])
-        values["overall"].append(p["accuracy"])
-        brilliant += int(p["classification"] == "brilliant")
+        key = _phase_for_position(p["fen"], i)
+        phase = phases.setdefault(key, dict(total=0, decided=0, values=[], errors={}, topics={}))
+        phase["total"] += 1
+        if p["accuracy"] is None:
+            continue
+        phase["values"].append(p["accuracy"])
+        phase["decided"] += int(bool(p.get("decided")))
+        grade = p["classification"]
+        brilliant += int(grade == "brilliant")
+        if grade in ("inaccuracy", "mistake", "blunder"):
+            phase["errors"][grade] = phase["errors"].get(grade, 0) + 1
+        if grade in ("mistake", "blunder") and p.get("eval_cp") is not None and not p.get("decided"):
+            # Этап сам по себе не доказывает конкретную причину ошибки.
+            slug, _ = classify_game_mistake_topic(p["fen"], p["uci"], p["eval_cp"], p.get("mate"))
+            if slug:
+                review_topics.append([i, slug])
+                phase["topics"][slug] = phase["topics"].get(slug, 0) + 1
     mate = match.result == "wins" and not match.start and board.is_checkmate() and board.turn != (match.color == "w")
-    return moves, mate, values, accuracy, brilliant
+    return dict(moves=moves, mate=mate, phases=phases, accuracy=accuracy, brilliant=brilliant,
+                review_topics=review_topics)
+
+
+def evaluate(match, reports):
+    if match.moves:
+        try:
+            return score(match, reports)
+        except (ValueError, KeyError, IndexError):
+            pass
+    return {"invalid": True, "phases": {}}
 
 
 class Statistics:
@@ -171,41 +199,43 @@ class Statistics:
 
     def add_batch(self, matches, reports):
         for match in matches:
-            self.results[match.result] += 1
-            self.modes[match.mode] += 1
-            won = match.result == "wins"
-            if match.created is None:
-                self.undated += 1
-            else:
-                self.chronology.append((match.created, match.number, match.mode, won))
-            if won and match.elo:
-                key = "best_player" if match.mode == "pvp" else "best_bot"
-                self.records[key] = max(self.records[key] or 0, match.elo)
-            if not match.moves:
-                self.invalid += 1
-                continue
-            try:
-                moves, mate, values, accuracy, brilliant = score(match, reports)
-            except (ValueError, KeyError, IndexError):
-                self.invalid += 1
-                continue
-            self.moves += moves
-            if mate:
-                self.records["fastest_mate"] = min(self.records["fastest_mate"] or moves, moves)
-            self.brilliant += brilliant
-            for key, scores in values.items():
-                self.values[key].extend(scores)
-            if not moves:
-                continue
-            if len(values["overall"]) < moves or accuracy is None:
-                self.pending.append({"mode": match.mode, "number": match.number})
-                continue
-            self.analyzed += 1
-            self.records["most_brilliant"] = max(self.records["most_brilliant"] or 0, brilliant)
-            for key, threshold in MINIMUM.items():
-                if len(values[key]) >= threshold:
-                    value = accuracy if key == "overall" else _phase_accuracy(values[key])
-                    self.best[key] = max(self.best[key] or 0, value)
+            self.add_result(match, evaluate(match, reports))
+
+    def add_result(self, match, result):
+        self.results[match.result] += 1
+        self.modes[match.mode] += 1
+        won = match.result == "wins"
+        if match.created is None:
+            self.undated += 1
+        else:
+            self.chronology.append((match.created, match.number, match.mode, won))
+        if won and match.elo:
+            key = "best_player" if match.mode == "pvp" else "best_bot"
+            self.records[key] = max(self.records[key] or 0, match.elo)
+        if result.get("invalid"):
+            self.invalid += 1
+            return
+        moves, mate = result["moves"], result["mate"]
+        accuracy, brilliant = result["accuracy"], result["brilliant"]
+        values = {k: result["phases"].get(k, {}).get("values", []) for k, _ in PHASES}
+        values["overall"] = [v for group in values.values() for v in group]
+        self.moves += moves
+        if mate:
+            self.records["fastest_mate"] = min(self.records["fastest_mate"] or moves, moves)
+        self.brilliant += brilliant
+        for key, scores in values.items():
+            self.values[key].extend(scores)
+        if not moves:
+            return
+        if len(values["overall"]) < moves or accuracy is None:
+            self.pending.append({"mode": match.mode, "number": match.number})
+            return
+        self.analyzed += 1
+        self.records["most_brilliant"] = max(self.records["most_brilliant"] or 0, brilliant)
+        for key, threshold in MINIMUM.items():
+            if len(values[key]) >= threshold:
+                value = accuracy if key == "overall" else _phase_accuracy(values[key])
+                self.best[key] = max(self.best[key] or 0, value)
 
     def summary(self):
         total = sum(self.results.values())
@@ -234,27 +264,14 @@ async def statistics(db: AsyncSession, user, mode: Mode, period: Period):
         day = local_today() - timedelta(days=int(period) - 1)
         since = datetime.combine(day, time.min, LOCAL_TZ).astimezone(UTC).replace(tzinfo=None)
     summary = Statistics()
-    for tournament in (False, True):
-        if mode != "all" and (mode == "tournament") != tournament:
+    from backend.services.skill_metrics import player_history
+
+    for match, result in await player_history(db, user.id):
+        if mode != "all" and match.mode != mode:
             continue
-        model = TournamentMatch if tournament else Game
-        pk = TournamentMatch.version if tournament else Game.id
-        stmt = source_query(user.id, tournament)
-        if mode not in ("all", "tournament"):
-            stmt = stmt.where(Game.engine == mode)
-        if since:
-            stmt = stmt.where(model.created_at >= since)
-        cursor = -1
-        while True:
-            rows = list(await db.scalars(stmt.where(pk > cursor).order_by(pk).limit(64)))
-            if not rows:
-                break
-            matches = [Match.from_row(row, user.id) for row in rows]
-            reports = await reports_for(db, matches)
-            await run_in_threadpool(summary.add_batch, matches, reports)
-            cursor = matches[-1].number
-            if len(rows) < 64:
-                break
+        if since and (match.created is None or match.created < since):
+            continue
+        summary.add_result(match, result)
     peak = await db.scalar(select(func.max(RatingHistory.rating)).where(RatingHistory.user_id == user.id))
     return {**summary.summary(), "rating": user.elo,
             "peak": max((v for v in (peak, user.elo) if v is not None), default=None)}

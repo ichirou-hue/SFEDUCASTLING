@@ -4,18 +4,17 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
-from sqlalchemy.orm import selectinload
 
 from backend.api_gateway.dependecies import get_current_user
 from backend.db.session import get_db
-from backend.models.game import Game
 from backend.models.rating_history import RatingHistory
 from backend.models.puzzle_attempt import PuzzleAttempt
 from backend.models.user_activity_day import UserActivityDay
-from backend.services.achievements import played_game
 from backend.services.local_time import LOCAL_TZ, to_local_date
 from backend.services.parent_report import build_report
-from backend.services.phase_accuracy import build_phase_accuracy
+from backend.services.phase_accuracy import PHASES
+from backend.services.skill_metrics import compare_periods, player_history
+from backend.services.skill_levels import WEAK
 
 router = APIRouter()
 
@@ -60,29 +59,26 @@ async def report(days: Literal["7", "30"] = "7", user=Depends(get_current_user),
     now = datetime.now(LOCAL_TZ)
     start = now.date() - timedelta(days=int(days) - 1)
     since = datetime.combine(start, time.min, LOCAL_TZ).astimezone(UTC).replace(tzinfo=None)
-    games = list(
-        await db.scalars(
-            select(Game).options(selectinload(Game.moves)).where(played_game(user.id), Game.created_at >= since)
-        )
-    )
-    phases = build_phase_accuracy([g for g in games if g.engine != "pvp"])["phases"]
+    history = await player_history(db, user.id)
+    period = compare_periods(history, int(days), now.date())
+    labels = dict(PHASES)
     phase_report = {
-        p["label"]: p["accuracy_percent"]
-        for p in phases
-        if p["moves_scored"] >= 3 and p["accuracy_percent"] is not None
+        labels[p["key"]]: p["current"] for p in period["phases"] if p["current"] is not None
     }
 
     def local(dt):
         return datetime.combine(to_local_date(dt), time.min)
 
     rows = []
-    for game in games:
-        white = game.meta.get("white_user_id") == user.id if game.engine == "pvp" else game.white == "player"
+    for match, _ in history:
+        if match.created is None or match.created < since:
+            continue
+        white = match.color == "w"
         rows.append(
             SimpleNamespace(
-                id=game.id,
-                result=game.result,
-                created_at=local(game.created_at),
+                id=match.number,
+                result=match.outcome,
+                created_at=local(match.created),
                 white="player" if white else "other",
                 black="other" if white else "player",
             )
@@ -98,4 +94,9 @@ async def report(days: Literal["7", "30"] = "7", user=Depends(get_current_user),
             select(UserActivityDay).where(UserActivityDay.user_id == user.id, UserActivityDay.activity_date >= start)
         )
     )
-    return build_report(rows, attempts, activity, phase_report, {}, now=now, days=int(days))
+    result = build_report(rows, attempts, activity, phase_report, {}, now=now, days=int(days))
+    weak_phases = [p for p in period["phases"] if p["current_level"] in WEAK]
+    result["weakest_phase"] = (
+        labels[min(weak_phases, key=lambda p: p["current"])["key"]] if weak_phases else None
+    )
+    return result
