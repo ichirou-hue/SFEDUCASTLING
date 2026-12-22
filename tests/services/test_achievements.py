@@ -1,78 +1,68 @@
 """Тесты для системы достижений (evaluate, collect_stats, каталог).
 
 Проверяет:
-- evaluate на граничных значениях (0/1/10/100)
+- evaluate на граничных значениях для каждой цели каталога
+- каталог: уникальные коды, валидные категории/тиры/иконки/ключи прогресса
+- longest_consecutive_streak — серия дней подряд
 - collect_stats не падает на пустом пользователе
 - повторный вызов не дублирует строки в user_achievements
-- каталог без дубликатов code
 """
 
-import pytest
+import asyncio
+from datetime import date
 from unittest.mock import AsyncMock, MagicMock
 
-from backend.services.achievements import ACHIEVEMENTS, evaluate, collect_stats
+import pytest
+
+from backend.services.achievements import (
+    ACHIEVEMENTS,
+    CATEGORIES,
+    STAT_KEYS,
+    TIERS,
+    achievement_progress,
+    collect_stats,
+    evaluate,
+    longest_consecutive_streak,
+)
 
 
 def _stats(**overrides):
-    base = {
-        "wins": 0,
-        "games": 0,
-        "solved_puzzles": 0,
-        "puzzle_streak": 0,
-        "clean_maia_wins": 0,
-        "training_solved": 0,
-        "days_active": 0,
-        "maia_best": 0,
-    }
+    base = {key: 0 for key in STAT_KEYS}
     base.update(overrides)
     return base
 
 
-# ── evaluate на границах ──────────────────────────────────────────────────
+# ── evaluate на границах каждой цели ──────────────────────────────────────
 
-def test_evaluate_boundary_first_win():
-    assert "first_win" not in evaluate(_stats(wins=0))
-    assert "first_win" in evaluate(_stats(wins=1))
-
-
-def test_evaluate_boundary_ten_wins():
-    assert "ten_wins" not in evaluate(_stats(wins=9))
-    assert "ten_wins" in evaluate(_stats(wins=10))
-
-
-def test_evaluate_boundary_hundred_games():
-    assert "hundred_games" not in evaluate(_stats(games=99))
-    assert "hundred_games" in evaluate(_stats(games=100))
-
-
-def test_evaluate_boundary_puzzle_10():
-    assert "puzzle_10" not in evaluate(_stats(solved_puzzles=9))
-    assert "puzzle_10" in evaluate(_stats(solved_puzzles=10))
-
-
-def test_evaluate_boundary_puzzle_streak_7():
-    assert "puzzle_streak_7" not in evaluate(_stats(puzzle_streak=6))
-    assert "puzzle_streak_7" in evaluate(_stats(puzzle_streak=7))
+BOUNDARIES = [
+    ("first_win", "wins", 1),
+    ("ten_wins", "wins", 10),
+    ("fifty_wins", "wins", 50),
+    ("hundred_wins", "wins", 100),
+    ("hundred_games", "games", 100),
+    ("marathon", "games", 500),
+    ("clean_maia_1200", "maia_best", 1200),
+    ("puzzle_10", "solved_puzzles", 10),
+    ("puzzle_50", "solved_puzzles", 50),
+    ("puzzle_100", "solved_puzzles", 100),
+    ("training_10", "training_solved", 10),
+    ("module_master", "training_solved", 50),
+    ("training_100", "training_solved", 100),
+    ("veteran", "days_active", 7),
+    ("days_active_30", "days_active", 30),
+    ("puzzle_streak_7", "activity_streak", 7),
+    ("streak_30", "activity_streak", 30),
+]
 
 
-def test_evaluate_boundary_clean_maia_1200():
-    # чистая победа над Maia с Elo >= 1200
-    assert "clean_maia_1200" not in evaluate(_stats(clean_maia_wins=1, maia_best=1199))
-    assert "clean_maia_1200" not in evaluate(_stats(clean_maia_wins=0, maia_best=1200))
-    assert "clean_maia_1200" in evaluate(_stats(clean_maia_wins=1, maia_best=1200))
+@pytest.mark.parametrize("code,key,target", BOUNDARIES)
+def test_evaluate_boundary(code, key, target):
+    assert code not in evaluate(_stats(**{key: target - 1}))
+    assert code in evaluate(_stats(**{key: target}))
+    assert code in evaluate(_stats(**{key: target + 5}))
 
 
-def test_evaluate_boundary_module_master():
-    assert "module_master" not in evaluate(_stats(training_solved=49))
-    assert "module_master" in evaluate(_stats(training_solved=50))
-
-
-def test_evaluate_boundary_veteran():
-    assert "veteran" not in evaluate(_stats(days_active=6))
-    assert "veteran" in evaluate(_stats(days_active=7))
-
-
-# ── каталог без дублей ────────────────────────────────────────────────────
+# ── каталог ───────────────────────────────────────────────────────────────
 
 def test_achievement_codes_unique():
     codes = [ach["code"] for ach in ACHIEVEMENTS]
@@ -80,12 +70,30 @@ def test_achievement_codes_unique():
 
 
 def test_expected_codes_present():
-    expected = {
-        "first_win", "ten_wins", "hundred_games", "puzzle_10",
-        "puzzle_streak_7", "clean_maia_1200", "module_master", "veteran",
-    }
+    expected = {code for code, _key, _target in BOUNDARIES}
     catalog_codes = {ach["code"] for ach in ACHIEVEMENTS}
     assert expected.issubset(catalog_codes), f"Отсутствуют: {expected - catalog_codes}"
+
+
+def test_catalog_fields_valid():
+    for ach in ACHIEVEMENTS:
+        code = ach["code"]
+        assert ach["title"], f"{code}: пустой title"
+        assert ach["description"], f"{code}: пустое description"
+        assert ach["category"] in CATEGORIES, f"{code}: неизвестная категория {ach['category']}"
+        assert ach["tier"] in TIERS, f"{code}: неизвестный тир {ach['tier']}"
+        assert ach["icon"], f"{code}: пустая иконка"
+        assert ach["progress_key"] in STAT_KEYS, f"{code}: неизвестный ключ {ach['progress_key']}"
+        assert isinstance(ach["target"], int) and ach["target"] > 0, f"{code}: цель должна быть > 0"
+
+
+def test_all_boundaries_match_catalog():
+    """Каждая цель из BOUNDARIES совпадает с progress_key/target в каталоге."""
+    by_code = {ach["code"]: ach for ach in ACHIEVEMENTS}
+    for code, key, target in BOUNDARIES:
+        ach = by_code[code]
+        assert ach["progress_key"] == key
+        assert ach["target"] == target
 
 
 # ── все коды evaluate существуют в каталоге ───────────────────────────────
@@ -93,23 +101,47 @@ def test_expected_codes_present():
 def test_evaluate_codes_are_in_catalog():
     """Все коды, которые может вернуть evaluate, есть в ACHIEVEMENTS."""
     catalog_codes = {ach["code"] for ach in ACHIEVEMENTS}
-    scenarios = [
-        _stats(wins=0),
-        _stats(wins=1),
-        _stats(wins=10),
-        _stats(games=100),
-        _stats(solved_puzzles=10),
-        _stats(puzzle_streak=7),
-        _stats(clean_maia_wins=1, maia_best=1200),
-        _stats(training_solved=50),
-        _stats(days_active=7),
-    ]
-    all_evaluated = set()
-    for s in scenarios:
-        for code in evaluate(s):
-            all_evaluated.add(code)
-    missing = all_evaluated - catalog_codes
-    assert not missing, f"Коды evaluate отсутствуют в каталоге: {missing}"
+    huge = _stats(
+        wins=1000,
+        games=1000,
+        clean_maia_wins=100,
+        maia_best=2000,
+        solved_puzzles=1000,
+        training_solved=1000,
+        days_active=1000,
+        activity_streak=1000,
+    )
+    assert set(evaluate(huge)) == catalog_codes
+    assert set(evaluate(_stats())) == set()
+
+
+# ── прогресс ──────────────────────────────────────────────────────────────
+
+def test_achievement_progress_caps_at_target():
+    ach = {"progress_key": "wins", "target": 10}
+    assert achievement_progress(ach, _stats(wins=3)) == 3
+    assert achievement_progress(ach, _stats(wins=25)) == 10
+    assert achievement_progress(ach, {}) == 0
+
+
+# ── серия дней подряд ─────────────────────────────────────────────────────
+
+def test_longest_consecutive_streak_empty():
+    assert longest_consecutive_streak([]) == 0
+
+
+def test_longest_consecutive_streak_single_day():
+    assert longest_consecutive_streak([date(2026, 1, 1)]) == 1
+
+
+def test_longest_consecutive_streak_gap_resets():
+    days = [date(2026, 1, 1), date(2026, 1, 2), date(2026, 1, 4), date(2026, 1, 5), date(2026, 1, 6)]
+    assert longest_consecutive_streak(days) == 3
+
+
+def test_longest_consecutive_streak_unsorted_and_duplicates():
+    days = [date(2026, 1, 3), date(2026, 1, 1), date(2026, 1, 2), date(2026, 1, 2)]
+    assert longest_consecutive_streak(days) == 3
 
 
 # ── collect_stats не падает на пустом пользователе ────────────────────────
@@ -118,18 +150,13 @@ def test_collect_stats_empty_user():
     """collect_stats не падает на пустом пользователе (все нули)."""
     mock_db = AsyncMock()
     mock_db.scalar.return_value = 0
-
-    # collect_stats — async, запускаем в event loop
-    import asyncio
+    scalars_result = MagicMock()
+    scalars_result.all.return_value = []
+    mock_db.scalars.return_value = scalars_result
 
     stats = asyncio.run(collect_stats(mock_db, 1))
-    assert stats["wins"] == 0
-    assert stats["games"] == 0
-    assert stats["solved_puzzles"] == 0
-    assert stats["puzzle_streak"] == 0
-    assert stats["clean_maia_wins"] == 0
-    assert stats["training_solved"] == 0
-    assert stats["days_active"] == 0
+    for key in STAT_KEYS:
+        assert stats[key] == 0, f"{key} должен быть 0 на пустом пользователе"
 
 
 # ── повторный вызов не дублирует строки ───────────────────────────────────
@@ -144,8 +171,9 @@ def test_no_duplicate_rows():
     # collect_stats на пустом пользователе (все нули) не падает.
     mock_db = AsyncMock()
     mock_db.scalar.return_value = 0
-
-    import asyncio
+    scalars_result = MagicMock()
+    scalars_result.all.return_value = []
+    mock_db.scalars.return_value = scalars_result
 
     empty_stats = asyncio.run(collect_stats(mock_db, 1))
     new_codes_empty = evaluate(empty_stats)
@@ -154,4 +182,5 @@ def test_no_duplicate_rows():
 
 if __name__ == "__main__":
     import sys
+
     sys.exit(pytest.main([__file__, "-v"]))

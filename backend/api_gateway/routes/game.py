@@ -43,7 +43,6 @@ from backend.models.game_hint import (
 from backend.models.user import User
 from backend.services.game_recorder import record_game
 from backend.services.game_review import EngineUnavailable
-from backend.services.review_cache import review_game_cached
 from backend.services.gigacoin_service import (
     MAIA_DRAW_COINS,
     MAIA_FAIR_GAP,
@@ -54,6 +53,8 @@ from backend.services.gigacoin_service import (
     maia_loss_penalty,
     maia_win_reward,
 )
+from backend.services.review_cache import review_game_cached
+
 router = APIRouter(tags=["game"])
 
 
@@ -1110,10 +1111,11 @@ async def review_finished_game(
     Оценивается позиция после каждого полухода (для истории с подписями),
     а точность и классификация считаются только по ходам игрока. Звёзды
     ограничены результатом: победа - до 3, ничья - до 2, поражение - до 1.
-    При промахе кэша движок работает в пуле потоков: разбор
-    партии на 60 ходов занимает до 40 секунд, и фронтенд показывает
-    индикатор ожидания. С ``both_sides`` оба отчёта строятся за один
-    проход движка.
+    При промахе кэша движок работает в пуле потоков: на позицию даётся
+    до 300 мс, а для длинных партий время на ход ужимается под общий
+    бюджет разбора ~24 секунды (см. search_time_for_game; партии длиннее
+    ~160 полуходов упираются в пол 150 мс и считаются дольше). С
+    ``both_sides`` оба отчёта строятся за один проход движка.
     """
     if not req.moves:
         raise HTTPException(status_code=400, detail="Нет ходов для разбора")

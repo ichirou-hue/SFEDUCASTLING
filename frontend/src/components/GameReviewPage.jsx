@@ -4,20 +4,40 @@ import { Chess } from "chess.js";
 import { Link, useParams } from "react-router-dom";
 import {
   requestPvpApi as api,
+  fetchExplainMove,
   fetchLocalGameHistory,
   fetchGameMistakes,
+  fetchReviewOpeningForGame,
   submitGameMistakeAttempt,
   evaluateMistakeMove,
   getAccessToken,
   getStoredUser,
   reviewGame,
+  reviewOpening,
 } from "../api.js";
 import copyText from "../clipboard.js";
 import { getLocalBotGames } from "../localBotGames.js";
 import { playMoveSound } from "../moveSound.js";
 import { buildPgn } from "../pgn.js";
-import { formatEval, gradeKeyFor, reviewStageText } from "../reviewEval.js";
+import { formatEval, gradeKeyFor, reviewStageText, reviewStepMs } from "../reviewEval.js";
+import {
+  coachPositionKey,
+  deviationNotice,
+  moveTheoryTag,
+  openingSummaryMessage,
+  theoryByPly,
+} from "../reviewOpening.js";
 import MiniBoard from "./MiniBoard.jsx";
+import MoveGradeBadge from "./MoveGradeBadge.jsx";
+import {
+  CoachLog,
+  OpeningChip,
+  OpeningTab,
+  ReviewTabs,
+  TheoryHint,
+  tabButtonId,
+  tabPanelId,
+} from "./ReviewOpening.jsx";
 import "./GameReviewPage.css";
 
 const GRADES = {
@@ -40,9 +60,14 @@ function parsePgn(source) {
 const STANDARD_START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w";
 const startsFromStandardPosition = (fen) => (fen || "").startsWith(STANDARD_START);
 
-// Шаг автопрокрутки во время разбора: заметно быстрее обычного повтора,
-// чтобы партия успевала пройтись по доске, пока Stockfish считает.
-const REVIEW_STEP_MS = 320;
+// Сервер разбирает партию в общем бюджете времени (см.
+// backend/analysis/engine_eval.py: TOTAL_REVIEW_BUDGET_MS), поэтому
+// автопрокрутка во время разбора идёт тем же темпом - см. reviewStepMs
+// в reviewEval.js.
+
+// Длительность переезда фигур при смене хода: при воспроизведении доска
+// должна двигаться в реальном времени, а не перескакивать скачком.
+const REVIEW_BOARD_ANIMATION_MS = 250;
 
 function fromServerGame(saved) {
   let chess;
@@ -60,6 +85,11 @@ function fromServerGame(saved) {
     engine: saved.engine || "maia3", opponent: saved.opponent || null,
     white: saved.white || null, black: saved.black || null,
   };
+}
+
+function serverGameId(id) {
+  const value = String(id ?? "");
+  return value.startsWith("server-") ? value.slice("server-".length) : null;
 }
 
 function moveSignature(game) {
@@ -338,6 +368,17 @@ export default function GameReviewPage() {
   const [savedGameId, setSavedGameId] = useState(null);
   const [serverPending, setServerPending] = useState(false);
   const practiceRequestRef = useRef(0);
+  const [openingLayer, setOpeningLayer] = useState(null);
+  const [openingLoading, setOpeningLoading] = useState(false);
+  const [reviewTab, setReviewTab] = useState("moves");
+  const [coachMessages, setCoachMessages] = useState([]);
+  const [explainingKey, setExplainingKey] = useState(null);
+  const [explainedPlies, setExplainedPlies] = useState(() => new Set());
+  const coachSeenRef = useRef(new Set());
+  const coachIdRef = useRef(0);
+  const layerTokenRef = useRef(0);
+  const theoryMap = useMemo(() => theoryByPly(openingLayer), [openingLayer]);
+  const explaining = selected >= 0 && explainingKey === selected;
 
   const [kind,filter] = useState("all");
   const [cursor,page] = useState("");
@@ -382,7 +423,13 @@ export default function GameReviewPage() {
     let active = true;
     let game;
     try { game = parsePgn(selectedGame.pgn); }
-    catch (cause) { setError(cause.message || "Не удалось прочитать партию."); return; }
+    catch (cause) {
+      const raw = String(cause?.message || "");
+      setError(raw.startsWith("Invalid move in PGN")
+        ? "Не удалось разобрать партию: в PGN есть некорректный ход."
+        : raw || "Не удалось прочитать партию.");
+      return;
+    }
     setParsed(game);
     setSelected(-1);
     // Разбор не должен прокручивать партию: пока Stockfish считает оценки,
@@ -462,13 +509,73 @@ export default function GameReviewPage() {
     return () => { active = false; clearTimeout(timer); };
   }, [detail, selectedGame]);
 
+  // Дебютный слой: теория, отклонение и продолжения. Грузится отдельно и
+  // не блокирует разбор — без него страница работает как раньше.
+  useEffect(() => {
+    layerTokenRef.current += 1;
+    setOpeningLayer(null);
+    setOpeningLoading(false);
+    setCoachMessages([]);
+    setReviewTab("moves");
+    setExplainingKey(null);
+    setExplainedPlies(new Set());
+    coachSeenRef.current = new Set();
+    coachIdRef.current = 0;
+    if (!detail || !parsed) return undefined;
+
+    let active = true;
+    setOpeningLoading(true);
+    const startFen = startsFromStandardPosition(parsed.startFen) ? null : parsed.startFen;
+    const serverId = serverGameId(selectedGame?.id);
+    const request = serverId && getAccessToken()
+      ? fetchReviewOpeningForGame(serverId, true).catch(() => reviewOpening(parsed.moves, startFen, true))
+      : reviewOpening(parsed.moves, startFen, true);
+    request
+      .then((data) => { if (active) setOpeningLayer(data || null); })
+      .catch(() => { if (active) setOpeningLayer(null); })
+      .finally(() => { if (active) setOpeningLoading(false); });
+    return () => { active = false; };
+  }, [detail, parsed, selectedGame?.id]);
+
+  // Первое сообщение тренера: название дебюта и итог дебютной фазы.
+  useEffect(() => {
+    if (!openingLayer) return;
+    const text = openingSummaryMessage(openingLayer);
+    if (!text) return;
+    setCoachMessages((list) => (
+      list.some((message) => message.kind === "summary")
+        ? list
+        : [{ id: "summary", kind: "summary", text }, ...list]
+    ));
+  }, [openingLayer]);
+
+  // Комментарий к выбранному ходу — один раз на позицию (дебют + FEN).
+  // Пока идёт автопрокрутка разбора, ходы перебираются сами — тренер
+  // молчит, иначе лента заполнилась бы до того, как пользователь начал.
+  useEffect(() => {
+    if (!openingLayer?.available || selected < 0 || reviewing) return;
+    const entry = theoryMap.get(selected + 1);
+    if (!entry) return;
+    const key = coachPositionKey(openingLayer, entry);
+    if (!key || coachSeenRef.current.has(key)) return;
+    const text = entry.comment
+      || (entry.is_deviation ? deviationNotice(openingLayer) : `${entry.move_no}. ${entry.san} — ход теории.`);
+    if (!text) return;
+    coachSeenRef.current.add(key);
+    coachIdRef.current += 1;
+    const id = `coach-${coachIdRef.current}`;
+    const kind = entry.is_deviation ? "deviation" : entry.in_book ? "theory" : "note";
+    setCoachMessages((list) => [...list, { id, kind, text }]);
+  }, [openingLayer, reviewing, selected, theoryMap]);
+
   // Автопрокрутка на время разбора: доходим до последнего хода и просто
   // останавливаемся - запрос может всё ещё выполняться.
   useEffect(() => {
     if (!reviewing || !parsed) return undefined;
     const last = parsed.moves.length - 1;
     if (selected >= last) return undefined;
-    const timer = setTimeout(() => setSelected((current) => Math.min(last, current + 1)), REVIEW_STEP_MS);
+    const step = reviewStepMs(parsed.moves.length);
+    const timer = setTimeout(() => setSelected((current) => Math.min(last, current + 1)), step);
     return () => clearTimeout(timer);
   }, [reviewing, parsed, selected]);
 
@@ -504,6 +611,11 @@ export default function GameReviewPage() {
   const currentAnalysis = selected >= 0 ? analysisPlies[selected] : null;
   const currentEval = currentAnalysis?.eval_cp ?? null;
   const stage = reviewStageText(reviewing, busy, Boolean(report));
+  const currentTheory = selected >= 0 ? theoryMap.get(selected + 1) : null;
+  const theoryNotice = openingLayer?.available ? deviationNotice(openingLayer) : "";
+  const currentMoveLabel = selected >= 0 && plies[selected]
+    ? `Ход ${plies[selected].move_no}${selected % 2 ? "..." : "."} ${plies[selected].san}`
+    : "Ход не выбран";
 
   function navigateTo(index) {
     setReviewing(false);
@@ -539,6 +651,43 @@ export default function GameReviewPage() {
   function saveReviewPgn() {
     downloadPgn(`game-${selectedGame?.id || "review"}.pgn`, reviewPgnText());
     setPgnNotice("Файл PGN сохранён");
+  }
+
+  async function explainSelectedMove() {
+    if (selected < 0 || !parsed?.moves?.[selected]) return;
+    setReviewTab("coach");
+    if (explainedPlies.has(selected) || explainingKey === selected) return;
+    const ply = plies[selected];
+    const selectedAtRequest = selected;
+    const moveLabel = currentMoveLabel;
+    const token = layerTokenRef.current;
+    setExplainingKey(selectedAtRequest);
+    try {
+      const data = await fetchExplainMove(ply.fen, parsed.moves[selected]);
+      if (token !== layerTokenRef.current) return;
+      const ok = Boolean(data?.ok && data.explanation);
+      coachIdRef.current += 1;
+      const id = `explain-${coachIdRef.current}`;
+      const text = ok ? data.explanation : (data?.error || "Тренер не смог объяснить этот ход.");
+      // Подпись хода хранится в самом сообщении: пока шёл запрос,
+      // пользователь мог перейти к другому ходу.
+      if (ok) setExplainedPlies((prev) => new Set(prev).add(selectedAtRequest));
+      setCoachMessages((list) => [...list, { id, kind: "explain", moveLabel, text }]);
+    } catch {
+      if (token !== layerTokenRef.current) return;
+      coachIdRef.current += 1;
+      const id = `explain-${coachIdRef.current}`;
+      setCoachMessages((list) => [...list, {
+        id,
+        kind: "explain",
+        moveLabel,
+        text: "Не удалось получить объяснение: сервер недоступен.",
+      }]);
+    } finally {
+      if (token === layerTokenRef.current) {
+        setExplainingKey((current) => (current === selectedAtRequest ? null : current));
+      }
+    }
   }
 
   function startPractice() {
@@ -611,6 +760,22 @@ export default function GameReviewPage() {
     {next && <div className="club"><button disabled={loadingArchive} onClick={()=>page(next)}>Показать ещё</button></div>}
   </main>;
 
+  const boardWidth = Math.min(620, Math.max(250, window.innerWidth - 210));
+  const currentMove = selected >= 0 ? parsed?.moves[selected] : null;
+  const lastMove = !practice && currentMove
+    ? { from: currentMove.slice(0, 2), to: currentMove.slice(2, 4) }
+    : null;
+  const currentGradeKey = selected >= 0 ? gradeKeyFor(plies[selected]) : null;
+  // Метка только для оценённых ходов: «Без оценки Stockfish» на доску
+  // не выносим, чтобы не шуметь поверх позиции. В режиме переигровки
+  // доска показывает позицию ДО хода - там метке не место.
+  const badgeKey = report && !practice && currentGradeKey && currentGradeKey !== "unscored"
+    ? currentGradeKey
+    : null;
+  const badgeLabel = badgeKey
+    ? GRADES[badgeKey]?.[1] || (plies[selected]?.analysis?.decided ? "Позиция решена" : "")
+    : "";
+
   return <main className="review-page review-page--detail">
     <header className="review-heading"><Link className="review-back" to="/review">Все партии</Link>
       <span className="review-kicker">РАЗБОР ПАРТИИ</span><h1>{selectedGame ? resultLabel(selectedGame) : "Загружаем партию"}</h1>
@@ -656,12 +821,24 @@ export default function GameReviewPage() {
           <strong>{currentAnalysis?.mate != null ? formatEval(currentAnalysis) : currentEval == null ? "—" : `${currentEval > 0 ? "+" : ""}${(currentEval / 100).toFixed(1)}`}</strong>
         </div><div className="review-board">
         <MiniBoard fen={practice && selected >= 0 ? plies[selected].fen : current}
-          width={Math.min(620, Math.max(250, window.innerWidth - 210))}
+          width={boardWidth}
           orientation={side === "w" ? "white" : "black"} arePiecesDraggable={practice}
+          lastMove={lastMove}
+          animationDuration={REVIEW_BOARD_ANIMATION_MS}
           arrows={(!practice || hintShown) && selected >= 0 && plies[selected]?.analysis?.best_move
             ? [{ from: plies[selected].analysis.best_move.slice(0, 2), to: plies[selected].analysis.best_move.slice(2, 4) }]
             : []}
-          onPieceDrop={tryPracticeMove} /></div></div>
+          onPieceDrop={tryPracticeMove}>
+          {badgeKey && <MoveGradeBadge
+            key={selected}
+            gradeKey={badgeKey}
+            symbol={GRADES[badgeKey]?.[0] || "…"}
+            label={badgeLabel}
+            square={currentMove?.slice(2, 4)}
+            boardWidth={boardWidth}
+            flipped={side === "b"} />}
+        </MiniBoard></div></div>
+        <OpeningChip layer={openingLayer} totalPlies={plies.length} onOpen={() => setReviewTab("opening")} />
         {selected >= 0 && ["inaccuracy", "mistake", "blunder"].includes(plies[selected]?.classification) &&
           <div className="review-practice">
             <button type="button" onClick={startPractice} disabled={practiceLoading}>
@@ -680,7 +857,13 @@ export default function GameReviewPage() {
             {bestMove && hintShown && <p>Лучший ход: {bestMove.best_move_san} (дальнейшие попытки считаются с подсказкой)</p>}
             {practiceMessage && <p role="status">{practiceMessage}</p>}
           </div>}</div>
-          <div className="review-moves-panel"><h2>Ходы партии</h2>
+          <div className="review-moves-panel">
+          <h2>{reviewTab === "opening" ? "Дебют" : reviewTab === "coach" ? "Тренер" : "Ходы партии"}</h2>
+          <ReviewTabs active={reviewTab} onChange={setReviewTab} coachCount={coachMessages.length} />
+          <div className="review-tab-panels">
+          <div className="review-tab-panel" role="tabpanel"
+            id={tabPanelId("moves")} aria-labelledby={tabButtonId("moves")}
+            hidden={reviewTab !== "moves"}>
           <div className="review-moves">{plies.map((ply, index) => {
             const gradeKey = gradeKeyFor(ply);
             const gradeLabel = GRADES[gradeKey]?.[1]
@@ -691,19 +874,54 @@ export default function GameReviewPage() {
               : ply.analysis?.mate != null
                 ? `M${ply.analysis.mate > 0 ? "+" : ""}${ply.analysis.mate}`
                 : `${engineEval > 0 ? "+" : ""}${(engineEval / 100).toFixed(1)}`;
+            const theoryEntry = theoryMap.get(index + 1);
+            const theoryTag = moveTheoryTag(theoryEntry);
+            const theoryClass = theoryEntry?.is_deviation
+              ? " review-move--deviation"
+              : theoryEntry?.in_book ? " review-move--theory" : "";
+            const theoryA11y = theoryTag
+              ? theoryTag.kind === "theory"
+                ? ", ход теории"
+                : theoryTag.kind === "deviation"
+                  ? ", отклонение от теории"
+                  : ", ход вне книги дебютов"
+              : "";
             return <button type="button" key={index} onClick={() => navigateTo(index)}
-              className={`review-move ${index === selected ? "is-selected" : ""}`}
+              className={`review-move ${index === selected ? "is-selected" : ""}${theoryClass}`}
               title={`${gradeLabel}: ${evalText ?? "нет оценки"}`}
-              aria-label={`${ply.move_no} ${ply.san}, ${gradeLabel}, оценка ${evalText ?? "нет"}`}>
+              aria-label={`${ply.move_no} ${ply.san}, ${gradeLabel}, оценка ${evalText ?? "нет"}${theoryA11y}`}>
               <span className="review-move-copy">
                 <span>{ply.move_no}{ply.turn === "b" ? "..." : "."} {ply.san}</span>
                 <small className="review-move-eval" title="Оценка Stockfish после хода">
                   {evalText == null ? (report ? "Stockfish: —" : "") : `Stockfish ${evalText}`}
                 </small>
+                {theoryTag && <span className={`review-theory-tag review-theory-tag--${theoryTag.kind === "theory" ? "book" : theoryTag.kind}`}>
+                  {theoryTag.kind === "theory" ? "≡ Теория" : theoryTag.label}
+                </span>}
               </span>
               <span className={`review-move-grade review-grade--${gradeKey}`}>{GRADES[gradeKey]?.[0] || "…"} {gradeLabel}</span>
             </button>;
           })}</div>
+          <TheoryHint entry={currentTheory} deviation={openingLayer?.available ? openingLayer.deviation : null}
+            notice={theoryNotice}
+            onExplain={explainSelectedMove} explaining={explaining}
+            explained={selected >= 0 && explainedPlies.has(selected)} />
+          </div>
+          <div className="review-tab-panel" role="tabpanel"
+            id={tabPanelId("opening")} aria-labelledby={tabButtonId("opening")}
+            hidden={reviewTab !== "opening"}>
+            <OpeningTab layer={openingLayer} loading={openingLoading} totalPlies={plies.length} />
+          </div>
+          <div className="review-tab-panel" role="tabpanel"
+            id={tabPanelId("coach")} aria-labelledby={tabButtonId("coach")}
+            hidden={reviewTab !== "coach"}>
+            <CoachLog messages={coachMessages} currentLabel={currentMoveLabel}
+              active={reviewTab === "coach"}
+              onExplain={explainSelectedMove} explaining={explaining}
+              explained={selected >= 0 && explainedPlies.has(selected)}
+              canExplain={selected >= 0 && Boolean(parsed?.moves?.[selected])} />
+          </div>
+          </div>
           <div className="review-navigation"><button type="button" onClick={() => navigateTo(-1)}>Начало</button>
             <button type="button" disabled={selected < 0} onClick={() => navigateTo(selected - 1)}>Назад</button>
             <button type="button" onClick={() => { setReviewing(false); if (selected >= plies.length - 1) setSelected(-1); setPlaying((value) => !value); }}>

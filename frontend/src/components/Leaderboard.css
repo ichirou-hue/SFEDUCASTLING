@@ -1,0 +1,641 @@
+/* Лидерборд на странице /rewards.
+   Светлая тема — в палитре «Достижений» и «Квестов дня», тёмная — в theme.css. */
+
+.leaderboard {
+  display: grid;
+  gap: 18px;
+  padding: 24px;
+  border: 1px solid rgba(42, 101, 81, 0.15);
+  border-radius: 22px;
+  color: #21372d;
+  background:
+    radial-gradient(ellipse at 88% 8%, rgba(196, 224, 212, 0.28), transparent 35%),
+    linear-gradient(145deg, #fff 0%, #fbfdfb 65%, #f5f9f6 100%);
+  box-shadow: 0 12px 34px rgba(25, 52, 43, 0.065);
+  transition: opacity 160ms ease;
+}
+
+/* Во время догрузки фильтров держим старые строки приглушёнными,
+   чтобы список не прыгал от скелетона к данным. */
+.leaderboard.is-refreshing {
+  opacity: 0.65;
+}
+
+/* --- Шапка и фильтры --- */
+
+.leaderboard__header {
+  display: grid;
+  gap: 14px;
+}
+
+.leaderboard__heading {
+  display: grid;
+  gap: 4px;
+}
+
+.leaderboard h2 {
+  margin: 0;
+  color: #21372d;
+  font-size: 23px;
+}
+
+.leaderboard__subtitle {
+  margin: 0;
+  color: #748279;
+  font-size: 13px;
+}
+
+.leaderboard__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.leaderboard-segment {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid rgba(42, 101, 81, 0.16);
+  border-radius: 999px;
+  background: rgba(42, 101, 81, 0.06);
+}
+
+.leaderboard-segment__btn {
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #4a6357;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+  transition:
+    background 160ms ease,
+    color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.leaderboard-segment__btn:hover {
+  background: rgba(255, 255, 255, 0.7);
+  color: #21372d;
+}
+
+.leaderboard-segment__btn.is-active {
+  background: #fff;
+  color: #2e5541;
+  box-shadow:
+    inset 0 0 0 1px rgba(213, 180, 118, 0.65),
+    0 2px 8px rgba(25, 52, 43, 0.12);
+  cursor: default;
+}
+
+.leaderboard-limit {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #6b7a71;
+  font-size: 12px;
+}
+
+.leaderboard-select {
+  padding: 6px 28px 6px 12px;
+  border: 1px solid rgba(42, 101, 81, 0.2);
+  border-radius: 999px;
+  background: #fff
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%234a6357' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    no-repeat right 11px center / 10px 6px;
+  color: #2e5541;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.leaderboard-select:hover {
+  border-color: #d5b476;
+}
+
+.leaderboard-segment__btn:focus-visible,
+.leaderboard-select:focus-visible {
+  outline: 2px solid #d5b476;
+  outline-offset: 2px;
+}
+
+/* --- Служебные состояния --- */
+
+.leaderboard__error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: #a85f3a;
+  font-size: 13px;
+}
+
+.leaderboard__retry {
+  padding: 5px 12px;
+  border: 1px solid rgba(42, 101, 81, 0.25);
+  border-radius: 999px;
+  background: #fff;
+  color: #2e5541;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background 160ms ease;
+}
+
+.leaderboard__retry:hover {
+  border-color: #d5b476;
+  background: #f6efe0;
+}
+
+.leaderboard__retry:focus-visible {
+  outline: 2px solid #d5b476;
+  outline-offset: 2px;
+}
+
+.leaderboard__hint {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px dashed rgba(42, 101, 81, 0.22);
+  border-radius: 10px;
+  color: #6b7a71;
+  font-size: 12px;
+}
+
+.leaderboard__empty {
+  margin: 0;
+  padding: 18px 0;
+  color: #748279;
+  font-size: 13px;
+  text-align: center;
+}
+
+.leaderboard-skeleton {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.leaderboard-skeleton__row {
+  height: 48px;
+  border-radius: 12px;
+  background: linear-gradient(
+    90deg,
+    rgba(42, 101, 81, 0.08) 25%,
+    rgba(42, 101, 81, 0.03) 37%,
+    rgba(42, 101, 81, 0.08) 63%
+  );
+  background-size: 400% 100%;
+  animation: leaderboard-shimmer 1.3s ease infinite;
+}
+
+@keyframes leaderboard-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: 0 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .leaderboard,
+  .leaderboard-skeleton__row,
+  .leaderboard-segment__btn,
+  .leaderboard-podium__card,
+  .leaderboard-row td,
+  .leaderboard-value__bar > span,
+  .leaderboard__retry {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* Текст только для скринридеров (место в карточке подиума). */
+.leaderboard-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* --- Аватары игроков --- */
+
+.leaderboard-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  text-transform: uppercase;
+  user-select: none;
+}
+
+.leaderboard-avatar--lg {
+  width: 52px;
+  height: 52px;
+  font-size: 20px;
+}
+
+/* Тона заданы переменными, чтобы тёмная тема перекрашивала их одним блоком. */
+.leaderboard {
+  --lb-avatar-0-bg: #e7efe4;
+  --lb-avatar-0-fg: #3b6a4f;
+  --lb-avatar-1-bg: #f5ecd9;
+  --lb-avatar-1-fg: #8a6a24;
+  --lb-avatar-2-bg: #e3eef2;
+  --lb-avatar-2-fg: #2e6273;
+  --lb-avatar-3-bg: #f1e6e6;
+  --lb-avatar-3-fg: #8a4b4b;
+  --lb-avatar-4-bg: #ebe7f4;
+  --lb-avatar-4-fg: #5a4b8a;
+  --lb-avatar-5-bg: #e4f0ea;
+  --lb-avatar-5-fg: #2f6f63;
+}
+
+.leaderboard-avatar--0 { background: var(--lb-avatar-0-bg); color: var(--lb-avatar-0-fg); }
+.leaderboard-avatar--1 { background: var(--lb-avatar-1-bg); color: var(--lb-avatar-1-fg); }
+.leaderboard-avatar--2 { background: var(--lb-avatar-2-bg); color: var(--lb-avatar-2-fg); }
+.leaderboard-avatar--3 { background: var(--lb-avatar-3-bg); color: var(--lb-avatar-3-fg); }
+.leaderboard-avatar--4 { background: var(--lb-avatar-4-bg); color: var(--lb-avatar-4-fg); }
+.leaderboard-avatar--5 { background: var(--lb-avatar-5-bg); color: var(--lb-avatar-5-fg); }
+
+/* --- Медали и чип «Вы» --- */
+
+.leaderboard-medal {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  color: #3a2a12;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.leaderboard-medal--gold {
+  border-color: #c9a24a;
+  background: radial-gradient(circle at 30% 25%, #f3dfa8, #c9a24a);
+  box-shadow: 0 3px 12px rgba(201, 162, 74, 0.4);
+}
+
+.leaderboard-medal--silver {
+  border-color: #8f9aa6;
+  background: radial-gradient(circle at 30% 25%, #e8edf2, #8f9aa6);
+  box-shadow: 0 3px 10px rgba(120, 134, 148, 0.3);
+}
+
+.leaderboard-medal--bronze {
+  border-color: #b0794a;
+  background: radial-gradient(circle at 30% 25%, #e3b88d, #b0794a);
+  box-shadow: 0 3px 10px rgba(176, 121, 74, 0.32);
+}
+
+.leaderboard-chip {
+  padding: 2px 7px;
+  border: 1px solid rgba(213, 180, 118, 0.6);
+  border-radius: 999px;
+  background: #f6efe0;
+  color: #7a5a1e;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* --- Подиум: топ-3 --- */
+
+.leaderboard-podium {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Визуальный порядок 2-1-3, в DOM — 1-2-3 (для скринридеров). */
+.leaderboard-podium__card--silver { order: 1; }
+.leaderboard-podium__card--gold { order: 2; }
+.leaderboard-podium__card--bronze { order: 3; }
+
+.leaderboard-podium__card {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 18px 14px 16px;
+  border: 1px solid rgba(42, 101, 81, 0.16);
+  border-radius: 18px;
+  background: #fff;
+  text-align: center;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.leaderboard-podium__card:hover {
+  border-color: rgba(42, 101, 81, 0.3);
+  box-shadow: 0 8px 20px rgba(25, 52, 43, 0.08);
+}
+
+.leaderboard-podium__card.is-me {
+  border-color: #d5b476;
+  box-shadow:
+    inset 0 0 0 1px rgba(213, 180, 118, 0.55),
+    0 8px 20px rgba(201, 162, 74, 0.16);
+}
+
+.leaderboard-podium__card--gold {
+  padding-top: 30px;
+  border-color: rgba(201, 162, 74, 0.65);
+  background: linear-gradient(180deg, #fffaf0, #fff);
+  box-shadow: 0 10px 26px rgba(201, 162, 74, 0.22);
+}
+
+.leaderboard-podium__card--gold .leaderboard-avatar--lg {
+  width: 60px;
+  height: 60px;
+  font-size: 23px;
+}
+
+.leaderboard-podium__avatar {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+}
+
+/* Медаль — маленький бейдж на углу аватара. */
+.leaderboard-podium__avatar .leaderboard-medal {
+  position: absolute;
+  right: -7px;
+  bottom: -5px;
+  width: 23px;
+  height: 23px;
+  font-size: 11px;
+}
+
+.leaderboard-podium__crown {
+  position: absolute;
+  top: 9px;
+  left: 50%;
+  width: 22px;
+  height: 15px;
+  transform: translateX(-50%);
+  color: #c9a24a;
+}
+
+.leaderboard-podium__name {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+  color: #21372d;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.leaderboard-podium__card--gold .leaderboard-podium__name {
+  font-size: 15px;
+}
+
+.leaderboard-podium__value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.leaderboard-podium__value strong {
+  color: #2e5541;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.leaderboard-podium__card--gold .leaderboard-podium__value strong {
+  color: #8a6a24;
+  font-size: 28px;
+}
+
+.leaderboard-podium__unit {
+  color: #748279;
+  font-size: 11px;
+}
+
+/* --- Таблица остальных мест --- */
+
+.leaderboard-table-wrap {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.leaderboard-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 6px;
+  font-size: 13px;
+}
+
+.leaderboard-table thead th {
+  padding: 0 12px 4px;
+  color: #6b7a71;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.leaderboard-table__col-rank,
+.leaderboard-table__rank {
+  width: 68px;
+}
+
+.leaderboard-table__col-value,
+.leaderboard-table__value {
+  text-align: right;
+}
+
+/* Специфичность выше, чем у общего `.leaderboard-table thead th { text-align: left }`. */
+.leaderboard-table thead th.leaderboard-table__col-value {
+  text-align: right;
+}
+
+.leaderboard-row td {
+  padding: 10px 12px;
+  border-top: 1px solid rgba(42, 101, 81, 0.1);
+  border-bottom: 1px solid rgba(42, 101, 81, 0.1);
+  background: #fff;
+  vertical-align: middle;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease;
+}
+
+.leaderboard-row td:first-child {
+  border-left: 1px solid rgba(42, 101, 81, 0.1);
+  border-radius: 12px 0 0 12px;
+}
+
+.leaderboard-row td:last-child {
+  border-right: 1px solid rgba(42, 101, 81, 0.1);
+  border-radius: 0 12px 12px 0;
+}
+
+.leaderboard-row:hover td {
+  background: #f6faf7;
+}
+
+.leaderboard-row--me td {
+  border-color: rgba(213, 180, 118, 0.55);
+  background: #f6efe0;
+}
+
+.leaderboard-row--me td:first-child {
+  box-shadow: inset 3px 0 0 #d5b476;
+}
+
+.leaderboard-row--me:hover td {
+  background: #f6efe0;
+}
+
+.leaderboard-table__rank-num {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  color: #748279;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.leaderboard-player {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.leaderboard-player__name {
+  color: #21372d;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.leaderboard-value {
+  display: grid;
+  gap: 4px;
+  justify-items: end;
+  min-width: 96px;
+}
+
+.leaderboard-value__line {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.leaderboard-value__num {
+  color: #21372d;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.leaderboard-value__unit {
+  color: #748279;
+  font-size: 10px;
+}
+
+.leaderboard-value__bar {
+  display: block;
+  width: 84px;
+  height: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(42, 101, 81, 0.12);
+}
+
+.leaderboard-value__bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #559773, #d5b476);
+  transition: width 220ms ease;
+}
+
+/* --- Адаптив --- */
+
+@media (max-width: 760px) {
+  .leaderboard { padding: 16px; gap: 14px; }
+  .leaderboard h2 { font-size: 20px; }
+  .leaderboard-podium { gap: 8px; }
+  .leaderboard-podium__card { padding: 14px 10px 12px; gap: 6px; }
+  .leaderboard-podium__card--gold { padding-top: 26px; }
+  .leaderboard-podium__name { font-size: 12px; }
+  .leaderboard-podium__card--gold .leaderboard-podium__name { font-size: 13px; }
+  .leaderboard-podium__value strong { font-size: 18px; }
+  .leaderboard-podium__card--gold .leaderboard-podium__value strong { font-size: 22px; }
+  .leaderboard-avatar--lg { width: 42px; height: 42px; font-size: 17px; }
+  .leaderboard-podium__card--gold .leaderboard-avatar--lg { width: 48px; height: 48px; font-size: 19px; }
+  .leaderboard-table { font-size: 12px; }
+  .leaderboard-row td { padding: 8px; }
+  .leaderboard-table thead th { padding: 0 8px 4px; }
+  .leaderboard-table__col-rank, .leaderboard-table__rank { width: 52px; }
+  .leaderboard-value { min-width: 72px; }
+  .leaderboard-value__bar { width: 64px; }
+}
+
+@media (max-width: 560px) {
+  .leaderboard { padding: 12px; }
+  .leaderboard__filters { gap: 8px; }
+  .leaderboard-segment__btn { padding: 6px 10px; }
+  .leaderboard-podium { grid-template-columns: 1fr; align-items: stretch; }
+  /* На узком экране вертикальный список: естественный порядок 1-2-3. */
+  .leaderboard-podium__card--gold,
+  .leaderboard-podium__card--silver,
+  .leaderboard-podium__card--bronze { order: 0; }
+  .leaderboard-podium__card {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    justify-items: start;
+    align-items: center;
+    gap: 10px;
+    text-align: left;
+    padding: 12px;
+  }
+  .leaderboard-podium__card--gold { padding: 12px; }
+  .leaderboard-podium__crown { display: none; }
+  .leaderboard-avatar--lg { width: 40px; height: 40px; font-size: 16px; }
+  .leaderboard-podium__card--gold .leaderboard-avatar--lg { width: 44px; height: 44px; font-size: 18px; }
+  .leaderboard-podium__name { justify-content: flex-start; }
+  .leaderboard-value__bar { display: none; }
+  .leaderboard-value { min-width: 0; }
+}

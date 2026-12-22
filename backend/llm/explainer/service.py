@@ -176,11 +176,18 @@ def explain_move(
         and maia_move == explained_move
     )
 
+    best_move_info = stockfish.get("best_move")
+    best_uci = None
+    if isinstance(best_move_info, dict):
+        best_uci = best_move_info.get("uci")
+    is_best = None if not best_uci else (best_uci == explained_move.uci())
+
     deterministic_explanation = _deterministic_explanation(
         board_before=board,
         board_after=board_after,
         move=explained_move,
         facts=move_facts,
+        is_best=is_best,
     )
 
     verified_context = _build_verified_explanation_context(

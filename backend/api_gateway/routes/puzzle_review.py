@@ -15,7 +15,7 @@ from backend.api_gateway.dependecies import get_current_user
 from backend.db.session import get_db
 from backend.models.puzzle_attempt import PuzzleAttempt
 from backend.models.user import User
-from backend.services.puzzle_review import schedule_next, record_attempt
+from backend.services.puzzle_review import record_attempt
 
 router = APIRouter(tags=["puzzles"])
 
@@ -75,13 +75,15 @@ async def review_due(
 
         last_correct = bool(attempt.correct)
         due_at = attempt.next_review_at
+        if due_at is not None and due_at.tzinfo is None:
+            due_at = due_at.replace(tzinfo=UTC)
         if due_at is None and last_correct:
             continue
-        if due_at is not None and due_at.replace(tzinfo=UTC) > now:
+        if due_at is not None and due_at > now:
             continue
         total += 1
         if total > limit:
-            continue
+            break
 
         items.append(
             {
@@ -117,8 +119,6 @@ async def review_result(
     )
     step_count = len(all_rows.scalars().all())
 
-
-
     attempt = await record_attempt(
         db,
         user_id=user.id,
@@ -127,7 +127,7 @@ async def review_result(
         hint_used=req.hint_used,
         step=step_count + 1,
     )
-
-    due = attempt.next_review_at.isoformat()
+    # get_db не коммитит сам: без commit результат повторения терялся бы.
     await db.commit()
-    return {"ok": True, "next_review_at": due}
+
+    return {"ok": True, "next_review_at": attempt.next_review_at.isoformat()}

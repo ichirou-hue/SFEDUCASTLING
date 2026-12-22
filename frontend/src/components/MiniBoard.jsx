@@ -39,7 +39,7 @@ export default function MiniBoard({
   orientation = "white",
   animationDuration = 0,
   arePiecesDraggable = false,
-  onPieceDrop, onSquareClick, squares,
+  onPieceDrop, onSquareClick, squares, children,
 }) {
   /*
    * Уникальный id доски: все доски react-chessboard на странице делят
@@ -67,7 +67,12 @@ export default function MiniBoard({
     .map((a) => [a.from, a.to, a.color || (a.role === "maia" ? MAIA_ORANGE : STOCKFISH_GREEN)]);
 
   return (
-    <div className="chat-board" onMouseDown={handleBoardMouseDown}>
+    <div
+      className="chat-board"
+      role="img"
+      aria-label="Позиция на доске"
+      onMouseDown={handleBoardMouseDown}
+    >
       <ReactChessboard
         id={boardId}
         position={fen}
@@ -118,6 +123,7 @@ export default function MiniBoard({
         boardWidth={width}
         flipped={orientation === "black"}
       />
+      {children}
     </div>
   );
 }

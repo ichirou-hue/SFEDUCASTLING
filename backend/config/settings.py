@@ -37,6 +37,12 @@ class ModelsSettings(BaseSettings):
     stockfish_path: Path | None = Field(None, alias="STOCKFISH_PATH")
     stockfish_depth: int = Field(20, alias="STOCKFISH_DEPTH")
     stockfish_top_moves: int = Field(5, alias="STOCKFISH_TOP_MOVES")
+    # Сила оценки за отведённое время. Поиск по времени (go movetime) идёт
+    # ровно столько, сколько задано, поэтому Threads и Hash не удлиняют
+    # разбор, а дают за те же миллисекунды большую глубину. Это компенсирует
+    # сокращённое время на позицию у длинных партий (search_time_for_game).
+    stockfish_threads: int = Field(4, alias="STOCKFISH_THREADS", ge=1, le=64)
+    stockfish_hash: int = Field(256, alias="STOCKFISH_HASH", ge=16, le=4096)
     knowledge_path: Path | None = Field(None, alias="KNOWLEDGE_PATH")
     llava_model_path: Path | None = Field(None, alias="LLAVA_MODEL_PATH")
     llava_model_id: str = Field("llava-hf/llava-1.5-7b-hf", alias="LLAVA_MODEL_ID")

@@ -17,6 +17,7 @@ function OpeningStats() {
       setError("Войдите в аккаунт, чтобы загрузить статистику дебютов.");
       return;
     }
+    // requestPvpApi подставляет access token: эндпоинт требует авторизации.
     requestPvpApi("GET", "/api/learning/opening-stats")
       .then(setStats)
       .catch((err) => {

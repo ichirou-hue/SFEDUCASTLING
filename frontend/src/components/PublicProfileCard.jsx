@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
 import { requestPvpApi } from "../api.js";
 
+function safeNumber(value, fallback = 0) {
+  return Number.isFinite(Number(value)) ? Number(value) : fallback;
+}
+
 export default function PublicProfileCard({ userId }) {
   const [profile, setProfile] = useState(null);
   const [loaded, setLoaded] = useState(false);
@@ -52,8 +56,22 @@ export default function PublicProfileCard({ userId }) {
       <div className="public-profile-card-content">
         <p className="public-profile-card-nickname">{profile.nickname}</p>
         <p className="public-profile-card-elo">{profile.elo}</p>
-        <p>Серия решённых задач {profile.puzzle_streak}</p>
-        <p>В клубе с {profile.joined_at}</p>
+        <p className="public-profile-card-role">Роль: {profile.role}</p>
+        <p className="public-profile-card-streak">
+          Показные серии: {profile.puzzle_streak}
+        </p>
+        <p className="public-profile-card-games">
+          Партий: {safeNumber(profile.games_played, 0)}
+        </p>
+        <p className="public-profile-card-wins">
+          Победы: {safeNumber(profile.games_won, 0)}
+        </p>
+        <p className="public-profile-card-avatar">
+          Аватар: <span className="avatar-frame">{profile.equipped_avatar_frame || "—"}</span>
+        </p>
+        <p className="public-profile-card-accent">
+          Акцент: <span className="accent-color">{profile.equipped_profile_accent || "—"}</span>
+        </p>
       </div>
     </div>
   );

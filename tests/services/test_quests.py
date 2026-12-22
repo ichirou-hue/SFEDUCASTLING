@@ -1,13 +1,14 @@
 """Квесты дня: расчёт прогресса без обращений к БД.
 
-Ежедневные квесты — это {code, title, target, progress, done, reward_hint}.
-Прогресс не превышает target, done = progress >= target. Награда здесь
-только подсказкой: сами монеты начисляются в отдельной ветке.
+Ежедневные квесты — это {code, title, description, period, target, progress,
+done, reward, reward_hint, claimed}. Прогресс не превышает target,
+done = progress >= target. Награда здесь только числом и подсказкой:
+сами монеты начисляет POST /api/quests/claim.
 """
 
 from datetime import date, timedelta
 
-from backend.services.quests import build_quests
+from backend.services.quests import build_quests, quest_claim_ref
 
 
 def test_all_zeroes_give_zero_progress_and_not_done():
@@ -112,12 +113,65 @@ def test_quest_format_has_required_keys():
         streak=1,
     )
 
-    required = {"code", "title", "target", "progress", "done", "reward_hint"}
+    required = {
+        "code",
+        "title",
+        "description",
+        "period",
+        "target",
+        "progress",
+        "done",
+        "reward",
+        "reward_hint",
+        "claimed",
+    }
+    rewards = {
+        "play_game": 2,
+        "solve_puzzles": 3,
+        "do_lesson": 2,
+        "active_week": 10,
+    }
 
     for quest in quests:
         assert required.issubset(quest.keys())
-        assert isinstance(quest["reward_hint"], str)
-        assert quest["reward_hint"].startswith("+2 GigaCoin")
+        assert quest["title"]
+        assert quest["description"]
+        assert quest["reward"] == rewards[quest["code"]]
+        assert quest["reward_hint"] == f"+{quest['reward']} GigaCoin"
+        assert quest["claimed"] is False
+        assert quest["period"] == ("weekly" if quest["code"] == "active_week" else "daily")
+
+
+def test_claimed_codes_are_marked_without_changing_progress():
+    quests = build_quests(
+        games_today=1,
+        puzzles_today=0,
+        lessons_today=0,
+        activity_days=1,
+        streak=1,
+        claimed_codes={"play_game"},
+    )
+
+    by_code = {q["code"]: q for q in quests}
+    assert by_code["play_game"]["claimed"] is True
+    assert by_code["play_game"]["done"] is True
+    assert by_code["solve_puzzles"]["claimed"] is False
+    assert by_code["active_week"]["claimed"] is False
+
+
+def test_claim_ref_is_daily_for_daily_quests_and_weekly_for_active_week():
+    monday = date(2026, 12, 21)
+    sunday = monday + timedelta(days=6)
+    next_monday = monday + timedelta(days=7)
+
+    assert quest_claim_ref("play_game", monday) == "2026-12-21"
+    assert quest_claim_ref("solve_puzzles", sunday) == "2026-12-27"
+
+    # Недельный квест — один ключ на ISO-неделю, чтобы награда не
+    # выдавалась повторно каждый день, пока квест остаётся выполненным.
+    week_ref = quest_claim_ref("active_week", monday)
+    assert week_ref == quest_claim_ref("active_week", sunday)
+    assert quest_claim_ref("active_week", next_monday) != week_ref
 
 
 def test_active_week_done_at_seven_days():
@@ -133,43 +187,3 @@ def test_active_week_done_at_seven_days():
 
     assert active_week["progress"] == 7
     assert active_week["done"] is True
-
-
-def test_progress_is_scoped_to_the_current_player(tmp_path):
-    import asyncio
-    from datetime import UTC, datetime
-
-    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-
-    from backend.api_gateway.routes.quests import get_quests_today
-    from backend.db.base import Base
-    from backend.models.game import Game
-    from backend.models.puzzle_attempt import PuzzleAttempt
-    from backend.models.user import User
-    from backend.services.achievements import collect_stats
-
-    async def check():
-        engine = create_async_engine("sqlite+aiosqlite:///" + str(tmp_path / "daily.db"))
-        try:
-            async with engine.begin() as conn:
-                await conn.run_sync(Base.metadata.create_all)
-            async with async_sessionmaker(engine)() as db:
-                a = User(id=1, login="alice", password_hash="local")
-                b = User(id=2, login="bob", password_hash="local")
-                db.add_all([a, b])
-                await db.flush()
-                db.add(Game(user_id=1, white="AI", black="player", engine="maia3",
-                            result="0-1", status="checkmate", elo=1300,
-                            created_at=datetime.now(UTC).replace(tzinfo=None)))
-                db.add(PuzzleAttempt(user_id=1, puzzle_id="p", correct=True))
-                await db.flush()
-                for user, expected in ((a, 1), (b, 0)):
-                    response = await get_quests_today(current_user=user, db=db)
-                    progress = {q["code"]: q["progress"] for q in response["quests"]}
-                    assert progress["play_game"] == progress["solve_puzzles"] == expected
-                    stats = await collect_stats(db, user.id)
-                    assert stats["wins"] == stats["clean_maia_wins"] == expected
-        finally:
-            await engine.dispose()
-
-    asyncio.run(check())

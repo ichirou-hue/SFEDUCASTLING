@@ -694,6 +694,19 @@
 }
 
 /* =========================================================================
+   ПЕРЕКЛЮЧАТЕЛЬ СОПЕРНИКА (ИГРА)
+   -------------------------------------------------------------------------
+   В тёмной теме подпись светлая и лежит на тёмном фоне. В светлой она
+   оказывается прямо на светлом фоне страницы и почти исчезала (~1.8:1) -
+   даём ей тёмные чернила. Сам блок кнопок остаётся тёмным «стаканом»,
+   как и на странице PvP.
+   ========================================================================= */
+
+:root[data-theme="light"] .play-mode-picker__label {
+  color: var(--lt-ink);
+}
+
+/* =========================================================================
    ЧАТ (ИГРА И ЗАДАЧИ)
    -------------------------------------------------------------------------
    Базовая панель чата полупрозрачная, и в светлой теме сквозь неё
@@ -842,7 +855,7 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.8);
   --catalog-ink: var(--lt-ink);
   --catalog-ink-strong: var(--lt-ink-strong);
-  --catalog-muted: var(--lt-muted-2);
+  --catalog-muted: var(--lt-muted);
   --catalog-gold: var(--lt-gold-strong);
   --catalog-gold-soft: var(--lt-gold-soft);
   --catalog-line: var(--lt-line-gold);
@@ -850,10 +863,47 @@
   --catalog-input: var(--lt-input);
   --catalog-hover: rgba(131, 183, 135, 0.18);
   --catalog-hover-border: rgba(63, 122, 81, 0.3);
+  --catalog-active: rgba(131, 183, 135, 0.3);
   --catalog-focus-border: var(--lt-green);
   --catalog-focus-ring: rgba(63, 122, 81, 0.16);
   --catalog-scroll: rgba(63, 122, 81, 0.45);
   --catalog-error: #9a3f38;
+  --catalog-sticky: #fbf7ee;
+  --catalog-group-line: rgba(160, 124, 54, 0.24);
+  --catalog-hit: rgba(214, 178, 104, 0.42);
+  --catalog-hit-ink: var(--lt-ink-strong);
+}
+
+/* Тома ECO в светлой теме: тёплые приглушённые чернила - зелёный,
+   синий, золото, слива, терракота. */
+:root[data-theme="light"] .chat-catalog [data-volume="A"] {
+  --catalog-volume-ink: #2f6440;
+  --catalog-volume-bg: rgba(63, 122, 81, 0.14);
+  --catalog-volume-border: rgba(63, 122, 81, 0.34);
+}
+
+:root[data-theme="light"] .chat-catalog [data-volume="B"] {
+  --catalog-volume-ink: #25597c;
+  --catalog-volume-bg: rgba(47, 108, 148, 0.12);
+  --catalog-volume-border: rgba(47, 108, 148, 0.32);
+}
+
+:root[data-theme="light"] .chat-catalog [data-volume="C"] {
+  --catalog-volume-ink: #76551b;
+  --catalog-volume-bg: rgba(169, 133, 63, 0.18);
+  --catalog-volume-border: rgba(169, 133, 63, 0.38);
+}
+
+:root[data-theme="light"] .chat-catalog [data-volume="D"] {
+  --catalog-volume-ink: #7a4a6b;
+  --catalog-volume-bg: rgba(122, 74, 107, 0.13);
+  --catalog-volume-border: rgba(122, 74, 107, 0.32);
+}
+
+:root[data-theme="light"] .chat-catalog [data-volume="E"] {
+  --catalog-volume-ink: #8a4a22;
+  --catalog-volume-bg: rgba(162, 89, 46, 0.13);
+  --catalog-volume-border: rgba(162, 89, 46, 0.32);
 }
 
 /* =========================================================================

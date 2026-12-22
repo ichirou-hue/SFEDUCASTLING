@@ -8,6 +8,8 @@ import ChessboardComponent from "./components/Chessboard.jsx";
 import { isPlayRoute, shouldKeepPlayMounted, playOwnerKey } from "./routeKeepAlive.js";
 import MoveHistory from "./components/MoveHistory.jsx";
 import MaiaLevelProgress from "./components/MaiaLevelProgress.jsx";
+import ClockPanel from "./components/ClockPanel.jsx";
+import useGameClock from "./useGameClock.js";
 import ChatPanel from "./components/ChatPanel.jsx";
 import OpeningExplorer from "./components/OpeningExplorer.jsx";
 import EvalBar from "./components/EvalBar.jsx";
@@ -80,6 +82,14 @@ function OAuthCallbackPage({ onSuccess }) {
 
 function MainPage({ user, active = true }) {
   const boardRef = useRef(null);
+
+  /*
+   * Часы партии с Maia3 живут здесь, а не в доске: их карточка стоит
+   * в левой колонке над историей ходов, а доска только сообщает о
+   * ходах (onMove) и о завершении партии (pause).
+   */
+  const clock = useGameClock();
+
   const [boardState, setBoardState] = useState({
     fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
     moveHistory: [],
@@ -153,11 +163,11 @@ function MainPage({ user, active = true }) {
     // Своя скролл-колонка: футер в потоке контента (внизу при проскролле),
     // а не зафиксированной полосой поверх страницы.
     <div className="main-page-scroll">
-      <PlayModeSwitcher />
       <div
         className={`main-area${mobileGamePanel ? ` main-area--mobile-${mobileGamePanel}` : ""}`}
       >
         <div className="game-history-column">
+          <ClockPanel clock={clock} locked={boardState.levelLocked} />
           <MoveHistory
             moveHistory={boardState.moveHistory}
             positionSnapshots={boardState.positionSnapshots}
@@ -181,18 +191,27 @@ function MainPage({ user, active = true }) {
           />
         </div>
         <div className="board-stage">
-          <EvalBar
-            diff={boardState.materialDiff}
-            engineEval={boardState.evalScore}
-            flipped={boardState.boardFlipped}
-            height={boardState.boardHeight}
-          />
-          <ChessboardComponent
-            ref={boardRef}
-            onStateChange={setBoardState}
-            chatCollapsed={chatCollapsed}
-            active={active}
-          />
+          {/*
+           * Переключатель соперника живёт над доской, а не отдельной
+           * строкой над всей раскладкой: так левая колонка «Часы» и чат
+           * поднимаются вплотную к шапке и не остаётся пустой полосы.
+           */}
+          <PlayModeSwitcher />
+          <div className="board-stage-row">
+            <EvalBar
+              diff={boardState.materialDiff}
+              engineEval={boardState.evalScore}
+              flipped={boardState.boardFlipped}
+              height={boardState.boardHeight}
+            />
+            <ChessboardComponent
+              ref={boardRef}
+              clock={clock}
+              onStateChange={setBoardState}
+              chatCollapsed={chatCollapsed}
+              active={active}
+            />
+          </div>
         </div>
         <ChatPanel
           active={active}
@@ -274,9 +293,9 @@ function HomePage({ user, onRegister, onOpenOnboarding }) {
       <section className="home-hero">
         <div className="home-hero-copy">
           <h1>
-            <span className="home-title-line">Думай на ход</span>
+            <span className="home-title-line">Ваш шахматный</span>
             <br />
-            <em>вперёд.</em>
+            <em>ИИ-гроссмейстер</em>
           </h1>
           <p className="home-lead">
             Играй, решай задачи и учись вместе с ИИ-тренером. Персональный путь

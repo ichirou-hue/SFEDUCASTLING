@@ -274,16 +274,29 @@ class ModelManager:
             # Параметры
             # -------------------------------------------------
 
+            # Потоки и хэш: при поиске по времени (go movetime) они не
+            # меняют длительность, но за те же миллисекунды дают большую
+            # глубину и точнее оценку. Это компенсирует более короткие
+            # поиски на длинных партиях (см. search_time_for_game).
+            threads, hash_mb = 4, 256
+            try:
+                from backend.config.settings import settings
+
+                threads = int(settings.models.stockfish_threads)
+                hash_mb = int(settings.models.stockfish_hash)
+            except Exception:
+                pass
+
+            # Потоков не больше, чем ядер: остальное движку не помогает.
+            threads = min(max(1, threads), os.cpu_count() or 1)
+
             parameters = {
                 "UCI_LimitStrength": False,
                 "Skill Level": 20,
 
-                # Для API лучше начинать с 1 потока.
-                # Это сильно уменьшает вероятность падения
-                # нескольких параллельных процессов.
-                "Threads": 1,
+                "Threads": max(1, threads),
 
-                "Hash": 128,
+                "Hash": max(16, hash_mb),
 
                 # MultiPV = 1: get_evaluation() читает ПОСЛЕДНЮЮ строку
                 # info, а при MultiPV > 1 последняя строка - это худший

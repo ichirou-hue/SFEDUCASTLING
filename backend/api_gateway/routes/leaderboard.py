@@ -88,9 +88,11 @@ async def leaderboard_board(
     )
 
     # 3. Headers: Cache-Control только для этого эндпоинта.
+    # private, а не public: is_me зависит от токена, и общий кэш не должен
+    # отдавать чужую пометку другому пользователю.
     return JSONResponse(
         content=response,
-        headers={"Cache-Control": "private, no-store"},
+        headers={"Cache-Control": "private, max-age=60"},
     )
 
 
@@ -120,7 +122,8 @@ async def user_public_profile(
     return JSONResponse(
         content={
             "id": user.id,
-            "nickname": user.nickname or f"Игрок {user.id}",
+            "login": user.login,
+            "nickname": user.nickname or user.login,
             "elo": user.elo,
             "role": user.effective_role,
             "puzzle_streak": int(user.puzzle_streak or 0),

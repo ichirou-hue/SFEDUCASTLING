@@ -49,9 +49,9 @@ from collections.abc import Iterable
 import chess
 
 from backend.analysis.engine_eval import (
-    DEFAULT_SEARCH_MS,
     ensure_single_line,
     position_eval,
+    search_time_for_game,
 )
 from backend.analysis.win_probability import (
     DECIDED_WIN_PERCENT,
@@ -338,7 +338,7 @@ def _review_sides(
     sides: Iterable[str],
     *,
     start_fen: str | None = None,
-    search_time_ms: int = DEFAULT_SEARCH_MS,
+    search_time_ms: int | None = None,
     max_player_moves: int | None = None,
     max_plies: int | None = None,
 ) -> dict[str, dict]:
@@ -353,7 +353,10 @@ def _review_sides(
         moves: Полная история партии в UCI от начальной позиции.
         sides: Стороны ("w"/"b"), для которых нужен отчёт.
         start_fen: Начальная позиция для игры, загруженной из FEN/линии.
-        search_time_ms: Время поиска движка на одну позицию.
+        search_time_ms: Время поиска движка на одну позицию. ``None`` -
+            подобрать под длину партии (см. ``search_time_for_game``):
+            длинные партии считаются быстрее, чтобы разбор не тянулся
+            минуту и больше.
         max_player_moves: Необязательный предел ходов каждой стороны.
             По умолчанию оцениваются все ходы партии.
         max_plies: Необязательный предел оцениваемых полуходов.
@@ -366,6 +369,13 @@ def _review_sides(
         EngineUnavailable: Stockfish не загружен.
         ValueError: История содержит недопустимый ход.
     """
+    if search_time_ms is None:
+        # Считаем по числу поисков: каждый оцениваемый полуход и, как
+        # правило, стартовая позиция. max_plies ограничивает оценку,
+        # поэтому и время подбирается под фактическое число поисков.
+        evaluated = len(moves) if max_plies is None else min(len(moves), max_plies)
+        search_time_ms = search_time_for_game(evaluated + 1)
+
     engine = ensure_stockfish()
     if engine is None:
         raise EngineUnavailable("Stockfish недоступен, разбор невозможен")
@@ -573,7 +583,7 @@ def _review_sides(
 def review_game(
     moves: list[str],
     player_color: str = "w",
-    search_time_ms: int = DEFAULT_SEARCH_MS,
+    search_time_ms: int | None = None,
     max_player_moves: int | None = None,
     max_plies: int | None = None,
     start_fen: str | None = None,
@@ -584,7 +594,8 @@ def review_game(
         moves: Полная история партии в UCI от начальной позиции.
         start_fen: Начальная позиция для игры, загруженной из FEN/линии.
         player_color: Сторона игрока ("w" или "b").
-        search_time_ms: Время поиска движка на одну позицию.
+        search_time_ms: Время поиска движка на одну позицию. ``None`` -
+            подобрать под длину партии (см. ``search_time_for_game``).
         max_player_moves: Необязательный предел ходов игрока. По умолчанию
             оцениваются все ходы партии.
         max_plies: Необязательный предел оцениваемых полуходов. По умолчанию
@@ -610,7 +621,7 @@ def review_game(
 def review_both_sides(
     moves: list[str],
     start_fen: str | None = None,
-    search_time_ms: int = DEFAULT_SEARCH_MS,
+    search_time_ms: int | None = None,
 ) -> dict[str, dict]:
     """Разбор партии сразу за обе стороны за один проход движка.
 
@@ -621,7 +632,8 @@ def review_both_sides(
     Args:
         moves: Полная история партии в UCI от начальной позиции.
         start_fen: Начальная позиция для игры, загруженной из FEN/линии.
-        search_time_ms: Время поиска движка на одну позицию.
+        search_time_ms: Время поиска движка на одну позицию. ``None`` -
+            подобрать под длину партии (см. ``search_time_for_game``).
 
     Returns:
         ``{"white": отчёт, "black": отчёт}``; каждый отчёт совпадает

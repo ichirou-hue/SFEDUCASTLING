@@ -24,6 +24,10 @@ REASON_TITLES: dict[str, str] = {
     "consumable_purchase": "Покупка в магазине",
     "consumable_use": "Использован предмет",
     "daily": "Награда дня",
+    "quest_play_game": "Квест: сыграть партию",
+    "quest_solve_puzzles": "Квест: решить пазлы",
+    "quest_do_lesson": "Квест: задание урока",
+    "quest_active_week": "Квест: активная неделя",
 }
 
 

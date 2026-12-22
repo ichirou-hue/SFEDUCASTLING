@@ -282,26 +282,29 @@ class PvpManager:
             now = time.monotonic()
             rooms = []
             for room in self.rooms.values():
-                if not room.matchmaking or room.game_over or time.monotonic() - room.created_at > 1800:
+                if not room.matchmaking or room.game_over:
                     continue
                 if room.open_seat is None:
+                    continue
+                if now - room.created_at > 1800:
                     continue
                 if time_control is not None and room.base_time != time_control:
                     continue
                 # host is the creator of the room
                 host = room.white if room.white.user_id == room.host_id else room.black
-                rooms.append({
+                # created_at - монотонное время процесса, наружу его не отдаём:
+                # клиенту нужны только код комнаты и сколько она уже ждёт.
+                rooms.append((room.created_at, {
                     "game_id": room.game_id,
                     "host_name": host.name,
                     "host_elo": host.elo,
                     "time_control": room.base_time,
                     "increment": room.increment,
-                    "created_at": room.created_at,
                     "waiting_seconds": int(now - room.created_at),
-                })
+                }))
             # sort by created_at ascending (oldest first)
-            rooms.sort(key=lambda x: x["created_at"])
-            return rooms
+            rooms.sort(key=lambda entry: entry[0])
+            return [room for _, room in rooms]
 
     async def join_open(self, user_id: int, name: str, elo: int | None, *, time_control: int | None = None) -> tuple[PvpRoom, str] | None:
         """Find first suitable open room and seat the user as second player."""

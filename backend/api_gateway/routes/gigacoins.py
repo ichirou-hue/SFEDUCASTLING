@@ -11,7 +11,6 @@ from backend.models.gigacoin_event import GigacoinEvent
 from backend.models.user import User
 from backend.models.user_cosmetic import UserCosmetic
 from backend.services.cosmetics import COSMETICS
-
 from backend.services.gigacoin_labels import describe
 
 router = APIRouter(prefix="/api/gigacoins", tags=["gigacoins"])

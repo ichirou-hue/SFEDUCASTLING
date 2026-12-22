@@ -71,6 +71,7 @@ from backend.api_gateway.routes.quests import router as quests_router
 from backend.api_gateway.routes.puzzle_review import router as puzzle_review_router
 from backend.api_gateway.routes.lichess_import import router as lichess_import_router
 from backend.api_gateway.routes.pvp import router as pvp_router
+from backend.api_gateway.routes.opening_review import router as opening_review_router
 
 app = FastAPI(title="SFEDUCASTLING API")
 # Early multipart body guard: before FastAPI parses UploadFile.
@@ -168,6 +169,8 @@ app.include_router(achievements_router)                      # /api/achievements
 app.include_router(quests_router)                            # /api/quests
 app.include_router(puzzle_review_router)                     # /api/learning/puzzles/review-*
 app.include_router(lichess_import_router)                    # /api/integrations/lichess
+app.include_router(opening_review_router)                    # /api/analysis/opening-review
+
 
 class SPAStaticFiles(StaticFiles):
     """StaticFiles с SPA-fallback: при 404 отдаёт index.html.

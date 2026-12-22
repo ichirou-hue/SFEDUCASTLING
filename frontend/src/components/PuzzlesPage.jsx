@@ -10,6 +10,7 @@ import {
   fetchPuzzles,
   getAccessToken,
   recordPuzzleAttempt,
+  requestPvpApi,
 } from "../api.js";
 import formatMarkdown from "../formatMarkdown.js";
 import useChatAutoScroll from "../useChatAutoScroll.js";
@@ -470,6 +471,9 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
   // Задачи, на которых за эту загрузку страницы была ошибка. Пазл с ошибкой
   // больше не может расти серию: его повторное решение нейтрально.
   const failedPuzzleIdsRef = useRef(new Set());
+  // Задачи, открытые из блока повторения ошибок: по ним дополнительно
+  // обновляем SRS-расписание (next_review_at), а не только статистику.
+  const reviewPuzzleIdsRef = useRef(new Set());
   const loadSeqRef = useRef(0);
 
   useEffect(() => {
@@ -790,6 +794,17 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
        * только ответ на последнюю отправленную попытку.
        */
       const seq = (streakSeqRef.current += 1);
+      // Повторение ошибок ведёт своё расписание: результат уходит и в SRS,
+      // иначе next_review_at у задачи никогда не обновится.
+      if (reviewPuzzleIdsRef.current.has(currentPuzzle.id)) {
+        requestPvpApi("POST", "/api/learning/puzzles/review-result", {
+          puzzle_id: currentPuzzle.id,
+          correct,
+          hint_used: usedHint,
+        }).catch(() => {
+          // Ошибка расписания не должна мешать решению задачи.
+        });
+      }
       recordPuzzleAttempt(
         currentPuzzle.id,
         correct,
@@ -1409,6 +1424,7 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
               moves: item.moves,
               rating: item.rating,
             };
+            reviewPuzzleIdsRef.current.add(incoming.id);
             const next = [incoming, ...puzzlesRef.current.filter(
               (puzzle) => puzzle.id !== incoming.id,
             )];

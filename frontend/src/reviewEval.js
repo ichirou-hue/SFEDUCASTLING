@@ -51,3 +51,23 @@ export function gradeKeyFor(ply) {
   if (ply?.analysis?.decided) return "decided";
   return "unscored";
 }
+
+/*
+ * Шаг автопрокрутки во время разбора партии, мс.
+ *
+ * Сервер разбирает партию в общем бюджете времени (бэкенд,
+ * backend/analysis/engine_eval.py: TOTAL_REVIEW_BUDGET_MS), а на длинных
+ * партиях сокращает время на ход, но не ниже 150 мс. Тем же темпом
+ * листаем партию, чтобы полоса прогресса заполнялась примерно за то же
+ * время, что и реальный разбор: короткая партия - до 300 мс на ход,
+ * длинная - быстрее, но не чаще 150 мс.
+ */
+export const REVIEW_BUDGET_MS = 24000;
+const REVIEW_MIN_STEP_MS = 150;
+const REVIEW_MAX_STEP_MS = 300;
+
+export function reviewStepMs(plies) {
+  const count = Math.max(1, plies || 1);
+  const step = Math.round(REVIEW_BUDGET_MS / count);
+  return Math.min(REVIEW_MAX_STEP_MS, Math.max(REVIEW_MIN_STEP_MS, step));
+}

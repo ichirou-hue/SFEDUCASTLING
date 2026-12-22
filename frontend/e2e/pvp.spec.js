@@ -36,6 +36,8 @@ async function setUpSignedInPage(page, { active = false, onSocket } = {}) {
     json: { game_id: 'ABCDE', room_code: 'ABCDE', color: 'white', time_control: 180, increment: 2 },
   }));
   await page.route('**/api/pvp/rooms/ABCDE', (route) => route.fulfill({ json: state }));
+  // Лобби открытых комнат опрашивается на экране без комнаты.
+  await page.route('**/api/pvp/lobby', (route) => route.fulfill({ json: { rooms: [] } }));
   await page.routeWebSocket('**/ws/pvp/**', (socket) => {
     if (onSocket) return onSocket(socket, state);
     socket.send(JSON.stringify({ type: 'game_state', data: state }));

@@ -18,7 +18,7 @@ import { playMoveSound } from "../moveSound.js";
 import { promotionColorForMove } from "../promotion.js";
 import useBoardAnnotations from "../useBoardAnnotations.js";
 import PromotionDialog from "./PromotionDialog.jsx";
-import BotClock from "./BotClock.jsx";
+import { ClockStrip } from "./ClockPanel.jsx";
 import {
   fetchMaiaMove,
   fetchEval,
@@ -39,6 +39,16 @@ import {
 function getCurrentUserId() {
   const id = getStoredUser()?.id;
   return Number.isFinite(id) ? id : null;
+}
+
+/*
+ * Переключатель соперника в колонке доски (см. app.jsx). Он стоит над
+ * строкой «шкала + доска» и занимает высоту .main-area, поэтому его
+ * блок учитывают и высота колонок истории/чата, и расчёт размера доски.
+ * Ищем от колонки доски, а не по всему документу.
+ */
+function findBoardPicker(stageEl) {
+  return stageEl?.querySelector(":scope > .play-mode-picker") ?? null;
 }
 
 let gameId = "game_" + Date.now();
@@ -247,6 +257,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     onStateChange,
     chatCollapsed = false,
     active = true,
+    clock,
   },
   ref,
 ) {
@@ -333,22 +344,6 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
 
   const [isAiThinking, setIsAiThinking] = useState(false);
   const [maiaError, setMaiaError] = useState("");
-
-  /*
-   * Часы партии против Maia3. Четыре режима: без часов и три фиксированных
-   * контроля времени (базовое время + инкремент, секунды).
-   */
-  const CLOCK_PRESETS = [
-    { label: "Без часов", baseSeconds: 0, increment: 0 },
-    { label: "3+2", baseSeconds: 180, increment: 2 },
-    { label: "5+0", baseSeconds: 300, increment: 0 },
-    { label: "10+0", baseSeconds: 600, increment: 0 },
-  ];
-
-  const [clockPreset, setClockPreset] = useState(CLOCK_PRESETS[0]);
-  const [clockRunning, setClockRunning] = useState(false);
-  const [clockActiveSide, setClockActiveSide] = useState("player");
-  const botClockRef = useRef(null);
 
   const [lastMove, setLastMove] = useState(null);
 
@@ -685,6 +680,13 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     const el = boardBoxRef.current;
     const wrapper = el.closest(".board-wrapper");
     const mainEl = document.querySelector(".main-area");
+    /*
+     * Переключатель соперника стоит в колонке доски над карточкой.
+     * Колонки истории и чата начинаются от верха .main-area, поэтому
+     * в их высоту должен входить и этот блок - иначе низы разъедутся
+     * с низом доски.
+     */
+    const pickerEl = findBoardPicker(wrapper?.closest(".board-stage"));
 
     const report = () => {
       if (typeof onStateChange === "function") {
@@ -701,9 +703,16 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
        * в правилах.
        */
       if (mainEl && wrapper) {
+        const wrapperRect = wrapper.getBoundingClientRect();
+        const pickerOffset = pickerEl
+          ? Math.max(
+              0,
+              Math.round(wrapperRect.top - pickerEl.getBoundingClientRect().top),
+            )
+          : 0;
         mainEl.style.setProperty(
           "--play-panel-height",
-          `${Math.round(wrapper.getBoundingClientRect().height)}px`,
+          `${Math.round(wrapperRect.height) + pickerOffset}px`,
         );
       }
     };
@@ -713,6 +722,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     const ro = new ResizeObserver(report);
     ro.observe(el);
     if (wrapper) ro.observe(wrapper);
+    if (pickerEl) ro.observe(pickerEl);
 
     return () => ro.disconnect();
   }, [onStateChange]);
@@ -731,7 +741,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
      * от скролл-контейнера.
      */
     const isFixedPageHeight =
-      !isStacked && window.matchMedia("(min-height: 560px)").matches;
+      !isStacked && window.matchMedia("(min-height: 620px)").matches;
 
     /*
      * Ширину берём у самой колонки доски, а не вычитаем чат из окна.
@@ -813,6 +823,24 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     const pageViewport = mainEl?.parentElement;
 
     /*
+     * В колонке доски над строкой «шкала + доска» стоит переключатель
+     * соперника. В хром .board-section он не входит, но высоту
+     * .main-area тоже занимает: вычитаем его блок (высоту вместе с
+     * зазором до доски), иначе строка кнопок уезжает под футер.
+     */
+    const pickerEl = findBoardPicker(boardStageEl);
+    const pickerBlockH =
+      pickerEl && boardSectionEl
+        ? Math.max(
+            0,
+            Math.round(
+              boardSectionEl.getBoundingClientRect().top -
+                pickerEl.getBoundingClientRect().top,
+            ),
+          )
+        : 0;
+
+    /*
      * На десктопе при фиксированной высоте .main-area уже занимает
      * ровно доступное место, поэтому берём его фактическую высоту.
      * Когда страница прокручивается, оставляем прежний расчёт
@@ -822,11 +850,22 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     if (isFixedPageHeight && mainEl) {
       const mainStyle = window.getComputedStyle(mainEl);
       availableHeight =
-        mainEl.clientHeight - (parseFloat(mainStyle.paddingBottom) || 0);
+        mainEl.clientHeight -
+        (parseFloat(mainStyle.paddingBottom) || 0) -
+        pickerBlockH;
     } else {
-      availableHeight = pageViewport
+      const viewportH = pageViewport
         ? pageViewport.clientHeight - 22
         : (mainEl?.clientHeight || window.innerHeight) - 12;
+      /*
+       * На широком экране (низкое окно со страховочной прокруткой)
+       * переключатель всё равно живёт в колонке доски и занимает
+       * высоту вьюпорта: без этой поправки доска получалась на ~120px
+       * выше нужного и на границе 620px скакала. В одноколоночной
+       * раскладке (≤1450px) переключатель - отдельная строка сетки,
+       * там оставляем прежний запас в 22px.
+       */
+      availableHeight = isStacked ? viewportH : viewportH - pickerBlockH;
     }
     const availH = availableHeight - chromeH;
 
@@ -1018,7 +1057,6 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     (side) => {
       if (finishSentRef.current || gameResult) return;
       finishSentRef.current = true;
-      setClockRunning(false);
 
       const playerLost = side === "player";
       const result = playerLost
@@ -1048,6 +1086,33 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     },
     [gameResult, playerColor, moveHistory, elo],
   );
+
+  /*
+   * Просрочку обрабатывает доска (у неё партия и серверная отправка),
+   * часы только сообщают о нуле: регистрируем обработчик в сторе.
+   */
+  useEffect(() => {
+    clock?.setFlagHandler(handleFlagFall);
+  }, [clock, handleFlagFall]);
+
+  /*
+   * Пауза часов по причинам: итог партии, просмотр истории и уход со
+   * страницы. Причина снимается - отсчёт продолжается сам, поэтому
+   * после возврата из просмотра ходов часы снова идут.
+   */
+  useEffect(() => {
+    if (gameResult) clock?.suspend("game");
+  }, [gameResult, clock]);
+
+  useEffect(() => {
+    if (isViewMode) clock?.suspend("view");
+    else clock?.resume("view");
+  }, [isViewMode, clock]);
+
+  useEffect(() => {
+    if (!active) clock?.suspend("inactive");
+    else clock?.resume("inactive");
+  }, [active, clock]);
 
   const handleResign = useCallback(() => {
     if (!canResign) return;
@@ -1144,9 +1209,9 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     setReviewLoading(true);
 
     /*
-     * Разбор идёт до 40 секунд. Если за это время начали новую партию
-     * или загрузили FEN, ответ уже не про текущую партию: сверяем номер
-     * поколения и молча выбрасываем его.
+     * Разбор обычно занимает ~24 секунды (у очень длинных партий дольше).
+     * Если за это время начали новую партию или загрузили FEN, ответ уже
+     * не про текущую партию: сверяем номер поколения и молча выбрасываем его.
      */
     const gen = gameGenRef.current;
 
@@ -1481,7 +1546,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
   /*
    * Новая игра.
    */
-  const handleNewGame = useCallback(() => {
+  const handleNewGame = useCallback((color = playerColor) => {
     clearPremove();
     game.reset();
 
@@ -1491,9 +1556,12 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
      */
     newGameUid();
 
-    /* Новая партия - часы с нуля, идут с первого хода. */
-    setClockRunning(false);
-    setClockActiveSide("player");
+    /*
+     * Новая партия - часы с нуля, идут с первого хода. Сторону
+     * передаём параметром: setPlayerColor и вызов идут в одном
+     * обработчике, и playerColor ещё старый.
+     */
+    clock?.reset(color === "w" ? "player" : "ai");
 
     const startFen = game.fen();
     startFenRef.current = startFen;
@@ -1557,7 +1625,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         isComparing: false,
       }));
     }
-  }, [game, onStateChange, clearPremove, newGameUid]);
+  }, [game, onStateChange, clearPremove, newGameUid, clock, playerColor]);
 
   /*
    * Ход Maia3.
@@ -1576,6 +1644,12 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
      * если партия успела смениться, ход применять нельзя.
      */
     const gen = gameGenRef.current;
+
+    /*
+     * Флаг успешного хода: инкремент и передача часов - только если ход
+     * действительно сделан (при ошибке движка очередь не меняется).
+     */
+    let botMoved = false;
 
     setIsAiThinking(true);
     setMaiaError("");
@@ -1632,6 +1706,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       }
 
       if (move) {
+        botMoved = true;
         const currentFen = game.fen();
 
         setFen(currentFen);
@@ -1699,10 +1774,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       if (gen === gameGenRef.current) {
         setIsAiThinking(false);
         /* Ход соперника вернул очередь игроку: инкремент и передача часов. */
-        if (clockPreset.baseSeconds > 0 && !game.isGameOver()) {
-          botClockRef.current?.addIncrement("ai");
-          setClockActiveSide("player");
-        }
+        if (botMoved && !game.isGameOver()) clock?.onMove("ai");
       }
     }
   }, [
@@ -1715,6 +1787,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     clearPremove,
     fetchEvalForPosition,
     showGameOverCard,
+    clock,
   ]);
 
   /*
@@ -1735,6 +1808,8 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         setPlayerColor(color);
         setBoardFlipped(color === "b");
         setSidePickerOpen(false);
+        /* Позиция из FEN: часы тоже на выбранную сторону. */
+        clock?.reset(color === "w" ? "player" : "ai");
         if (game.turn() !== color) {
           const generation = gameGenRef.current;
           setTimeout(() => {
@@ -1790,7 +1865,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         setPlayerColor(color);
         setBoardFlipped(color === "b");
         setSidePickerOpen(false);
-        handleNewGame();
+        handleNewGame(color);
       } catch (error) {
         // При сетевой ошибке не начинаем новую игру: иначе поражение
         // может не попасть в историю и GigaCoin не будут списаны.
@@ -1804,7 +1879,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       }
     },
     [handleNewGame, game, makeAiMove, isAiThinking, moveHistory, playerMovesPlayed,
-      gameResult, playerColor, elo, positionImported],
+      gameResult, playerColor, elo, positionImported, clock],
   );
 
   /*
@@ -1856,6 +1931,9 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         setCoinChange(null);
         setPositionSnapshots([validFen]);
 
+        /* Загруженная позиция - новая партия: часы тоже с нуля. */
+        clock?.reset(playerColor === "w" ? "player" : "ai");
+
         setView(-1);
         keepPositionOnSidePickRef.current = true;
 
@@ -1906,7 +1984,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         return false;
       }
     },
-    [game, onStateChange, clearPremove, setView],
+    [game, onStateChange, clearPremove, setView, clock, playerColor],
   );
 
   /*
@@ -2484,13 +2562,9 @@ const fetchBestMove = useCallback(
       /*
        * Часы: первый ход игрока запускает отсчёт, дальше на каждом
        * своём ходу игрок получает инкремент, а время переходит к Maia.
-       * Если контроль времени не выбран, всё это ничего не делает.
+       * Если контроль времени не выбран, хук ничего не делает.
        */
-      if (clockPreset.baseSeconds > 0 && !game.isGameOver()) {
-        if (!clockRunning) setClockRunning(true);
-        botClockRef.current?.addIncrement("player");
-        setClockActiveSide("ai");
-      }
+      if (!game.isGameOver()) clock?.onMove("player");
 
       updateStatus();
       showGameOverCard();
@@ -2584,6 +2658,7 @@ const fetchBestMove = useCallback(
       clearPremove,
       showGameOverCard,
       gameResult,
+      clock,
     ],
   );
 
@@ -3347,42 +3422,11 @@ const fetchBestMove = useCallback(
         </div>
 
         {/*
-         * Выбор контроля времени - одна компактная строка рядом с
-         * уровнем Maia3. Пока партия идёт (есть ходы игрока), выбор
-         * зафиксирован, как и уровень.
+         * Компактная строка времени у доски - только на узких экранах,
+         * где левая колонка скрыта. Выбор контроля времени живёт в
+         * карточке «Часы» в левой колонке (ClockPanel).
          */}
-        <div className="bot-clock-picker" role="radiogroup" aria-label="Контроль времени">
-          {CLOCK_PRESETS.map((preset) => {
-            const selected = preset.label === clockPreset.label;
-            return (
-              <button
-                key={preset.label}
-                type="button"
-                className={`bot-clock-option${selected ? " is-selected" : ""}`}
-                aria-pressed={selected}
-                disabled={levelLocked || clockRunning}
-                title={levelLocked ? "Контроль времени нельзя менять после первого хода" : preset.label}
-                onClick={() => {
-                  if (levelLocked) return;
-                  setClockPreset(preset);
-                }}
-              >
-                {preset.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {clockPreset.baseSeconds > 0 && !sidePickerOpen && (
-          <BotClock
-            ref={botClockRef}
-            baseSeconds={clockPreset.baseSeconds}
-            increment={clockPreset.increment}
-            running={clockRunning && !gameResult && !isViewMode}
-            activeSide={clockActiveSide}
-            onFlag={handleFlagFall}
-          />
-        )}
+        {!sidePickerOpen && <ClockStrip clock={clock} />}
 
         {maiaError && (
           <div className="maia-engine-error" role="alert">
