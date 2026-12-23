@@ -354,7 +354,13 @@ async def _issue_tokens(
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
-async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)):
+@limiter.limit("20/minute")
+async def register(
+    request: Request,
+    response: Response,
+    req: RegisterRequest,
+    db: AsyncSession = Depends(get_db),
+):
     # login становится стартовым никнеймом, поэтому проверяем занятость
     # и по логинам, и по отображаемым именам (без учёта регистра).
     existing = await db.scalar(
@@ -452,7 +458,13 @@ async def login(
 
 
 @router.post("/refresh")
-async def refresh(req: RefreshRequest, db: AsyncSession = Depends(get_db)):
+@limiter.limit("20/minute")
+async def refresh(
+    request: Request,
+    response: Response,
+    req: RefreshRequest,
+    db: AsyncSession = Depends(get_db),
+):
     """Ротация токена без продления последней пользовательской активности."""
     token_hash = hash_refresh_token(req.refresh_token)
     row = await db.scalar(

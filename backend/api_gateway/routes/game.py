@@ -46,6 +46,7 @@ from backend.models.user import User
 from backend.services.ai_error_log import record_ai_error
 from backend.services.game_recorder import record_game
 from backend.services.game_review import EngineUnavailable
+from backend.services.achievements import MAIA_MILESTONES
 from backend.services.gigacoin_service import (
     MAIA_DRAW_COINS,
     MAIA_FAIR_GAP,
@@ -766,6 +767,20 @@ def _verified_maia_achievement(req: FinishGameRequest) -> str | None:
     return _replay_maia_result(req, MAIA_PROGRESS_LEVELS, minimum_moves=1)
 
 
+@router.get("/api/game/achievements")
+async def game_achievements(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from backend.api_gateway.routes.achievements import get_achievements
+
+    items = await get_achievements(db=db, current_user=user)
+    return {"achievements": [
+        {**item, "awarded": item["reward"] if item["unlocked"] else 0}
+        for item in items if item["code"] in MAIA_MILESTONES
+    ]}
+
+
 @router.get("/api/game/maia-achievements")
 async def maia_achievements(
     user: User | None = Depends(get_optional_current_user),
@@ -966,6 +981,7 @@ async def finish_game(
             assisted = hints_used > HINT_LIMIT
 
     coins_earned = 0
+    unlocked = []
     if user is not None and not already_counted:
         verified_result = _verified_maia_result(req)
         verified_loss = _verified_maia_loss(req)
@@ -998,7 +1014,23 @@ async def finish_game(
                 f"{req.engine}:{req.elo}:{req.player_color}:{','.join(req.moves)}:{req.result}:{req.status}".encode("utf-8")
             ).hexdigest()
             coins_earned -= await charge_maia_loss(db, user, loss_ref, maia_loss_penalty(req.elo))
-        if verified_result is not None or verified_loss:
+        # Only a replayed terminal position counts. Never pay for a resignation,
+        # an imported position or a game beyond the hint limit.
+        terminal = verified_result
+        if terminal is None and 4 <= len(req.moves) < 8:
+            terminal = _replay_maia_result(req, MAIA_PROGRESS_LEVELS, minimum_moves=4)
+        if terminal and not assisted and fair_level:
+            codes = ["first_game"]
+            if terminal != "1/2-1/2":
+                won = terminal == ("1-0" if req.player_color == "w" else "0-1")
+                codes.append("first_mate" if won else "first_loss")
+            for code in codes:
+                title, _, icon, reward = MAIA_MILESTONES[code]
+                amount = await award_gigacoins(db, user, "achievement", code, reward, exempt_daily_cap=True)
+                if amount:
+                    coins_earned += amount
+                    unlocked.append({"code": code, "title": title, "reward": reward, "icon": icon})
+        if terminal is not None or verified_loss:
             await db.commit()
 
     background_tasks.add_task(
@@ -1020,6 +1052,7 @@ async def finish_game(
     return {
         "ok": True,
         "status": "scheduled",
+        "achievements": unlocked,
         "gigacoins_earned": coins_earned,
         "gigacoins_balance": int(user.gigacoins or 0) if user else 0,
         "hints_used": hints_used,

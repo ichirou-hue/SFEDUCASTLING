@@ -13,6 +13,8 @@ configure_app_logging()  # File journal for admin Logs tab; reattached on startu
 from backend.api_gateway.security_headers import SecurityHeadersMiddleware
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from backend.api_gateway.config_guard import validate_runtime_settings
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -87,7 +89,14 @@ from backend.api_gateway.routes.lichess_import import router as lichess_import_r
 from backend.api_gateway.routes.pvp import router as pvp_router
 from backend.api_gateway.routes.opening_review import router as opening_review_router
 
-app = FastAPI(title="SFEDUCASTLING API")
+if settings.is_production:
+    validate_runtime_settings(settings)
+app = FastAPI(
+    title="SFEDUCASTLING API",
+    docs_url=None if settings.is_production else "/docs",
+    redoc_url=None if settings.is_production else "/redoc",
+    openapi_url=None if settings.is_production else "/openapi.json",
+)
 # Early multipart body guard: before FastAPI parses UploadFile.
 app.add_middleware(UploadBodyLimitMiddleware)
 
@@ -129,11 +138,11 @@ async def _rate_limit_handler(request: Request, exc: RateLimitExceeded):
     )
 
 
-# CORS из настроек (по умолчанию "*" для разработки; в проде задайте
-# ALLOWED_ORIGINS списком конкретных доменов).
+# Разрешаем только настроенные источники интерфейса.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors.allowed_origins,
+    allow_credentials=settings.cors.allow_credentials,
     allow_methods=settings.cors.allow_methods,
     allow_headers=settings.cors.allow_headers,
     # Без этого браузер скрывает Retry-After от JS на другом origin,
@@ -142,6 +151,8 @@ app.add_middleware(
 )
 
 # Apply to every HTTP response (including CORS preflight and SPA files).
+if settings.security.trusted_hosts:
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.security.trusted_hosts)
 app.add_middleware(SecurityHeadersMiddleware)
 
 # Сжатие ответов. База дебютов отдаётся одним JSON на 3.5 МБ, а

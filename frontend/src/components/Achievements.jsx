@@ -56,7 +56,10 @@ function AchievementCard({ ach }) {
 
       <div className="achievement-card__body">
         <h4 className="achievement-card__title">{ach.title}</h4>
-        <p className="achievement-card__desc">{ach.description}</p>
+        <p className="achievement-card__desc">
+          {ach.description}
+          {ach.reward > 0 && <strong> · +{ach.reward} GigaCoin</strong>}
+        </p>
 
         {unlocked ? (
           <p className="achievement-card__date">

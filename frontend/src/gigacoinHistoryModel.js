@@ -16,6 +16,7 @@ const CATEGORY_BY_REASON = {
   game_activity: "game",
   maia_game: "game",
   maia_level_complete: "game",
+  achievement: "rewards",
   daily_goal: "learning",
   maia_loss: "game",
   shop_purchase: "shop",

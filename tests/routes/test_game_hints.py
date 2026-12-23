@@ -21,6 +21,7 @@ from backend.app import app
 from backend.db.session import async_session_factory
 from backend.models.game import Game, GameMove
 from backend.models.game_mistake import GameMistake
+from backend.models.user_achievement import UserAchievement
 from backend.models.game_hint import HINT_LIMIT, GameHint
 from backend.models.gigacoin_event import GigacoinEvent
 from backend.models.user import User
@@ -73,6 +74,7 @@ def user_account():
             # SQLite в тестах не включает PRAGMA foreign_keys, поэтому
             # связанные строки удаляем явно, а не надеемся на каскад.
             game_ids = select(Game.id).where(Game.user_id == user_id)
+            await db.execute(delete(UserAchievement).where(UserAchievement.user_id == user_id))
             await db.execute(delete(GameMistake).where(GameMistake.user_id == user_id))
             await db.execute(delete(GameMove).where(GameMove.game_id.in_(game_ids)))
             await db.execute(delete(GameHint).where(GameHint.user_id == user_id))
@@ -237,6 +239,7 @@ class TestFinishHints:
         amounts = _gigacoin_amounts(user_id)
         assert "game_activity" in amounts
         assert "maia_game" not in amounts
+        assert data["achievements"] == []
 
     def test_hints_within_limit_keep_maia_coins(self, user_account, captured_record):
         user_id, headers = user_account
@@ -249,6 +252,16 @@ class TestFinishHints:
         assert data["assisted"] is False
         assert captured_record[0]["hints_used"] == HINT_LIMIT
         assert _gigacoin_amounts(user_id)["maia_game"] > 0
+
+    def test_first_mate_awards_once_and_appears_in_catalog(self, user_account, captured_record):
+        _, headers = user_account
+        first = _finish(WIN_LINE, "firstMate", headers)
+        assert {item["code"]: item["reward"] for item in first["achievements"]} == {
+            "first_game": 10, "first_mate": 25,
+        }
+        assert _finish(WIN_LINE, "firstMate", headers)["achievements"] == []
+        catalog = client.get("/api/game/achievements", headers=headers).json()["achievements"]
+        assert {item["code"] for item in catalog if item["unlocked"]} == {"first_game", "first_mate"}
 
     def test_same_game_uid_hints_are_counted(self, user_account):
         _user_id, headers = user_account

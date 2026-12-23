@@ -101,6 +101,7 @@ async def get_achievements(
             {
                 "code": code,
                 "title": ach["title"],
+                "reward": ach.get("reward", 0),
                 "description": ach["description"],
                 "category": ach["category"],
                 "tier": ach["tier"],

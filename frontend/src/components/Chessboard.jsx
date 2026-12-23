@@ -297,6 +297,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
    */
   const [gameResult, setGameResult] = useState(null);
   const [coinChange, setCoinChange] = useState(null);
+  const [newAwards, setNewAwards] = useState([]);
   const [resignConfirmOpen, setResignConfirmOpen] = useState(false);
   const [reviewArchiveId, setReviewArchiveId] = useState(null);
   /*
@@ -1034,7 +1035,9 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       startFen: startFenRef.current === START_POSITION ? null : startFenRef.current,
       clientGameId: archiveId,
     }).then((data) => {
-      if (finishGeneration === gameGenRef.current) setCoinChange(Number(data.gigacoins_earned || 0));
+      if (finishGeneration !== gameGenRef.current) return;
+      setCoinChange(Number(data.gigacoins_earned || 0));
+      setNewAwards(Array.isArray(data.achievements) ? data.achievements : []);
     }).catch(() => {
       if (finishGeneration === gameGenRef.current) setCoinChange("unavailable");
     });
@@ -1580,6 +1583,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     setPositionImported(false);
     setGameResult(null);
     setCoinChange(null);
+    setNewAwards([]);
     setReviewArchiveId(null);
     setResultCardDismissed(false);
     setPositionSnapshots([startFen]);
@@ -1929,6 +1933,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         setPositionImported(true);
         setGameResult(null);
         setCoinChange(null);
+        setNewAwards([]);
         setPositionSnapshots([validFen]);
 
         /* Загруженная позиция - новая партия: часы тоже с нуля. */
@@ -3604,6 +3609,11 @@ const fetchBestMove = useCallback(
                 <div className="gameover-reason">
                   {gameResult.reason}
                 </div>
+                {newAwards.length > 0 && (
+                  <div className="gameover-reason" role="status">
+                    {newAwards.map(award => award.title).join(" · ")}
+                  </div>
+                )}
                 <div className={`gameover-coins ${typeof coinChange === "number" && coinChange < 0 ? "gameover-coins--loss" : ""}`} aria-live="polite">
                   {coinChange === null ? "Подсчитываем GigaCoin…"
                     : coinChange === "unavailable" ? "Баланс GigaCoin недоступен"

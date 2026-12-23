@@ -8,7 +8,8 @@ import re
 import time
 
 import chess
-from fastapi import APIRouter, Depends
+from backend.api_gateway.rate_limit import limiter
+from fastapi import Request, Response, APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -307,7 +308,10 @@ from backend.api_gateway.usage import quota
 from fastapi import Depends as UsageDepends
 
 @router.post("/api/chat/ask", dependencies=[UsageDepends(quota("chat"))])
+@limiter.limit("30/minute")
 async def chat_ask(
+    request: Request,
+    response: Response,
     req: ChatAskRequest,
     db: AsyncSession = Depends(get_db),
     user=Depends(get_optional_current_user),

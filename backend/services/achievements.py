@@ -17,6 +17,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.models.game import Game
+from backend.models.gigacoin_event import GigacoinEvent
 from backend.models.puzzle_attempt import PuzzleAttempt
 from backend.models.training_attempt import TrainingAttempt
 from backend.models.user_activity_day import UserActivityDay
@@ -27,7 +28,15 @@ CATEGORIES = ("games", "puzzles", "learning", "activity")
 TIERS = ("bronze", "silver", "gold")
 
 # Числовые счётчики, которые умеет считать collect_stats.
+MAIA_MILESTONES = {
+    "first_game": ("Первая партия", "Завершите партию с Maia до мата или ничьей", "flag", 10),
+    "first_mate": ("Первый мат", "Поставьте мат Maia без лишних подсказок", "crown", 25),
+    "first_loss": ("Первое поражение", "Получите мат от Maia и попробуйте ещё раз", "knight", 5),
+}
+
+
 STAT_KEYS = (
+    *MAIA_MILESTONES,
     "wins",
     "games",
     "maia_best",
@@ -41,6 +50,12 @@ STAT_KEYS = (
 # ── Декларативный каталог достижений ──────────────────────────────────────
 ACHIEVEMENTS: List[Dict[str, Any]] = [
     # --- Партии ---
+    *(
+        dict(code=code, title=title, description=description, category="games",
+             tier="silver" if code == "first_mate" else "bronze", icon=icon,
+             progress_key=code, target=1, reward=reward)
+        for code, (title, description, icon, reward) in MAIA_MILESTONES.items()
+    ),
     {
         "code": "first_win",
         "title": "Первая победа",
@@ -391,6 +406,10 @@ async def collect_stats(db: AsyncSession, user_id: int) -> Dict[str, Any]:
 
     Ключи совпадают с ``progress_key`` в каталоге ACHIEVEMENTS.
     """
+    milestones = set((await db.scalars(select(GigacoinEvent.ref).where(
+        GigacoinEvent.user_id == user_id, GigacoinEvent.reason == "achievement",
+        GigacoinEvent.ref.in_(tuple(MAIA_MILESTONES)),
+    ))).all())
     wins = await _count_wins_user(db, user_id)
     games = await _count_games_user(db, user_id)
     maia_best = await _max_clean_maia_elo(db, user_id)
@@ -399,6 +418,7 @@ async def collect_stats(db: AsyncSession, user_id: int) -> Dict[str, Any]:
     activity_dates = await _activity_dates(db, user_id)
 
     return {
+        **{code: int(code in milestones) for code in MAIA_MILESTONES},
         "wins": wins,
         "games": games,
         "maia_best": maia_best,

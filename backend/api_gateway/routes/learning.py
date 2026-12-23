@@ -913,7 +913,7 @@ async def get_adaptive_puzzles(
         count=count,
         topic_difficulties=topic_difficulties,
         phase_stats=phase_profile["phases"],
-        piece_stats=game_profile["pieces"],
+        piece_stats=game_profile["weak_pieces"],
     )
 
     result = [
@@ -961,7 +961,7 @@ def puzzle_check(
     req: PuzzleAnswerRequest,
     _user: User = Depends(get_current_user),
 ):
-    """Проверка отдельного тренировочного паззла с показом решения."""
+    """Проверка отдельного тренировочного паззла без выдачи решения."""
     puzzle = _puzzle_lookup().get(req.puzzle_id)
     if puzzle is None:
         raise HTTPException(status_code=404, detail="Задача не найдена")
@@ -979,7 +979,6 @@ def puzzle_check(
     correct = user_move == solution
     return {
         "correct": bool(correct),
-        "solution": solution,
         "puzzle_rating": puzzle.get("rating", 0),
         "themes": puzzle.get("themes", []),
     }

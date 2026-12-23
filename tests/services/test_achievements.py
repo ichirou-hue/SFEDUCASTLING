@@ -102,6 +102,7 @@ def test_evaluate_codes_are_in_catalog():
     """Все коды, которые может вернуть evaluate, есть в ACHIEVEMENTS."""
     catalog_codes = {ach["code"] for ach in ACHIEVEMENTS}
     huge = _stats(
+        first_game=1, first_mate=1, first_loss=1,
         wins=1000,
         games=1000,
         clean_maia_wins=100,

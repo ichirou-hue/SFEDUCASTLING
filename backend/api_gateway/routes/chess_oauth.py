@@ -105,7 +105,7 @@ def _cookie_secret() -> str:
     Предпочтителен отдельный OAUTH_COOKIE_SECRET: изолирует OAuth-канал от
     подделки access-токенов. Если он не задан, используется JWT_SECRET_KEY.
     """
-    return settings.chess_oauth.oauth_cookie_secret or settings.auth.jwt_secret
+    return settings.chess_oauth.cookie_secret or settings.auth.jwt_secret
 
 
 def _request_origin(request: Request) -> str:

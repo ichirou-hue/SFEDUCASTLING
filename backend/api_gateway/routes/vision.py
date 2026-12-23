@@ -1,6 +1,7 @@
 """Endpoint'ы компьютерного зрения: распознавание доски через LLaVA."""
 
-from fastapi import APIRouter, Depends, File, UploadFile
+from backend.api_gateway.rate_limit import limiter
+from fastapi import Request, Response, APIRouter, Depends, File, UploadFile
 
 from backend.api_gateway import state
 from backend.api_gateway.dependecies import get_current_admin
@@ -19,7 +20,10 @@ from backend.api_gateway.usage import quota
 from fastapi import Depends as UsageDepends
 
 @router.post("/api/analyze-image", dependencies=[UsageDepends(quota("vision"))])
+@limiter.limit("10/minute")
 async def analyze_image(
+    request: Request,
+    response: Response,
     file: UploadFile = File(...),
     _actor: User = Depends(get_current_admin),
 ):

@@ -37,6 +37,7 @@ def test_piece_profile_uses_only_player_moves_and_requires_five_samples():
     assert knight["moves_total"] == 5
     assert knight["moves_scored"] == 5
     assert knight["accuracy_percent"] == 100.0
+    assert result["weak_pieces"] == []
 
 
 def test_weak_piece_and_brilliant_counter_are_exposed():

@@ -152,7 +152,7 @@ def build_game_insights(games: Iterable) -> dict:
 
     reliable = [piece for piece in pieces if piece["observed"] and piece["accuracy_percent"] is not None]
     weak_pieces = sorted(
-        reliable,
+        (item for item in reliable if item["error_score"] > 0),
         key=lambda item: (float(item["accuracy_percent"]), -int(item["error_score"]), item["key"]),
     )[:3]
     weak_keys = {item["key"] for item in weak_pieces}

@@ -177,6 +177,20 @@ python -m backend.services.training_seed   # идемпотентно
 python -m backend.app
 ```
 
+### Настройки при публикации
+
+При `APP_ENV=production` приложение проверяет конфигурацию до запуска и отключает Swagger и ReDoc.
+Для `JWT_SECRET_KEY` и `OAUTH_COOKIE_SECRET` нужны два разных случайных значения длиной не менее 32 символов.
+Задайте `OAUTH_PUBLIC_BASE_URL` и `FRONTEND_BASE_URL` с HTTPS, `OAUTH_COOKIE_SECURE=true` и `DEBUG=false`.
+Укажите разрешённые имена сервера в `TRUSTED_HOSTS` и адреса интерфейса в `ALLOWED_ORIGINS`.
+Оба списка передаются как JSON-массивы, например `["chess.example.org"]` и `["https://chess.example.org"]`.
+В режиме разработки по умолчанию разрешены localhost и 127.0.0.1 на портах 5173 и 8005.
+
+Для регистрации и обновления токена действует ограничение в 20 запросов в минуту на один IP для каждого маршрута. Чат допускает 30 запросов, разбор PGN и изображений — по 10.
+
+Перед обновлением примените миграции командой `python -m scripts.init_db`.
+Для аватаров сохраняйте каталог `data/avatars` между развёртываниями. В базе хранится только имя файла.
+
 ### Frontend (dev-режим)
 
 ```bash
