@@ -48,10 +48,10 @@ def explain_move(
     # ========================================================
     try:
         board = chess.Board(req.fen)
-    except ValueError as e:
+    except ValueError:
         return {
             "ok": False,
-            "error": f"Некорректный FEN: {e}",
+            "error": "Некорректный FEN",
         }
 
     fen_before = board.fen()
@@ -165,7 +165,7 @@ def explain_move(
     try:
         maia_move = _maia3_move_strict(req, board.copy())
     except Exception as e:
-        print(f"[ChessExplainer] Maia3 error: {e}")
+        print("[ChessExplainer] Maia3 unavailable")
         record_ai_error(
             component="explain",
             provider="maia3",
@@ -411,9 +411,7 @@ def explain_move(
                 break
 
             except (GigachessError, OpenAICompatError) as e:
-                error_message = (
-                    f"{provider} request error: {e}"
-                )
+                error_message = "Сервис объяснений временно недоступен"
                 print(
                     "[ChessExplainer] "
                     f"{error_message}"

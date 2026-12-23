@@ -293,5 +293,5 @@ def _stockfish_analysis(
 
             "top_moves": [],
 
-            "error": str(e),
+            "error": "Stockfish временно недоступен",
         }

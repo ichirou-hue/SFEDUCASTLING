@@ -31,14 +31,13 @@ def explain_move_endpoint(req: ExplainMoveRequest):
             played_move=req.move,
         )
 
-    except ValueError as e:
+    except ValueError:
         raise HTTPException(
             status_code=400,
-            detail=str(e),
+            detail="Проверьте позицию и ход",
         )
 
     except Exception as e:
-        print(f"[Explanation] Ошибка: {e}")
         record_ai_error(
             component="explain",
             provider="hybrid",

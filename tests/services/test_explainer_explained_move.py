@@ -101,3 +101,21 @@ def test_illegal_move_is_rejected(monkeypatch):
 
     assert result["ok"] is False
     assert "нелегален" in result["error"]
+
+
+def test_provider_failure_does_not_expose_exception(monkeypatch):
+    from backend.config.settings import settings
+
+    class Offline:
+        def chat(self, *args, **kwargs):
+            raise service.OpenAICompatError("private-provider-details")
+
+    _stub_engine(monkeypatch, "e2e4")
+    monkeypatch.setattr(settings.chat_fallback, "use_for_explanations", True)
+    monkeypatch.setattr(service, "get_chat_fallback", Offline)
+    recorded = []
+    monkeypatch.setattr(service, "record_ai_error", lambda **event: recorded.append(event))
+    result = service.explain_move(ExplainMoveRequest(fen=START_FEN, move="e2e4"), played_move="e2e4")
+    assert recorded and recorded[0]["message"] == "private-provider-details"
+    assert result["explanation"]
+    assert "private-provider-details" not in str(result)
