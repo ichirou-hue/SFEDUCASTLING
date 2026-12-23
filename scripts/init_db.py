@@ -19,7 +19,7 @@ import ast
 import asyncio
 import getpass
 import os
-import shutil
+import sqlite3
 import subprocess
 import sys
 from datetime import datetime
@@ -159,22 +159,30 @@ def _parse_migration_source(source: str) -> tuple[str, tuple[str, ...], bool] | 
 
     revision: str | None = None
     down_revision = None
+    branch_labels = None
+    depends_on = None
     functions: dict[str, ast.FunctionDef] = {}
+    fields = {"revision", "down_revision", "branch_labels", "depends_on"}
     for node in tree.body:
         if isinstance(node, ast.Assign):
-            for target in node.targets:
-                if not isinstance(target, ast.Name) or target.id not in {"revision", "down_revision"}:
-                    continue
-                try:
-                    value = ast.literal_eval(node.value)
-                except (ValueError, TypeError):
-                    return None
+            targets = [target for target in node.targets if isinstance(target, ast.Name) and target.id in fields]
+            if not targets:
+                continue
+            try:
+                value = ast.literal_eval(node.value)
+            except (ValueError, TypeError):
+                return None
+            for target in targets:
                 if target.id == "revision":
                     revision = value
-                else:
+                elif target.id == "down_revision":
                     down_revision = value
+                elif target.id == "branch_labels":
+                    branch_labels = value
+                else:
+                    depends_on = value
         elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
-            if node.target.id not in {"revision", "down_revision"}:
+            if node.target.id not in fields:
                 continue
             try:
                 value = ast.literal_eval(node.value)
@@ -182,12 +190,16 @@ def _parse_migration_source(source: str) -> tuple[str, tuple[str, ...], bool] | 
                 return None
             if node.target.id == "revision":
                 revision = value
-            else:
+            elif node.target.id == "down_revision":
                 down_revision = value
+            elif node.target.id == "branch_labels":
+                branch_labels = value
+            else:
+                depends_on = value
         elif isinstance(node, ast.FunctionDef) and node.name in {"upgrade", "downgrade"}:
             functions[node.name] = node
 
-    if not isinstance(revision, str):
+    if not isinstance(revision, str) or branch_labels is not None or depends_on is not None:
         return None
     if isinstance(down_revision, str):
         parents = (down_revision,)
@@ -214,44 +226,48 @@ def _parse_migration_source(source: str) -> tuple[str, tuple[str, ...], bool] | 
     return revision, parents, True
 
 
-def _find_migration_source_in_git(revision: str) -> str | None:
-    """Ищет исходник миграции с данным revision в объектах git (старые ветки)."""
-    if not (BASE_DIR / ".git").exists():
-        return None
+def _git_run(args: list[str], cwd: Path, timeout: int) -> subprocess.CompletedProcess[str] | None:
     try:
-        listed = subprocess.run(
-            ["git", "rev-list", "--all", "--objects"],
-            cwd=BASE_DIR,
+        return subprocess.run(
+            ["git", *args],
+            cwd=cwd,
             capture_output=True,
             text=True,
-            timeout=30,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
             check=False,
         )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if listed.returncode != 0:
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
         return None
 
+
+def _find_migration_source_in_git(revision: str) -> str | None:
+    """Ищет исходник миграции с данным revision в объектах git (старые ветки)."""
+    toplevel = _git_run(["rev-parse", "--show-toplevel"], BASE_DIR, 15)
+    if toplevel is None or toplevel.returncode != 0:
+        return None
+    repo_root = Path(toplevel.stdout.strip()).resolve()
+    try:
+        migrations_prefix = (BASE_DIR / "alembic" / "versions").resolve().relative_to(repo_root).as_posix()
+    except ValueError:
+        return None
+
+    listed = _git_run(["rev-list", "--all", "--objects"], repo_root, 30)
+    if listed is None or listed.returncode != 0:
+        return None
+
+    prefix = f"{migrations_prefix}/"
     for line in listed.stdout.splitlines():
         parts = line.split(maxsplit=1)
         if len(parts) != 2:
             continue
         sha, path = parts
         name = Path(path).name
-        if not (path.startswith("alembic/versions/") and name.endswith(".py") and revision in name):
+        if not (path.startswith(prefix) and name.endswith(".py") and revision in name):
             continue
-        try:
-            content = subprocess.run(
-                ["git", "cat-file", "-p", sha],
-                cwd=BASE_DIR,
-                capture_output=True,
-                text=True,
-                timeout=15,
-                check=False,
-            )
-        except (OSError, subprocess.SubprocessError):
-            continue
-        if content.returncode != 0:
+        content = _git_run(["cat-file", "-p", sha], repo_root, 15)
+        if content is None or content.returncode != 0:
             continue
         parsed = _parse_migration_source(content.stdout)
         if parsed is not None and parsed[0] == revision:
@@ -259,10 +275,35 @@ def _find_migration_source_in_git(revision: str) -> str | None:
     return None
 
 
+def _known_revisions(script: ScriptDirectory) -> set[str]:
+    """Ревизии, достижимые от текущей головы (без файлов посторонних веток)."""
+    try:
+        head = script.get_current_head()
+    except Exception:
+        return {item.revision for item in script.walk_revisions()}
+    reachable: set[str] = set()
+    stack = [head]
+    while stack:
+        revision = stack.pop()
+        if revision in reachable:
+            continue
+        reachable.add(revision)
+        item = script.get_revision(revision)
+        if item is None:
+            continue
+        down = item.down_revision
+        if isinstance(down, str):
+            stack.append(down)
+        elif isinstance(down, (tuple, list)):
+            stack.extend(down)
+    return reachable
+
+
 def _legacy_parents(revision: str) -> tuple[str, ...] | None:
     """Родители исчезнувшей пустой merge-ревизии либо None."""
     if revision in LEGACY_MERGE_REVISIONS:
-        return LEGACY_MERGE_REVISIONS[revision]
+        parents = LEGACY_MERGE_REVISIONS[revision]
+        return parents if len(parents) > 1 else None
     source = _find_migration_source_in_git(revision)
     if source is None:
         return None
@@ -270,7 +311,7 @@ def _legacy_parents(revision: str) -> tuple[str, ...] | None:
     if parsed is None:
         return None
     found, parents, is_noop = parsed
-    if found != revision or not is_noop or not parents:
+    if found != revision or not is_noop or len(parents) < 2:
         return None
     return parents
 
@@ -329,7 +370,7 @@ def _drop_ancestors(script: ScriptDirectory, revisions: list[str]) -> list[str]:
 
 
 def _backup_sqlite(url: str) -> Path | None:
-    """Делает резервную копию файла SQLite перед правкой alembic_version."""
+    """Делает консистентную резервную копию SQLite перед правкой alembic_version."""
     try:
         parsed = make_url(url)
     except Exception:
@@ -346,26 +387,37 @@ def _backup_sqlite(url: str) -> Path | None:
         return None
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     backup = path.with_name(f"{path.name}.bak-alembic-{stamp}")
-    shutil.copy2(path, backup)
+    suffix = 1
+    while backup.exists():
+        backup = path.with_name(f"{path.name}.bak-alembic-{stamp}-{suffix}")
+        suffix += 1
+    source = sqlite3.connect(str(path))
+    try:
+        destination = sqlite3.connect(str(backup))
+        try:
+            source.backup(destination)
+        finally:
+            destination.close()
+    finally:
+        source.close()
     return backup
 
 
 def _recover_stale_revision(script: ScriptDirectory, url: str) -> bool:
     """Чинит alembic_version с исчезнувшей merge-ревизией; True, если помогло."""
-    known = {item.revision for item in script.walk_revisions()}
+    known = _known_revisions(script)
     current = asyncio.run(_fetch_revisions(url))
     unknown = [revision for revision in current if revision not in known]
     if not unknown:
         print(
-            "В alembic_version записана ревизия, которой нет в текущей ветке, "
-            "но автоматически определить её родителей не удалось.",
+            "В alembic_version нет неизвестных ревизий — автоматически чинить нечего "
+            "(возможно, сломана цепочка down_revision в файлах миграций).",
             file=sys.stderr,
         )
         return False
 
-    obsolete: list[str] = []
-    replacements: list[str] = []
     mapping: dict[str, list[str]] = {}
+    discovered: list[str] = []
     for revision in unknown:
         expanded = _expand_legacy_revision(revision, known)
         if expanded is None:
@@ -376,24 +428,48 @@ def _recover_stale_revision(script: ScriptDirectory, url: str) -> bool:
                 file=sys.stderr,
             )
             return False
-        obsolete.append(revision)
-        mapping[revision] = expanded
+        mapping[revision] = _drop_ancestors(script, expanded) or expanded
         for item in expanded:
-            if item not in replacements:
-                replacements.append(item)
+            if item not in discovered:
+                discovered.append(item)
 
-    replacements = _drop_ancestors(script, replacements)
-    for revision in obsolete:
-        mapping[revision] = [item for item in mapping[revision] if item in replacements] or replacements
+    # Учитываем ревизии, которые уже есть в alembic_version: если устаревшая
+    # merge-ревизия раскрутилась в предка существующей ревизии, добавлять её
+    # не нужно — иначе Alembic получит пересекающиеся ревизии.
+    existing_known = [revision for revision in current if revision in known]
+    combined: list[str] = []
+    for revision in [*existing_known, *discovered]:
+        if revision not in combined:
+            combined.append(revision)
+    final_revisions = _drop_ancestors(script, combined)
+    removed_known = [revision for revision in existing_known if revision not in final_revisions]
+    added = [revision for revision in final_revisions if revision not in existing_known]
+    obsolete = [*unknown, *removed_known]
 
     backup = _backup_sqlite(url)
     if backup is not None:
         print(f"Резервная копия базы: {backup}")
 
-    asyncio.run(_replace_revisions(url, obsolete, replacements))
+    asyncio.run(_replace_revisions(url, obsolete, added))
     details = "; ".join(f"{old} → {', '.join(parents)}" for old, parents in mapping.items())
     print(f"Устаревшие ревизии заменены на родителей: {details}")
+    if removed_known:
+        print(f"Убраны ревизии-предки: {', '.join(removed_known)}")
+    if final_revisions:
+        print(f"Ревизии в alembic_version: {', '.join(final_revisions)}")
     return True
+
+
+def _handle_dbapi_error(cfg: Config, url: str, safe_url: str, error: DBAPIError) -> None:
+    orig = getattr(error, "orig", error)
+    message = str(orig).lower()
+    if "password authentication failed" in message:
+        _repair_postgres_password(cfg, url)
+        return
+    print(
+        f"Не удалось подключиться к базе {safe_url}. Проверь доступность БД и настройки .env.",
+        file=sys.stderr,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -421,7 +497,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.check:
         current = current_revisions()
-        known = {item.revision for item in script.walk_revisions()}
+        known = _known_revisions(script)
         stale = [revision for revision in current if revision not in known]
         up_to_date = current == [head]
         print(f"Текущая ревизия: {', '.join(current) if current else 'нет данных'}")
@@ -429,7 +505,7 @@ def main(argv: list[str] | None = None) -> int:
         if stale:
             print(
                 f"В alembic_version записана устаревшая ревизия: {', '.join(stale)}. "
-                "Запусти python -m scripts.init_db — она автоматически заменится родителями."
+                "Запусти python -m scripts.init_db — пустые merge-ревизии восстанавливаются автоматически."
             )
             return 1
         print("Схема актуальна." if up_to_date else "Требуется: python -m scripts.init_db")
@@ -445,13 +521,20 @@ def main(argv: list[str] | None = None) -> int:
         message = str(error)
         if "Can't locate revision identified by" not in message:
             raise
-        if not _recover_stale_revision(script, settings.database.url):
+        try:
+            recovered = _recover_stale_revision(script, settings.database.url)
+        except (OSError, sqlite3.Error, DBAPIError) as recovery_error:
+            print(
+                f"Автоматически восстановить схему не удалось: {recovery_error}",
+                file=sys.stderr,
+            )
+            return 1
+        if not recovered:
             current = ", ".join(current_revisions()) or "неизвестно"
             print(
-                f"В alembic_version записана ревизия, которой нет в текущей ветке ({current}).\n"
-                "Автоматически восстановить схему не удалось. Сделай резервную копию базы, "
-                "переключись на нужную ветку либо приведи ревизию к общему предку веток "
-                "и повтори запуск.",
+                f"Автоматически восстановить схему не удалось (текущая ревизия в alembic_version: {current}).\n"
+                "Сделай резервную копию базы, переключись на нужную ветку либо приведи ревизию "
+                "к общему предку веток и повтори запуск.",
                 file=sys.stderr,
             )
             return 1
@@ -463,16 +546,11 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 1
+        except DBAPIError as retry_error:
+            _handle_dbapi_error(cfg, settings.database.url, safe_url, retry_error)
+            return 1
     except DBAPIError as error:
-        message = str(error.orig).lower()
-        if "password authentication failed" in message:
-            if not _repair_postgres_password(cfg, settings.database.url):
-                return 1
-        else:
-            print(
-                f"Не удалось подключиться к базе {safe_url}. Проверь доступность БД и настройки .env.",
-                file=sys.stderr,
-            )
+        _handle_dbapi_error(cfg, settings.database.url, safe_url, error)
         return 1
     print(f"Схема обновлена до ревизии {head}.")
 
