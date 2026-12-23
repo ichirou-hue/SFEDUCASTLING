@@ -9,7 +9,7 @@
 
 import asyncio
 import uuid
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,6 +23,7 @@ from backend.models.user import User
 from backend.models.user_achievement import UserAchievement
 from backend.models.user_activity_day import UserActivityDay
 from backend.services.achievements import ACHIEVEMENTS
+from backend.services.local_time import local_today
 
 client = TestClient(app)
 
@@ -95,7 +96,7 @@ def _seed(user_id: int) -> None:
                     )
                 )).all()
             )
-            today = date.today()
+            today = local_today()
             for offset in range(8):
                 day = today - timedelta(days=offset)
                 if day not in existing:
