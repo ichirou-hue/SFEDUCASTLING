@@ -65,6 +65,10 @@ CHAT_OPENINGS = {
 # --- extract_board_fen ---
 
 class TestExtractBoardFen:
+    def test_incomplete_markers_before_valid_position(self):
+        prefix = "[ДОСКА:" * 500
+        assert extract_board_fen(f"{prefix}[доска: {START_FEN}]") == (prefix, START_FEN)
+
     def test_no_marker(self):
         text, fen = extract_board_fen("Просто текстовый ответ без доски.")
         assert text == "Просто текстовый ответ без доски."

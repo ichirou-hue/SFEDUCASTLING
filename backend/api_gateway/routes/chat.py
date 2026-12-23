@@ -36,7 +36,7 @@ from backend.llm.board_reply import LEGAL, MOVE_REQUEST, SQUARE, TURN, board_rep
 router = APIRouter(tags=["chat"])
 
 
-BOARD_MARKER = re.compile(r"\[ДОСКА:([^\]]+)\]", re.IGNORECASE)
+BOARD_MARKER = re.compile(r"\[ДОСКА:([^\[\]]{1,160})\]", re.IGNORECASE)
 
 # Вопрос про дебют: тогда в контекст добавляется топовое продолжение книги.
 _OPENING_QUESTION = re.compile(r"дебют|открыт|теори|начал", re.IGNORECASE)
