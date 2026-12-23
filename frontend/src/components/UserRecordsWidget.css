@@ -445,7 +445,9 @@
   padding: 5px 0; border: 0; border-radius: 8px; background: transparent; width: 100%; color: inherit; cursor: pointer;
 }
 .user-record-chart button.user-record-chart__column[aria-pressed=true] { background: rgba(202,167,94,.17); box-shadow: inset 0 -2px #caa75e; }
-.user-record-chart__column:focus-visible { outline: 2px solid #ca9845; }
+.user-record-chart__column:focus-visible { outline: 2px solid #8a5f16; outline-offset: 2px; }
+
+:root[data-theme="dark"] .user-record-chart__column:focus-visible { outline-color: #ca9845; }
 .user-record-chart__empty { pointer-events: none; }
 .user-record-chart__bar, .user-record-chart__segment { min-height: 0; }
 .user-record-chart__bar { width: min(80%, 29px); }
@@ -460,6 +462,10 @@
   .record-day { font-size: 11px; gap: 5px 9px; }
   .user-record-chart__plot { column-gap: 2px; padding-inline: 0; }
   .user-records__activity-heading { flex-wrap: wrap; }
+}
+
+@media (max-width: 360px) {
+  .user-record-chart__count { font-size: 8px; letter-spacing: -0.03em; }
 }
 
 .record-inspector { display:grid; grid-template-columns: minmax(154px, 21%) minmax(0,1fr); align-items:center; gap:clamp(16px,3vw,40px); margin-top:14px; }

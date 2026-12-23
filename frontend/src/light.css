@@ -410,7 +410,7 @@
 }
 
 :root[data-theme="light"] .user-record-card__detail {
-  color: #748078;
+  color: #5f7067;
 }
 
 :root[data-theme="light"] .user-records__activity {
@@ -427,7 +427,7 @@
 :root[data-theme="light"] .user-record-chart__date,
 :root[data-theme="light"] .user-record-legend span,
 :root[data-theme="light"] .user-record-chart__footer > strong {
-  color: #7d8a81;
+  color: #5f7067;
 }
 
 :root[data-theme="light"] .user-record-chart__plot {
@@ -444,7 +444,7 @@
 }
 
 :root[data-theme="light"] .user-records__tabs button {
-  color: #6d786f;
+  color: #526b61;
 }
 
 :root[data-theme="light"] .user-records__tabs button.is-active {
@@ -464,7 +464,7 @@
 :root[data-theme="light"] .user-records--loading {
   border-color: rgba(160, 124, 54, 0.2);
   background: linear-gradient(145deg, rgba(255, 255, 255, 0.96), rgba(250, 247, 239, 0.94));
-  color: #63736a;
+  color: #526b61;
 }
 
 /* =========================================================================

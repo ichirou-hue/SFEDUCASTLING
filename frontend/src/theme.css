@@ -1874,6 +1874,13 @@
   background: rgba(246, 244, 239, 0.1);
 }
 
+:root[data-theme="dark"] .rating-band-progress__title > span,
+:root[data-theme="dark"] .rating-band-progress__rating small,
+:root[data-theme="dark"] .rating-band-progress__caption {
+  color: var(--sf-muted);
+  opacity: 1;
+}
+
 /* =========================================================================
    МОДАЛЬНЫЕ ОКНА: ВХОД, РЕГИСТРАЦИЯ, АНКЕТА, ЗАГЛУШКИ
    ========================================================================= */

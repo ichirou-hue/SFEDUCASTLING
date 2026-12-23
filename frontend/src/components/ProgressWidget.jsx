@@ -109,7 +109,7 @@ export default function ProgressWidget() {
 
   if (loading && !training && !learning && !weakness) {
     return (
-      <section className="progress-widget progress-widget--loading">
+      <section className="progress-widget progress-widget--loading" role="status" aria-busy="true">
         Загружаем прогресс…
       </section>
     );
@@ -117,8 +117,9 @@ export default function ProgressWidget() {
 
   if (error && !training && !learning && !weakness) {
     return (
-      <section className="progress-widget progress-widget--error">
-        Не удалось загрузить прогресс. Обновите страницу или попробуйте позже.
+      <section className="progress-widget progress-widget--error" role="alert">
+        <span>Не удалось загрузить прогресс. Обновите страницу или попробуйте позже.</span>
+        <button type="button" onClick={load}>Повторить</button>
       </section>
     );
   }

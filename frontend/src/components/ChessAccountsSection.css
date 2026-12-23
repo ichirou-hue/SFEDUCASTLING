@@ -146,8 +146,41 @@
 /* Неподключённый провайдер использует ту же карточку, что и подключённый
    аккаунт: отличается только содержимое. */
 .chess-account-card--add .chess-account-card__username {
-  color: rgba(32, 51, 45, 0.55);
+  color: #526b61;
   font-weight: 650;
+}
+
+.chess-accounts-section__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.chess-account-skeleton {
+  min-height: 76px;
+  border-color: rgba(71, 112, 85, 0.12);
+  background: linear-gradient(100deg, rgba(71, 112, 85, 0.05) 30%, rgba(71, 112, 85, 0.12) 50%, rgba(71, 112, 85, 0.05) 70%);
+  background-size: 220% 100%;
+  animation: chess-account-shimmer 1.4s ease-in-out infinite;
+}
+
+:root[data-theme="dark"] .chess-account-card.chess-account-skeleton {
+  background: linear-gradient(100deg, rgba(246, 244, 239, 0.04) 30%, rgba(213, 180, 118, 0.12) 50%, rgba(246, 244, 239, 0.04) 70%);
+  background-size: 220% 100%;
+}
+
+@keyframes chess-account-shimmer {
+  to { background-position-x: -220%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chess-account-skeleton { animation: none; }
 }
 
 .chess-account-add__controls {
@@ -179,11 +212,32 @@
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.chess-account-add__controls input::placeholder { color: #8c9992; }
+.chess-account-add__controls input::placeholder { color: #5f7067; }
 
-.chess-account-add__controls input:focus {
-  border-color: rgba(71, 112, 85, 0.54);
-  box-shadow: 0 0 0 3px rgba(71, 112, 85, 0.08);
+.chess-account-add__controls input:focus,
+.chess-account-add__controls input:focus-visible {
+  border-color: #47705a;
+  box-shadow: 0 0 0 3px rgba(71, 112, 85, 0.16);
+}
+
+.chess-account-add__controls input:focus-visible {
+  outline: 2px solid #1b7758;
+  outline-offset: 2px;
+}
+
+:root[data-theme="dark"] .chess-account-add__controls input:focus-visible {
+  outline-color: #92e4c2;
+}
+
+.chess-account-add__link-btn:focus-visible,
+.chess-account-add__oauth:focus-visible {
+  outline: 2px solid #1b7758;
+  outline-offset: 2px;
+}
+
+:root[data-theme="dark"] .chess-account-add__link-btn:focus-visible,
+:root[data-theme="dark"] .chess-account-add__oauth:focus-visible {
+  outline-color: #92e4c2;
 }
 
 .chess-account-add__controls button {
@@ -249,7 +303,7 @@
   border: 1px solid rgba(71, 112, 85, 0.11);
   border-radius: 9px;
   background: #f2f5f2;
-  color: #64746c;
+  color: #526b61;
   font-size: 10.5px;
   line-height: 1.4;
 }
@@ -297,5 +351,6 @@
     align-items: stretch;
     flex-direction: column;
   }
-  .chess-account-add__link-btn { width: 100%; }
+  .chess-account-add__controls input { height: 40px; }
+  .chess-account-add__link-btn { width: 100%; height: 40px; }
 }

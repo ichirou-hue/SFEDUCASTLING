@@ -38,19 +38,51 @@ export function ProfileTrends() {
   const [hover, setHover] = useState(null);
   const rating = useData("/api/rating/history?period=" + period + "&limit=120");
   const report = useData("/api/profile/parent-report?days=" + days);
-  const rows = rating?.items || [];
+  const rows = (Array.isArray(rating?.items) ? rating.items : [])
+    .filter((item) => (
+      item
+      && item.rating !== null
+      && item.rating !== undefined
+      && item.rating !== ""
+      && typeof item.rating !== "boolean"
+      && Number.isFinite(Number(item.rating))
+    ))
+    .map((item) => ({ ...item, rating: Number(item.rating) }));
   const values = rows.map((p) => p.rating);
   const min = Math.min(...values),
     span = Math.max(1, Math.max(...values) - min);
-  const i = hover ?? rows.length - 1,
-    point = rows[i];
+  const i = rows.length ? Math.max(0, Math.min(rows.length - 1, hover ?? rows.length - 1)) : 0;
+  const point = rows[i];
+  const pointDate = point?.created_at ? new Date(point.created_at) : null;
+  const pointDateText = pointDate && !Number.isNaN(pointDate.getTime())
+    ? pointDate.toLocaleDateString("ru-RU")
+    : "";
   const coords = values.map((v, k) => [
     values.length === 1 ? 150 : 8 + (284 * k) / (values.length - 1),
     86 - (72 * (v - min)) / span,
   ]);
+  const reportData = report && typeof report === "object" && !Array.isArray(report) ? report : null;
+  const reportDays = Number(days) || 0;
+  const activeDays = Number(reportData?.active_days) || 0;
+  const wins = Number(reportData?.wins) || 0;
+  const draws = Number(reportData?.draws) || 0;
+  const losses = Number(reportData?.losses) || 0;
+  const puzzlesSolved = Number(reportData?.puzzles_solved) || 0;
+  const puzzlesTotal = Number(reportData?.puzzles_total) || 0;
+  const accuracyEntries = reportData?.accuracy_by_phase
+    && typeof reportData.accuracy_by_phase === "object"
+    && !Array.isArray(reportData.accuracy_by_phase)
+    ? Object.entries(reportData.accuracy_by_phase).filter(([, value]) => Number.isFinite(Number(value)))
+    : [];
+  const weakestPhase = typeof reportData?.weakest_phase === "string"
+    ? reportData.weakest_phase.trim()
+    : "";
+
+  const reportError = reportData?.error || report?.error;
+
   return (
-    <div className="club club-grid">
-      <section>
+    <div className="club club-grid club--profile">
+      <section aria-busy={!rating}>
         <h2>Рейтинг PvP</h2>
         <Choice
           value={period}
@@ -62,8 +94,10 @@ export function ProfileTrends() {
         />
         {point ? (
           <>
-            <strong className="club-hero">{point.rating}</strong>
-            <span> {new Date(point.created_at).toLocaleDateString("ru-RU")}</span>
+            <div className="club-hero-row" aria-live="polite">
+              <strong className="club-hero">{point.rating}</strong>
+              <span> {pointDateText}</span>
+            </div>
             <svg
               viewBox="0 0 300 100"
               className="club-line"
@@ -82,58 +116,76 @@ export function ProfileTrends() {
               }}
             >
               {[14, 50, 86].map((y) => (
-                <path key={y} d={"M8 " + y + " h284"} stroke="#ffffff22" />
+                <path key={y} className="club-line__grid" d={"M8 " + y + " h284"} />
               ))}
               <polyline
+                className="club-line__plot"
                 points={coords.map((p) => p.join(",")).join(" ")}
                 fill="none"
-                stroke="#88d8b2"
                 strokeWidth="2.6"
                 strokeLinejoin="round"
               />
-              <circle cx={coords[i][0]} cy={coords[i][1]} r="5" fill="#ffda91" />
+              <circle className="club-line__point" cx={coords[i][0]} cy={coords[i][1]} r="5" />
             </svg>
-            <input
-              aria-label="Выбрать партию"
-              type="range"
-              min="0"
-              max={rows.length - 1}
-              value={i}
-              onChange={(e) => setHover(+e.target.value)}
-            />
-            <a href={"/review/game/server-" + point.game_id}>Разобрать партию ↗</a>
+            {rows.length > 1 && (
+              <input
+                aria-label="Выбрать партию"
+                aria-valuetext={`${pointDateText}, ${point.rating}`}
+                type="range"
+                min="0"
+                max={rows.length - 1}
+                value={i}
+                onChange={(e) => setHover(+e.target.value)}
+              />
+            )}
+            {point.game_id != null && (
+              <a href={"/review/game/server-" + point.game_id}>Разобрать партию ↗</a>
+            )}
           </>
+        ) : rating?.error ? (
+          <p role="alert">{rating.error}</p>
+        ) : rating ? (
+          <p role="status">В этом периоде пока нет завершённых встреч.</p>
         ) : (
-          <p>{rating?.error || (rating ? "В этом периоде пока нет завершённых встреч." : "Загрузка…")}</p>
+          <p role="status">Загрузка…</p>
         )}
       </section>
-      <section className="club-report">
+      <section className="club-report" aria-busy={!report}>
         <h2>Отчёт для родителей</h2>
         <Choice items={{ 7: "7 дней", 30: "30 дней" }} value={days} change={setDays} />
-        {report?.period_days ? (
+        {reportData?.period_days ? (
           <>
             <p>
-              Дней с занятиями {report.active_days} из {days}
+              Дней с занятиями {activeDays} из {reportDays}
             </p>
-            <progress value={report.active_days} max={Number(days)} />
+            <progress aria-label="Дней с занятиями" value={activeDays} max={reportDays || 1} />
+            <div className="club-report__wins">
+              <span>Победы <b>{wins}</b></span>
+              <span>Ничьи <b>{draws}</b></span>
+              <span>Поражения <b>{losses}</b></span>
+            </div>
             <p>
-              Победы {report.wins}　Ничьи {report.draws}　Поражения {report.losses}
+              Без подсказки решено {puzzlesSolved} из {puzzlesTotal}
             </p>
-            <p>
-              Без подсказки решено {report.puzzles_solved} из {report.puzzles_total}
-            </p>
-            {Object.entries(report.accuracy_by_phase).map(([name, value]) => (
-              <div key={name}>
-                {name} {value}%<progress value={value} max={100} />
-              </div>
-            ))}
-            {report.weakest_phase && (
-              <p>На следующем занятии стоит разобрать {report.weakest_phase.toLowerCase()}.</p>
+            {accuracyEntries.map(([name, value]) => {
+              const numeric = Number(value);
+              return (
+                <div key={name}>
+                  {name} {numeric.toLocaleString("ru-RU", { maximumFractionDigits: 1 })}%<progress aria-label={`Точность: ${name}`} value={numeric} max={100} />
+                </div>
+              );
+            })}
+            {weakestPhase && (
+              <p>На следующем занятии стоит разобрать {weakestPhase.toLowerCase()}.</p>
             )}
             <button onClick={() => window.print()}>Распечатать отчёт</button>
           </>
+        ) : reportError ? (
+          <p role="alert">{reportError}</p>
+        ) : report == null ? (
+          <p role="status">Загрузка…</p>
         ) : (
-          <p>{report?.error}</p>
+          <p role="status">Нет данных за выбранный период.</p>
         )}
       </section>
     </div>
