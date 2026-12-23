@@ -15,6 +15,8 @@ const CATEGORY_BY_REASON = {
   onboarding_completed: "learning",
   game_activity: "game",
   maia_game: "game",
+  maia_level_complete: "game",
+  daily_goal: "learning",
   maia_loss: "game",
   shop_purchase: "shop",
   consumable_purchase: "shop",

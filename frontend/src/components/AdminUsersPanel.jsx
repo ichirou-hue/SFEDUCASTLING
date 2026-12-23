@@ -857,6 +857,12 @@ export default function AdminUsersPanel({ user, onUserChange }) {
                       {weaknesses && (
                         <section className="admin-card">
                           <h3>Сильные и слабые темы</h3>
+                          {weaknesses.summary?.observed_topics > 0 && (
+                            <p className="admin-muted">
+                              Достаточно данных по {weaknesses.summary.reliable_topics} из {weaknesses.summary.observed_topics} изученных тем.
+                              Для оценки нужно {weaknesses.calculation?.min_reliable_attempts ?? 5} наблюдений.
+                            </p>
+                          )}
                           {(() => {
                             // Показываем только настоящие темы - подтверждённые
                             // попытками. Без истории бэкенд присылает фабрикат
@@ -884,7 +890,7 @@ export default function AdminUsersPanel({ user, onUserChange }) {
                                           key={t.slug}
                                           className="admin-topic-chip admin-topic-chip--weak"
                                         >
-                                          {t.title}
+                                          {t.title} · {t.accuracy}% ({t.correct} из {t.attempts})
                                         </span>
                                       ))}
                                     </div>
@@ -896,7 +902,7 @@ export default function AdminUsersPanel({ user, onUserChange }) {
                                     <div className="admin-topic-chips">
                                       {strong.map((t) => (
                                         <span key={t.slug} className="admin-topic-chip">
-                                          {t.title}
+                                          {t.title} · {t.accuracy}% ({t.correct} из {t.attempts})
                                         </span>
                                       ))}
                                     </div>

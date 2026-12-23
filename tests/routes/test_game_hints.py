@@ -20,6 +20,7 @@ from backend.api_gateway.models import FinishGameRequest
 from backend.app import app
 from backend.db.session import async_session_factory
 from backend.models.game import Game, GameMove
+from backend.models.game_mistake import GameMistake
 from backend.models.game_hint import HINT_LIMIT, GameHint
 from backend.models.gigacoin_event import GigacoinEvent
 from backend.models.user import User
@@ -72,6 +73,7 @@ def user_account():
             # SQLite в тестах не включает PRAGMA foreign_keys, поэтому
             # связанные строки удаляем явно, а не надеемся на каскад.
             game_ids = select(Game.id).where(Game.user_id == user_id)
+            await db.execute(delete(GameMistake).where(GameMistake.user_id == user_id))
             await db.execute(delete(GameMove).where(GameMove.game_id.in_(game_ids)))
             await db.execute(delete(GameHint).where(GameHint.user_id == user_id))
             await db.execute(delete(Game).where(Game.user_id == user_id))

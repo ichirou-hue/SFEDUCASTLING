@@ -284,6 +284,13 @@ export default function UserRecordsWidget({ variant = "profile" }) {
           detail={records.best_puzzle_streak ? "С первой попытки без подсказок" : "Решите задачу без подсказок"}
           accent="blue"
         />
+        <MetricCard
+          icon="✦"
+          label="Бриллиантовые ходы"
+          value={records.brilliant_moves ?? 0}
+          detail={records.brilliant_moves ? "Жертвы в партиях с Maia" : "Лучший ход с жертвой материала"}
+          accent="purple"
+        />
       </div>
 
       <div className="user-records__activity">

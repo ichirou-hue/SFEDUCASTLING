@@ -22,6 +22,7 @@ from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 
+from backend.analysis.brilliant import brilliant_sacrifice, sacrifice_candidate
 from backend.analysis.classifier import classify_move
 from backend.analysis.win_probability import is_decided, player_win_percent
 from backend.analysis.engine_eval import ensure_single_line, position_eval
@@ -57,6 +58,8 @@ def _opening_label(start_fen, moves):
 # Время поиска на полуход в фоновой записи. Разбор партии использует
 # 300 мс, здесь чуть больше: запись идёт в фоне и не мешает клиенту.
 SEARCH_MS = 500
+# Extra search only on the human player's turns; keeps background analysis bounded.
+BRILLIANT_SEARCH_MS = 250
 
 
 def _start_board(start_fen: str | None) -> chess.Board:
@@ -79,6 +82,7 @@ def _classify_game(
     start_fen: str | int | None = None,
     evaluate: bool = True,
     search_ms: int = SEARCH_MS,
+    player_color: str = "w",
 ) -> list[dict]:
     """Проигрывает партию и оценивает каждый ход.
 
@@ -100,6 +104,7 @@ def _classify_game(
         print(f"[Game analysis] Stockfish unavailable; saving moves without scores: {exc}")
         engine = None
     records: list[dict] = []
+    player_turn = chess.WHITE if player_color == "w" else chess.BLACK
 
     prev_cp: float | None = None
     if engine is not None:
@@ -122,6 +127,19 @@ def _classify_game(
         fen_before = board.fen()
         turn = board.turn
         san = board.san(move)
+        is_player_move = turn == player_turn
+        board_before = board.copy(stack=False) if is_player_move else None
+
+        best_uci = None
+        if engine is not None and is_player_move and sacrifice_candidate(board, move)["is_brilliant"]:
+            try:
+                with stockfish_lock:
+                    engine.set_fen_position(fen_before)
+                    best_uci = engine.get_best_move_time(BRILLIANT_SEARCH_MS)
+            except Exception as exc:
+                # Best-move metadata is optional: never lose the whole game record.
+                print(f"[Game analysis] Brilliant search failed for {uci}: {exc}")
+
         board.push(move)
 
         cp: float | None = None
@@ -142,6 +160,15 @@ def _classify_game(
             sign = 1.0 if turn == chess.WHITE else -1.0
             diff_cp = round(max(0.0, (prev_cp - cp) * sign), 1)
 
+        brilliant = {"is_brilliant": False, "sacrifice_value": 0, "reason": None}
+        if is_player_move and classification is not None:
+            brilliant = brilliant_sacrifice(
+                board_before,
+                move,
+                best_uci=best_uci,
+                classification=classification,
+            )
+
         records.append({
             "fen": fen_before,
             "uci": uci,
@@ -152,6 +179,10 @@ def _classify_game(
             "ev_after": cp,
             "mate": mate,
             "diff_cp": diff_cp,
+            "best_uci": best_uci,
+            "brilliant": brilliant["is_brilliant"],
+            "brilliant_reason": brilliant["reason"],
+            "sacrifice_value": brilliant["sacrifice_value"],
         })
 
         if cp is not None:
@@ -215,6 +246,8 @@ async def record_game(
     if engine == "import":
         # External archives are evaluated on demand in the review screen.
         classified = await run_in_threadpool(_classify_game, moves, start_fen, False)
+    elif black == "player":
+        classified = await run_in_threadpool(_classify_game, moves, start_fen, player_color="b")
     elif start_fen:
         classified = await run_in_threadpool(_classify_game, moves, start_fen)
     else:
@@ -247,7 +280,14 @@ async def record_game(
                     classification=rec["classification"],
                     ev_before=rec["ev_before"], ev_after=rec["ev_after"],
                     diff_cp=rec["diff_cp"],
-                    eval_raw={"model": "win_probability", "mate": rec["mate"]},
+                    eval_raw={
+                        "model": "win_probability",
+                        "mate": rec["mate"],
+                        "best_uci": rec.get("best_uci"),
+                        "brilliant": bool(rec.get("brilliant")),
+                        "brilliant_reason": rec.get("brilliant_reason"),
+                        "sacrifice_value": int(rec.get("sacrifice_value") or 0),
+                    },
                 )
                 db.add(move_row)
                 saved_moves.append((i, rec, move_row))

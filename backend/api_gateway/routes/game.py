@@ -55,6 +55,7 @@ from backend.services.gigacoin_service import (
     charge_maia_loss,
     maia_loss_penalty,
     maia_win_reward,
+    maia_level_clear_reward,
 )
 from backend.services.review_cache import review_game_cached
 
@@ -988,6 +989,10 @@ async def finish_game(
         # Активность за партию остаётся в любом случае.
         if requested_coins and fair_level and not assisted:
             coins_earned += await award_gigacoins(db, user, "maia_game", ref, requested_coins)
+            if player_won:
+                coins_earned += await award_gigacoins(
+                    db, user, "maia_level_complete", str(req.elo), maia_level_clear_reward(req.elo)
+                )
         if verified_loss and not assisted:
             loss_ref = hashlib.sha256(
                 f"{req.engine}:{req.elo}:{req.player_color}:{','.join(req.moves)}:{req.result}:{req.status}".encode("utf-8")

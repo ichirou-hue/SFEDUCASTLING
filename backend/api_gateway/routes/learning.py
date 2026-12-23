@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from backend.api_gateway import state
 from backend.api_gateway.dependecies import get_current_user
@@ -63,9 +64,11 @@ from backend.services.dynamic_difficulty import (
     public_difficulty_profile,
     update_theme_difficulty_after_attempt,
 )
+from backend.services.game_insights import load_user_game_insights
 from backend.services.gigacoin_service import (
     LEVEL_TEST_REWARD,
     PUZZLE_STREAK_REWARDS,
+    award_daily_learning_goal,
     award_gigacoins,
     puzzle_reward,
 )
@@ -701,6 +704,11 @@ async def record_puzzle_attempt(
             db, user, "puzzle_streak", str(attempt.id), streak_reward
         )
         coins_earned += streak_bonus
+
+    # Третий РАЗНЫЙ правильно решённый пазл дня закрывает дейлик.
+    if req.correct:
+        coins_earned += await award_daily_learning_goal(db, user)
+
     await db.commit()
     await db.refresh(attempt)
 
@@ -746,6 +754,7 @@ async def learning_user_records(
     """Возвращает личные рекорды и активность за последние 14 дней."""
     games = await db.scalars(
         select(Game)
+        .options(selectinload(Game.moves))
         .where(Game.user_id == user.id, Game.engine != "pvp")
         .order_by(Game.created_at, Game.id)
     )
@@ -839,6 +848,7 @@ async def learning_weaknesses(
     await player_history(db, user.id)
     profile = await build_weakness_profile(db, user_id=user.id, puzzle_base=state.puzzle_base)
     await save_topics(db, user.id, profile["topics"])
+    profile["maia"] = await load_user_game_insights(db, user_id=user.id)
     return profile
 
 
@@ -895,6 +905,7 @@ async def get_adaptive_puzzles(
         elif own_pool:
             valid_puzzles = own_pool
     await save_topics(db, user.id, profile["topics"])
+    game_profile = await load_user_game_insights(db, user_id=user.id)
     picked, allocation = select_adaptive_puzzles(
         valid_puzzles,
         weak_topics=profile["weak_topics"],
@@ -902,6 +913,7 @@ async def get_adaptive_puzzles(
         count=count,
         topic_difficulties=topic_difficulties,
         phase_stats=phase_profile["phases"],
+        piece_stats=game_profile["pieces"],
     )
 
     result = [
@@ -914,6 +926,7 @@ async def get_adaptive_puzzles(
             "adaptive_group": p.get("adaptive_group"),
             "adaptive_topic": p.get("adaptive_topic"),
             "adaptive_phase": p.get("adaptive_phase"),
+            "adaptive_piece": p.get("adaptive_piece"),
             "adaptive_difficulty": p.get("adaptive_difficulty"),
             "difficulty_match": p.get("difficulty_match"),
         }
@@ -937,6 +950,7 @@ async def get_adaptive_puzzles(
         "difficulty_profile": public_difficulty_profile(profile, topic_difficulties),
         "allocation": allocation,
         "phase_adjustment": allocation["phase_adjustment"],
+        "piece_adjustment": allocation["piece_adjustment"],
         "selection_rule": profile["selection_rule"],
         "max_puzzle_rating": max_puzzle_rating,
     }

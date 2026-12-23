@@ -169,7 +169,7 @@ function defaultData(profile) {
     '/api/profile/statistics': statsData(),
     '/api/learning/phase-accuracy': { games_analyzed: 4, phases: phaseRows() },
     '/api/learning/records': {
-      records: { weekly_best_opponent_elo: 1200, longest_win_streak: 3, best_puzzle_streak: 8 },
+      records: { weekly_best_opponent_elo: 1200, longest_win_streak: 3, best_puzzle_streak: 8, brilliant_moves: 2 },
       activity: {
         starts_on: '2026-12-01',
         ends_on: '2026-12-14',
@@ -494,7 +494,10 @@ test('user records shows metrics, chart toggles and selected day details', async
   const records = page.locator('.user-records--profile');
 
   await expect(records.getByRole('heading', { name: 'Активность и серии' })).toBeVisible();
-  await expect(records.locator('.user-record-card')).toHaveCount(3);
+  await expect(records.locator('.user-record-card')).toHaveCount(4);
+  const sacrifices = records.locator('.user-record-card').nth(3);
+  await expect(sacrifices).toContainText('Бриллиантовые ходы');
+  await expect(sacrifices).toContainText('2');
   await expect(records.locator('.user-record-card').nth(0)).toContainText('Победа недели');
   await expect(records.locator('.user-record-card').nth(0)).toContainText('1200');
   await expect(records.locator('.user-record-card').nth(1)).toContainText('Победная серия');
@@ -893,4 +896,21 @@ test('club grid aligns with other profile cards on desktop', async ({ page }) =>
   expect(Math.abs(layout.club.width - layout.stats.width)).toBeLessThanOrEqual(1);
   expect(Math.abs(layout.club.left - layout.opening.left)).toBeLessThanOrEqual(1);
   expect(Math.abs(layout.club.width - layout.opening.width)).toBeLessThanOrEqual(1);
+});
+
+test('profile avatar can be updated and removed without losing the profile', async ({ page }) => {
+  await setupProfile(page, { handlers: {
+    '/api/avatars/me': route => route.fulfill({ json: { user: {
+      ...user, avatar_url: route.request().method() === 'POST' ? '/crown-icon_4479655.png' : null,
+    } } }),
+  } });
+  await page.goto('/profile');
+  const editor = page.locator('.user-profile-avatar-editor');
+  await editor.locator('input').setInputFiles('public/crown-icon_4479655.png');
+  await expect(editor.locator('img')).toBeVisible();
+  await expect(editor.getByRole('status')).toHaveText('Аватар обновлён.');
+  expect(await editor.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await editor.getByRole('button', { name: 'Удалить аватар' }).click();
+  await expect(editor.locator('img')).toHaveCount(0);
+  await expect(editor.getByRole('status')).toHaveText('Аватар удалён.');
 });

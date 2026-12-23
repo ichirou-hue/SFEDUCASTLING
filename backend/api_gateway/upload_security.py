@@ -30,6 +30,7 @@ MAX_IMAGE_PIXELS = 25_000_000
 
 # POST only: never interfere with downloads or other API endpoints.
 _BODY_LIMITS = {
+    "/api/avatars/me": 5 * 1024 * 1024 + MULTIPART_OVERHEAD_BYTES,
     "/api/parse-pgn": PGN_MAX_BYTES + MULTIPART_OVERHEAD_BYTES,
     "/api/analyze-image": IMAGE_MAX_BYTES + MULTIPART_OVERHEAD_BYTES,
     "/api/admin/internal-documents": DOCUMENT_MAX_BYTES + MULTIPART_OVERHEAD_BYTES,

@@ -3,11 +3,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   changeNickname,
+  deleteAvatar,
   fetchCurrentUser,
   fetchLinkedChessAccounts,
   getAccessToken,
   linkChessAccount,
   unlinkChessAccount,
+  uploadAvatar,
 } from "../api.js";
 import ChessAccountsSection from "./ChessAccountsSection.jsx";
 import ProgressWidget from "./ProgressWidget.jsx";
@@ -86,7 +88,7 @@ function LinkedAccountsSection() {
       setNotice({
         type: "error",
         text:
-          err?.response?.data?.detail ||
+          (typeof err?.response?.data?.detail === "string" && err.response.data.detail) ||
           err?.message ||
           "Не удалось привязать аккаунт. Проверьте ник и попробуйте снова.",
       });
@@ -106,7 +108,7 @@ function LinkedAccountsSection() {
     } catch (err) {
       setNotice({
         type: "error",
-        text: err?.response?.data?.detail || err?.message || "Не удалось отвязать аккаунт.",
+        text: (typeof err?.response?.data?.detail === "string" && err.response.data.detail) || err?.message || "Не удалось отвязать аккаунт.",
       });
     } finally {
       setBusy(false);
@@ -245,7 +247,7 @@ function NicknameSection({ profile, onChanged }) {
       setNotice({
         type: "error",
         text:
-          err?.response?.data?.detail ||
+          (typeof err?.response?.data?.detail === "string" && err.response.data.detail) ||
           err?.message ||
           "Не удалось изменить никнейм. Попробуйте ещё раз.",
       });
@@ -310,6 +312,10 @@ export default function UserProfilePage({ user, onUserChange, onOpenOnboarding }
   // user (серия, GigaCoin): иначе настоящая ошибка загрузки исчезает молча.
   const lastUserIdRef = useRef(user?.id ?? null);
 
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarNotice, setAvatarNotice] = useState(null);
+  const avatarInputRef = useRef(null);
+
   useEffect(() => {
     if (user) {
       const sameUser = lastUserIdRef.current === user.id;
@@ -358,7 +364,7 @@ export default function UserProfilePage({ user, onUserChange, onOpenOnboarding }
         const status = err?.response?.status;
         if (status !== 401) {
           setError(
-            err?.response?.data?.detail ||
+            (typeof err?.response?.data?.detail === "string" && err.response.data.detail) ||
               err?.message ||
               "Не удалось обновить данные профиля.",
           );
@@ -373,6 +379,63 @@ export default function UserProfilePage({ user, onUserChange, onOpenOnboarding }
       cancelled = true;
     };
   }, [onUserChange]);
+
+  const handleAvatarFile = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || avatarBusy) return;
+
+    const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+    if (!allowedTypes.has(file.type)) {
+      setAvatarNotice({ type: "error", text: "Выберите JPEG, PNG или WebP." });
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setAvatarNotice({ type: "error", text: "Файл больше 5 МБ." });
+      return;
+    }
+
+    try {
+      setAvatarBusy(true);
+      setAvatarNotice(null);
+      const updated = await uploadAvatar(file);
+      setProfile(updated);
+      onUserChange?.(updated);
+      setAvatarNotice({ type: "ok", text: "Аватар обновлён." });
+    } catch (err) {
+      setAvatarNotice({
+        type: "error",
+        text:
+          (typeof err?.response?.data?.detail === "string" && err.response.data.detail) ||
+          err?.message ||
+          "Не удалось загрузить аватар.",
+      });
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleAvatarDelete = async () => {
+    if (avatarBusy || !profile?.avatar_url) return;
+    try {
+      setAvatarBusy(true);
+      setAvatarNotice(null);
+      const updated = await deleteAvatar();
+      setProfile(updated);
+      onUserChange?.(updated);
+      setAvatarNotice({ type: "ok", text: "Аватар удалён." });
+    } catch (err) {
+      setAvatarNotice({
+        type: "error",
+        text:
+          (typeof err?.response?.data?.detail === "string" && err.response.data.detail) ||
+          err?.message ||
+          "Не удалось удалить аватар.",
+      });
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
 
   if (!profile && !loading) {
     return (
@@ -397,8 +460,58 @@ export default function UserProfilePage({ user, onUserChange, onOpenOnboarding }
   return (
     <main className="user-profile-page">
       <section className={`user-profile-card user-profile-card--accent-${profile?.equipped_profile_accent || "default"}`}>
-        <div className={`user-profile-avatar user-profile-avatar--${profile?.equipped_avatar_frame || "default"}`} aria-hidden="true">
-          {profile?.is_admin ? "♛" : "♟"}
+        <div className="user-profile-avatar-editor">
+          <div className={`user-profile-avatar user-profile-avatar--${profile?.equipped_avatar_frame || "default"}`}>
+            {profile?.avatar_url ? (
+              <img
+                src={profile.avatar_url}
+                alt={`Аватар ${profile?.login || "пользователя"}`}
+              />
+            ) : (
+              <span aria-hidden="true">{profile?.is_admin ? "♛" : "♟"}</span>
+            )}
+          </div>
+
+          <input
+            ref={avatarInputRef}
+            className="user-profile-avatar-input"
+            aria-label="Файл аватара"
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={handleAvatarFile}
+            disabled={avatarBusy}
+          />
+          <button
+            type="button"
+            className="user-profile-avatar-btn"
+            aria-label={profile?.avatar_url ? "Изменить аватар" : "Загрузить аватар"}
+            onClick={() => avatarInputRef.current?.click()}
+            disabled={avatarBusy}
+          >
+            {avatarBusy ? "Обработка…" : profile?.avatar_url ? "Изменить" : "Загрузить"}
+          </button>
+          {profile?.avatar_url && (
+            <button
+              type="button"
+              className="user-profile-avatar-btn user-profile-avatar-btn--remove"
+              aria-label="Удалить аватар"
+              onClick={handleAvatarDelete}
+              disabled={avatarBusy}
+            >
+              Удалить
+            </button>
+          )}
+          <small className="user-profile-avatar-hint">JPEG, PNG, WebP · до 5 МБ</small>
+          {avatarNotice && (
+            <small
+              role="status"
+              className={`user-profile-avatar-notice ${
+                avatarNotice.type === "ok" ? "user-profile-avatar-notice--ok" : ""
+              }`}
+            >
+              {avatarNotice.text}
+            </small>
+          )}
         </div>
 
         <div className="user-profile-main">

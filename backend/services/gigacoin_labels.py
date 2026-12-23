@@ -15,6 +15,8 @@ REASON_TITLES: dict[str, str] = {
     "shop_purchase": "Покупка в магазине",
     "module_complete": "Модуль пройден",
     "training_first": "Первое решение задания",
+    "daily_goal": "Учебная цель дня",
+    "maia_level_complete": "Первая победа на уровне Maia",
     "training_repeat": "Повторное решение задания",
     "training_activity": "Занятие в курсе",
     "active_streak": "Серия активных дней",

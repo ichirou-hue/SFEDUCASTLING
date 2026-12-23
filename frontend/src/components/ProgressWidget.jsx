@@ -102,6 +102,7 @@ export default function ProgressWidget() {
     return map;
   }, [difficulty]);
 
+  const weakPieces = weakness?.maia?.weak_pieces || [];
   const weak = weakness?.weak_topics || [];
   const strong = weakness?.strong_topics || [];
 
@@ -182,10 +183,15 @@ export default function ProgressWidget() {
         </article>
       </div>
 
-      {(weak.length > 0 || strong.length > 0) && (
+      {(weak.length > 0 || strong.length > 0 || weakPieces.length > 0) && (
         <div className="progress-widget__adaptive">
           <div>
             <strong>Персональная тренировка</strong>
+            {weakPieces.length > 0 && (
+              <span>Точность ходов против Maia — {weakPieces.map(
+                piece => `${piece.label.toLowerCase()} ${percent(piece.accuracy_percent)}`
+              ).join(", ")}</span>
+            )}
             {weak.length > 0 && <span>Стоит подтянуть — {weak.map(item => item.title).join(", ")}</span>}
             {strong.length > 0 && <span>На закрепление — {strong.map(item => item.title).join(", ")}</span>}
           </div>
