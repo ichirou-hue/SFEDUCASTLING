@@ -445,6 +445,47 @@ export async function fetchAdminUserStats(userId) {
   return data;
 }
 
+// === Админ: история общения пользователей с ИИ-ассистентом ===
+
+export async function fetchAdminChatUsers() {
+  const { data } = await api.get("/api/admin/chat/users");
+  return data;
+}
+
+export async function fetchAdminUserChat(userId, { limit = 50, offset = 0, search } = {}) {
+  const params = { limit, offset };
+  if (search) params.search = search;
+  const { data } = await api.get(`/api/admin/users/${encodeURIComponent(userId)}/chat`, { params });
+  return data;
+}
+
+export async function fetchAdminAnonymousChat({ limit = 50, offset = 0, search } = {}) {
+  const params = { limit, offset };
+  if (search) params.search = search;
+  const { data } = await api.get("/api/admin/chat/anonymous", { params });
+  return data;
+}
+
+export async function downloadAdminUserChat(userId, { search } = {}) {
+  const params = {};
+  if (search) params.search = search;
+  const { data } = await api.get(`/api/admin/users/${encodeURIComponent(userId)}/chat/export`, {
+    params,
+    responseType: "blob",
+  });
+  return data;
+}
+
+export async function downloadAdminAnonymousChat({ search } = {}) {
+  const params = {};
+  if (search) params.search = search;
+  const { data } = await api.get("/api/admin/chat/anonymous/export", {
+    params,
+    responseType: "blob",
+  });
+  return data;
+}
+
 export async function updateUserRole(userId, role) {
   const { data } = await api.patch(`/api/auth/admin/users/${userId}/role`, { role });
   return data;
@@ -941,8 +982,32 @@ export async function downloadAdminInternalDocument(id) {
   return data;
 }
 
+export async function previewAdminInternalDocument(id, { binary = false } = {}) {
+  const { data } = await api.get(`/api/admin/internal-documents/${encodeURIComponent(id)}/preview`, {
+    responseType: binary ? "blob" : "json",
+  });
+  return data;
+}
+
 export async function deleteAdminInternalDocument(id) {
   const { data } = await api.delete(`/api/admin/internal-documents/${encodeURIComponent(id)}`);
+  return data;
+}
+
+export async function listAdminSiteDocuments() {
+  const { data } = await api.get("/api/admin/site-documents");
+  return data;
+}
+
+export async function uploadAdminSiteDocument(slot, file) {
+  const form = new FormData();
+  form.append("file", file);
+  const { data } = await api.post(`/api/admin/site-documents/${encodeURIComponent(slot)}`, form);
+  return data;
+}
+
+export async function resetAdminSiteDocument(slot) {
+  const { data } = await api.delete(`/api/admin/site-documents/${encodeURIComponent(slot)}`);
   return data;
 }
 
@@ -982,5 +1047,92 @@ export async function startMistakeRecovery() {
 }
 export async function importLocalMistakeGames(games) {
   const { data } = await api.post('/api/game/mistakes/import-local', { games });
+  return data;
+}
+
+// === Админ: обзор базы данных ===
+export async function fetchAdminDatabase(days = 30) {
+  const { data } = await api.get("/api/admin/database", { params: { days } });
+  return data;
+}
+
+// === Админ: журнал сервера и действия пользователей ===
+export async function fetchAdminAppLogs({
+  days = 7,
+  level,
+  q,
+  limit = 50,
+  offset = 0,
+} = {}) {
+  const params = { days, limit, offset };
+  if (level) params.level = level;
+  if (q) params.q = q;
+  const { data } = await api.get("/api/admin/logs/app", { params });
+  return data;
+}
+
+export async function fetchAdminAuditLogs({
+  days = 7,
+  category,
+  eventType,
+  q,
+  limit = 25,
+  offset = 0,
+} = {}) {
+  const params = { days, limit, offset };
+  if (category) params.category = category;
+  if (eventType) params.event_type = eventType;
+  if (q) params.q = q;
+  const { data } = await api.get("/api/admin/logs/audit", { params });
+  return data;
+}
+
+// === Админ: ошибки ИИ-модулей ===
+export async function fetchAdminAiOverview({
+  days = 7,
+  component,
+  provider,
+  category,
+  httpStatus,
+  limit = 25,
+  offset = 0,
+} = {}) {
+  const params = { days, limit, offset };
+  if (component) params.component = component;
+  if (provider) params.provider = provider;
+  if (category) params.category = category;
+  if (httpStatus != null) params.http_status = httpStatus;
+  const { data } = await api.get("/api/admin/ai", { params });
+  return data;
+}
+
+// === Админ: справочники паззлов и дебютов (JSON) ===
+export async function fetchAdminCatalogs() {
+  const { data } = await api.get("/api/admin/catalogs");
+  return data;
+}
+
+export async function validateAdminCatalog(kind, file) {
+  const form = new FormData();
+  form.append("file", file);
+  const { data } = await api.post(
+    `/api/admin/catalogs/${encodeURIComponent(kind)}/validate`,
+    form,
+  );
+  return data;
+}
+
+export async function uploadAdminCatalog(kind, file) {
+  const form = new FormData();
+  form.append("file", file);
+  const { data } = await api.post(`/api/admin/catalogs/${encodeURIComponent(kind)}`, form);
+  return data;
+}
+
+export async function downloadAdminCatalog(kind) {
+  const { data } = await api.get(
+    `/api/admin/catalogs/${encodeURIComponent(kind)}/download`,
+    { responseType: "blob" },
+  );
   return data;
 }

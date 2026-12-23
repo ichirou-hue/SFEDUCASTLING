@@ -22,6 +22,13 @@ import GameMistakesPage from "./components/GameMistakesPage.jsx";
 import UserProfilePage from "./components/UserProfilePage.jsx";
 import GigacoinShopPage from "./components/GigacoinShopPage.jsx";
 import AdminPage from "./components/AdminPage.jsx";
+import AdminUsersPanel from "./components/AdminUsersPanel.jsx";
+import AdminChatsPanel from "./components/AdminChatsPanel.jsx";
+import AdminDocumentsPanel from "./components/AdminDocumentsPanel.jsx";
+import AdminAnalyticsPanel from "./components/AdminAnalyticsPanel.jsx";
+import AdminDatabasePanel from "./components/AdminDatabasePanel.jsx";
+import AdminAiPanel from "./components/AdminAiPanel.jsx";
+import AdminLogsPanel from "./components/AdminLogsPanel.jsx";
 import BandTournament from "./components/BandTournament.jsx";
 import LevelTestPage from "./components/LevelTestPage.jsx";
 import PvpPage from "./components/PvpPage.jsx";
@@ -656,13 +663,24 @@ export default function App() {
           path="/admin"
           element={
             !authChecked ? null : isAdmin ? (
-              <AdminPage user={user} onUserChange={setUser} />
+              <AdminPage />
             ) : (
               // Гость/ученик не должны видеть админку - уводим в профиль.
               <Navigate to="/profile" replace />
             )
           }
-        />
+        >
+          <Route index element={<AdminUsersPanel user={user} onUserChange={setUser} />} />
+          <Route path="chats" element={<AdminChatsPanel />} />
+          <Route path="documents" element={<AdminDocumentsPanel />} />
+          <Route path="analytics" element={<AdminAnalyticsPanel />} />
+          <Route path="database" element={<AdminDatabasePanel />} />
+          {/* Справочники переехали в панель «База данных» - старые ссылки ведут туда. */}
+          <Route path="catalogs" element={<Navigate to="/admin/database" replace />} />
+          <Route path="ai" element={<AdminAiPanel />} />
+          <Route path="logs" element={<AdminLogsPanel />} />
+          <Route path="*" element={<Navigate to="/admin" replace />} />
+        </Route>
       </Routes>
       {shouldKeepPlayMounted(playActive, playWasOpened) && (
         // Keep both opponent modes mounted so switching tabs preserves boards,

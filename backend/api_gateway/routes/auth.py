@@ -51,6 +51,7 @@ from backend.services.assessment import (
     rating_band_progress,
     rating_group_for,
 )
+from backend.services.audit_log import record_audit_event
 from backend.services.dynamic_difficulty import effective_player_rating
 from backend.services.login_throttle import LoginThrottle
 from backend.services.nickname import nickname_change_price, validate_nickname
@@ -385,6 +386,11 @@ async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)):
     # День регистрации сразу считается первым днём серии.
     await record_user_visit(db, user.id)
     tokens = await _issue_tokens(db, user)
+    record_audit_event(
+        "auth.register",
+        actor=user,
+        summary=f"Зарегистрирован аккаунт: {user.login}",
+    )
     return {"message": "Аккаунт создан", **tokens}
 
 
@@ -405,6 +411,12 @@ async def login(
         _ip_throttle.retry_after(ip_key),
     )
     if blocked_for > 0:
+        record_audit_event(
+            "auth.login_blocked",
+            actor_login=req.login,
+            summary="Попытка входа временно заблокирована лимитом",
+            meta={"retry_after": max(1, math.ceil(blocked_for))},
+        )
         raise _too_many_attempts(blocked_for)
 
     user = await db.scalar(
@@ -415,6 +427,13 @@ async def login(
             _login_throttle.record_failure(login_key),
             _ip_throttle.record_failure(ip_key),
         )
+        record_audit_event(
+            "auth.login_failed",
+            actor_login=req.login,
+            target=user,
+            summary="Неудачная попытка входа",
+            meta={"throttled": delay > 0},
+        )
         if delay > 0:
             raise _too_many_attempts(delay)
         raise HTTPException(status_code=401, detail="Неверный логин или пароль")
@@ -423,7 +442,13 @@ async def login(
     # перебор можно было бы «обнулять» входом в свой же аккаунт.
     _login_throttle.record_success(login_key)
     await record_user_visit(db, user.id)
-    return {"message": "Вход выполнен", **(await _issue_tokens(db, user))}
+    tokens = await _issue_tokens(db, user)
+    record_audit_event(
+        "auth.login",
+        actor=user,
+        summary=f"Выполнен вход: {user.login}",
+    )
+    return {"message": "Вход выполнен", **tokens}
 
 
 @router.post("/refresh")
@@ -470,9 +495,18 @@ async def logout(req: RefreshRequest, db: AsyncSession = Depends(get_db)):
         if session:
             session.revoked = True
         user = await db.get(User, row.user_id)
+        logout_actor: dict[str, Any] | None = None
         if user:
+            logout_actor = {"id": user.id, "login": user.login}
             user.token_version += 1  # keep existing all-access-token logout semantics
         await db.commit()
+        if logout_actor is not None:
+            record_audit_event(
+                "auth.logout",
+                actor_user_id=logout_actor["id"],
+                actor_login=logout_actor["login"],
+                summary=f"Выход из аккаунта: {logout_actor['login']}",
+            )
     return {"ok": True}
 
 
@@ -541,13 +575,25 @@ async def change_nickname(
         new_nickname.casefold() == current_nickname.casefold()
         and new_nickname.casefold() != locked.login.casefold()
     ):
+        previous_login = locked.login
         locked.login = new_nickname
         locked.nickname = new_nickname
         await db.commit()
         await db.refresh(locked)
+        tokens = await _issue_tokens(db, locked, session=request.state.auth_session)
+        record_audit_event(
+            "profile.nickname_changed",
+            actor=locked,
+            summary=f"Логин изменён: {previous_login} → {locked.login}",
+            meta={
+                "old_login": previous_login,
+                "new_login": locked.login,
+                "price": 0,
+            },
+        )
         return {
             "ok": True,
-            **await _issue_tokens(db, locked, session=request.state.auth_session),
+            **tokens,
             "price_paid": 0,
             "next_price": nickname_change_price(int(locked.nickname_changes or 0)),
         }
@@ -580,6 +626,7 @@ async def change_nickname(
         )
 
     now = datetime.now(UTC)
+    previous_login = locked.login
     locked.gigacoins = balance - price
     locked.login = new_nickname
     locked.nickname = new_nickname
@@ -603,6 +650,16 @@ async def change_nickname(
         raise HTTPException(status_code=409, detail="Этот логин уже занят") from exc
     await db.refresh(locked)
     tokens = await _issue_tokens(db, locked, session=request.state.auth_session)
+    record_audit_event(
+        "profile.nickname_changed",
+        actor=locked,
+        summary=f"Логин изменён: {previous_login} → {locked.login}",
+        meta={
+            "old_login": previous_login,
+            "new_login": locked.login,
+            "price": price,
+        },
+    )
     return {
         "ok": True,
         **tokens,
@@ -742,6 +799,12 @@ async def save_onboarding(
         db, user, "onboarding", "initial-questionnaire", ONBOARDING_REWARD
     )
     await db.commit()
+    record_audit_event(
+        "profile.onboarding_completed",
+        actor=user,
+        summary="Заполнена анкета онбординга",
+        meta={"placement": placement, "prior_band": prior_band},
+    )
     return {
         "message": "Анкета сохранена",
         "user": user.public(),
@@ -790,7 +853,20 @@ async def admin_change_user_role(
             detail="Нельзя снять роль администратора у самого себя",
         )
 
+    old_role = user.role
+    admin_id, admin_login = getattr(admin, "id", None), getattr(admin, "login", None)
+    target_id, target_login = user.id, user.login
     user.set_role(req.role)
     await db.commit()
     await db.refresh(user)
+    if old_role != req.role:
+        record_audit_event(
+            "admin.role_changed",
+            actor_user_id=admin_id,
+            actor_login=admin_login,
+            target_user_id=target_id,
+            target_login=target_login,
+            summary=f"Роль пользователя {target_login}: {old_role} → {req.role}",
+            meta={"old_role": old_role, "new_role": req.role},
+        )
     return {"ok": True, "user": user.public()}

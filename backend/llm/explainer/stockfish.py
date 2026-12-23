@@ -2,6 +2,7 @@ import chess
 
 from backend.api_gateway.state import ensure_stockfish, reset_stockfish, stockfish_lock
 from backend.llm.explainer.move_facts import _move_info
+from backend.services.ai_error_log import record_ai_error
 
 
 # ============================================================
@@ -134,6 +135,14 @@ def _stockfish_analysis(
 
     if stockfish is None:
 
+        record_ai_error(
+            component="explain",
+            provider="stockfish",
+            category="model_unavailable",
+            message="Stockfish недоступен.",
+            endpoint="/api/explain-move",
+        )
+
         return {
             "available": False,
 
@@ -178,6 +187,14 @@ def _stockfish_analysis(
         print(
             "[ChessExplainer] "
             f"Stockfish MultiPV error: {e}"
+        )
+        record_ai_error(
+            component="explain",
+            provider="stockfish",
+            message=str(e),
+            exc=e,
+            endpoint="/api/explain-move",
+            meta={"attempt": 1},
         )
 
     try:
@@ -246,6 +263,14 @@ def _stockfish_analysis(
         print(
             "[ChessExplainer] "
             f"Stockfish process error: {e}"
+        )
+        record_ai_error(
+            component="explain",
+            provider="stockfish",
+            message=str(e),
+            exc=e,
+            endpoint="/api/explain-move",
+            meta={"attempt": 2},
         )
 
         try:

@@ -2,6 +2,8 @@
 
 import hashlib
 import threading
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 
 import chess
@@ -41,6 +43,7 @@ from backend.models.game_hint import (
     moves_key,
 )
 from backend.models.user import User
+from backend.services.ai_error_log import record_ai_error
 from backend.services.game_recorder import record_game
 from backend.services.game_review import EngineUnavailable
 from backend.services.gigacoin_service import (
@@ -56,6 +59,24 @@ from backend.services.gigacoin_service import (
 from backend.services.review_cache import review_game_cached
 
 router = APIRouter(tags=["game"])
+
+# Endpoint активного запроса для журнала ошибок ИИ. ContextVar не меняет
+# сигнатуры внутренних функций (их подменяют в тестах) и потокобезопасен:
+# sync-эндпоинты выполняются в пуле потоков, у каждого свой контекст.
+_AI_ENDPOINT: ContextVar[str | None] = ContextVar("ai_call_endpoint", default=None)
+
+
+@contextmanager
+def _ai_endpoint(endpoint: str | None):
+    token = _AI_ENDPOINT.set(endpoint)
+    try:
+        yield
+    finally:
+        _AI_ENDPOINT.reset(token)
+
+
+def _current_ai_endpoint(default: str | None = None) -> str | None:
+    return _AI_ENDPOINT.get() or default
 
 
 LEVELS = [
@@ -160,6 +181,13 @@ def stockfish_analysis(req: FenRequest):
 
     stockfish = ensure_stockfish()
     if not stockfish:
+        record_ai_error(
+            component="stockfish",
+            provider="stockfish",
+            category="model_unavailable",
+            message="Stockfish не загружен",
+            endpoint="/api/stockfish-analysis",
+        )
         return {"error": "Stockfish не загружен", "fen": req.fen}
 
     try:
@@ -172,10 +200,24 @@ def stockfish_analysis(req: FenRequest):
             print(f"[Analysis] Лучший ход: {best_uci}, оценка: {evaluation}")
     except Exception as e:
         print(f"[Analysis] Ошибка: {e}")
+        record_ai_error(
+            component="stockfish",
+            provider="stockfish",
+            message=str(e),
+            exc=e,
+            endpoint="/api/stockfish-analysis",
+        )
         reset_stockfish()
         return {"error": str(e), "fen": req.fen}
 
     if not best_uci:
+        record_ai_error(
+            component="stockfish",
+            provider="stockfish",
+            category="empty_response",
+            message="Stockfish не вернул лучший ход",
+            endpoint="/api/stockfish-analysis",
+        )
         return {"error": "Не удалось найти ход", "fen": req.fen}
 
     move = chess.Move.from_uci(best_uci)
@@ -204,21 +246,24 @@ def ai_move(req: FenRequest):
     if board.is_game_over():
         return {"error": "Партия окончена", "fen": req.fen}
 
-    if req.engine == "maia3":
-        move = _maia3_move(req, board)
-        if move is None:
-            raise HTTPException(
-                status_code=503,
-                detail="Maia3 сейчас недоступна; ход не был выполнен.",
-            )
-    else:
-        move = _stockfish_move(board)
-        if move is None:
-            print("[AI] Stockfish не вернул ход; запрос отклонён")
-            raise HTTPException(
-                status_code=503,
-                detail="Stockfish сейчас недоступен; ход не был выполнен.",
-            )
+    with _ai_endpoint(
+        "/api/maia-move" if req.engine == "maia3" else "/api/stockfish-move"
+    ):
+        if req.engine == "maia3":
+            move = _maia3_move(req, board)
+            if move is None:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Maia3 сейчас недоступна; ход не был выполнен.",
+                )
+        else:
+            move = _stockfish_move(board)
+            if move is None:
+                print("[AI] Stockfish не вернул ход; запрос отклонён")
+                raise HTTPException(
+                    status_code=503,
+                    detail="Stockfish сейчас недоступен; ход не был выполнен.",
+                )
 
     san = board.san(move)
     from_name = chess.square_name(move.from_square)
@@ -250,6 +295,13 @@ def ai_move(req: FenRequest):
                     }
             except Exception as e:
                 print(f"[Stockfish] Ошибка eval: {e}")
+                record_ai_error(
+                    component="stockfish",
+                    provider="stockfish",
+                    message=str(e),
+                    exc=e,
+                    endpoint="/api/stockfish-move",
+                )
 
     return {
         "fen": board.fen(),
@@ -389,6 +441,14 @@ def _ask_maia(board: chess.Board, elo: int) -> chess.Move | None:
 
         if engine is None:
             print("[Maia3] Недоступна; ход не выполнен")
+            record_ai_error(
+                component="maia3",
+                provider="maia3",
+                category="model_unavailable",
+                message="Maia3 недоступна; ход не выполнен",
+                endpoint=_current_ai_endpoint(),
+                meta={"elo": elo, "attempt": attempt},
+            )
             return None
 
         try:
@@ -399,6 +459,14 @@ def _ask_maia(board: chess.Board, elo: int) -> chess.Move | None:
             print(
                 f"[Maia3] Ошибка хода (попытка {attempt} из "
                 f"{MAIA3_ATTEMPTS}): {exc}"
+            )
+            record_ai_error(
+                component="maia3",
+                provider="maia3",
+                message=str(exc),
+                exc=exc,
+                endpoint=_current_ai_endpoint(),
+                meta={"elo": elo, "attempt": attempt},
             )
             # Процесс мог умереть (Windows-ошибка канала, OOM) или зависнуть.
             # Держать такой хэндл дальше бессмысленно.
@@ -422,6 +490,14 @@ def _maia3_move(req: FenRequest, board: chess.Board) -> chess.Move | None:
         return move
 
     print(f"[Maia3] Ход {move} не легален в текущей позиции")
+    record_ai_error(
+        component="maia3",
+        provider="maia3",
+        category="illegal_move",
+        message=f"Maia3 вернула нелегальный ход: {move}",
+        endpoint=_current_ai_endpoint(),
+        meta={"elo": req.elo},
+    )
     return None
 
 
@@ -435,13 +511,22 @@ def _maia3_move_strict(
     настоящий ход Maia3 от fallback-хода Stockfish.
     """
 
-    move = _ask_maia(_history_board(req, board), req.elo)
+    with _ai_endpoint("/api/explain-move"):
+        move = _ask_maia(_history_board(req, board), req.elo)
 
     if move is None:
         return None
 
     if move not in board.legal_moves:
         print(f"[Maia3] Strict move {move} is not legal")
+        record_ai_error(
+            component="maia3",
+            provider="maia3",
+            category="illegal_move",
+            message=f"Maia3 вернула нелегальный ход: {move}",
+            endpoint="/api/explain-move",
+            meta={"elo": req.elo},
+        )
         return None
 
     return move
@@ -452,12 +537,22 @@ def _stockfish_move(board: chess.Board) -> chess.Move | None:
     from backend.api_gateway.state import engine_pool
     try:
         with engine_pool.acquire() as engine:
+            print("[AI] Начало расчёта хода...")
             engine.update_engine_parameters({"UCI_LimitStrength": False})
             engine.set_fen_position(board.fen())
-            best = engine.get_best_move_time(10000)
-            return chess.Move.from_uci(best) if best else None
+            best_uci = engine.get_best_move_time(10000)
+            print(f"[AI] Ход: {best_uci}")
+            if best_uci:
+                return chess.Move.from_uci(best_uci)
     except Exception as exc:
-        print(f"[Stockfish] {exc}")
+        print(f"[Stockfish] Ошибка хода: {exc}")
+        record_ai_error(
+            component="stockfish",
+            provider="stockfish",
+            message=str(exc),
+            exc=exc,
+            endpoint=_current_ai_endpoint(),
+        )
     return None
 
 
@@ -485,7 +580,8 @@ async def compare_moves(
 
     # Endpoint стал async ради учёта подсказок в БД, поэтому длинный
     # расчёт движков уходит в пул потоков: event loop не блокируется.
-    stockfish_move = await run_in_threadpool(_stockfish_move, board.copy())
+    with _ai_endpoint("/api/compare-moves"):
+        stockfish_move = await run_in_threadpool(_stockfish_move, board.copy())
 
     stockfish_result = None
 
@@ -497,14 +593,16 @@ async def compare_moves(
             "san": board.san(stockfish_move),
         }
 
-        evaluation = await run_in_threadpool(_evaluate_position, req.fen)
+        with _ai_endpoint("/api/compare-moves"):
+            evaluation = await run_in_threadpool(_evaluate_position, req.fen)
 
         if evaluation is not None:
             stockfish_result["evaluation"] = evaluation
 
     # ---------------- Maia3 ----------------
 
-    maia_move = await run_in_threadpool(_maia3_move, req, board.copy())
+    with _ai_endpoint("/api/compare-moves"):
+        maia_move = await run_in_threadpool(_maia3_move, req, board.copy())
 
     maia_result = None
 
@@ -549,6 +647,13 @@ def _evaluate_position(fen: str) -> dict | None:
 
     except Exception as e:
         print(f"[Compare] Ошибка оценки Stockfish: {e}")
+        record_ai_error(
+            component="stockfish",
+            provider="stockfish",
+            message=str(e),
+            exc=e,
+            endpoint=_current_ai_endpoint("/api/compare-moves"),
+        )
         return None
 
 

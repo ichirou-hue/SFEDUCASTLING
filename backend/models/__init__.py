@@ -5,6 +5,8 @@
 """
 
 from backend.models.admin_document import AdminDocument
+from backend.models.ai_error import AiErrorEvent
+from backend.models.audit_event import AuditEvent
 from backend.models.band_tournament import BandTournament
 from backend.models.chat_message import ChatMessage
 from backend.models.dataset_move import DatasetMove
@@ -32,6 +34,8 @@ from backend.models.user_theme_difficulty import UserThemeDifficulty
 
 __all__ = [
     "AdminDocument",
+    "AiErrorEvent",
+    "AuditEvent",
     "BandTournament",
     "ChatMessage",
     "DatasetMove",

@@ -1,0 +1,514 @@
+/* GigaChess. Вкладка «База данных» в админке: компактный табличный дашборд. */
+
+.admin-page .db {
+  width: min(1200px, calc(100% - 40px));
+  margin: 0 auto 34px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: var(--adm-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-page .db :where(button, a):focus-visible {
+  outline: 3px solid var(--adm-focus);
+  outline-offset: 2px;
+}
+
+.admin-page .db-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.admin-page .db-cols {
+  display: grid;
+  gap: 14px;
+  align-items: start;
+}
+
+.admin-page .db-cols--top {
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+}
+
+.admin-page .db-cols--analytics {
+  grid-template-columns: 1fr;
+}
+
+/* ===== PostgreSQL ===== */
+
+.admin-page .db-pg-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  overflow: hidden;
+  border: 1px solid var(--adm-border-soft);
+  border-radius: 8px;
+  background: var(--adm-soft);
+}
+
+.admin-page .db-pg-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 9px 11px 8px;
+  border-top: 1px solid var(--adm-border-soft);
+  border-left: 1px solid var(--adm-border-soft);
+}
+
+.admin-page .db-pg-fact:nth-child(-n+3) {
+  border-top: 0;
+}
+
+.admin-page .db-pg-fact:nth-child(3n+1) {
+  border-left: 0;
+}
+
+.admin-page .db-pg-fact__label {
+  font-size: 8.5px;
+  font-weight: 750;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--adm-muted);
+}
+
+.admin-page .db-pg-fact__value {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--adm-ink);
+}
+
+.admin-page .db-pg-fact__value--warn {
+  color: var(--adm-warn);
+}
+
+.admin-page .db-pg-fact__hint {
+  overflow: hidden;
+  font-size: 9.5px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--adm-muted);
+}
+
+.admin-page .db-engine-panel {
+  gap: 10px;
+}
+
+.admin-page .db-engine-note {
+  margin: 0;
+  color: var(--adm-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.admin-page .db-engine-note code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--adm-soft);
+  color: var(--adm-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+}
+
+/* ===== Проверки целостности ===== */
+
+.admin-page .db-checks {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-page .db-check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 8px 0;
+  border-top: 1px solid var(--adm-border-soft);
+}
+
+.admin-page .db-check:first-child {
+  padding-top: 2px;
+  border-top: 0;
+}
+
+.admin-page .db-check:last-child {
+  padding-bottom: 2px;
+}
+
+.admin-page .db-check__dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--adm-focus);
+}
+
+.admin-page .db-check--ok .db-check__dot { background: var(--adm-success); }
+.admin-page .db-check--warn .db-check__dot { background: var(--adm-danger); }
+
+.admin-page .db-check__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.admin-page .db-check__body strong {
+  display: block;
+  overflow: hidden;
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--adm-ink);
+}
+
+.admin-page .db-check__value {
+  flex: none;
+  font-size: 11px;
+  font-weight: 750;
+  color: var(--adm-ink);
+  white-space: nowrap;
+}
+
+/* ===== Разбивки ===== */
+
+.admin-page .db-brk-cols {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.admin-page .db-brk-col {
+  min-width: 0;
+}
+
+.admin-page .db-brk-col + .db-brk-col {
+  padding-left: 14px;
+  border-left: 1px solid var(--adm-border-soft);
+}
+
+.admin-page .db-brk-col > h3 {
+  margin: 0 0 6px;
+  font-size: 9.5px;
+  font-weight: 750;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: var(--adm-muted);
+}
+
+.admin-page .db-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-page .db-breakdown__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+
+.admin-page .db-breakdown__label {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 10.5px;
+  font-weight: 650;
+  color: var(--adm-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-page .db-breakdown__count {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--adm-ink);
+  white-space: nowrap;
+}
+
+.admin-page .db-breakdown__count small {
+  margin-left: 4px;
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--adm-muted);
+}
+
+.admin-page .db-breakdown__track {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--adm-soft);
+}
+
+.admin-page .db-breakdown__track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--adm-accent);
+  transition: width .25s ease;
+}
+
+.admin-page .db-empty {
+  margin: 0;
+  padding: 4px 0;
+  font-size: 11px;
+  color: var(--adm-muted);
+}
+
+/* ===== Динамика ===== */
+
+.admin-page .db-dynamics {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 9px 14px;
+}
+
+.admin-page .db-dynamics > .db-empty {
+  grid-column: 1 / -1;
+}
+
+.admin-page .db-dyn-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 10px 7px;
+  border: 1px solid var(--adm-border-soft);
+  border-radius: 7px;
+  background: var(--adm-soft);
+}
+
+.admin-page .db-dyn-row__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.admin-page .db-dyn-row__label {
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--adm-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-page .db-dyn-row__total {
+  font-size: 11px;
+  font-weight: 750;
+  color: var(--adm-accent-ink);
+  white-space: nowrap;
+}
+
+.admin-page .db-bars-wrap {
+  min-width: 0;
+}
+
+.admin-page .db-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 30px;
+  min-width: 0;
+  padding: 0 1px;
+  border-bottom: 1px solid var(--adm-border-soft);
+  overflow: hidden;
+}
+
+.admin-page .db-bars--dense {
+  gap: 1px;
+}
+
+.admin-page .db-bars__bar {
+  flex: 1 1 0;
+  min-width: 0;
+  border-radius: 2px 2px 0 0;
+  background: var(--adm-accent);
+  opacity: .85;
+  transition: opacity .15s ease;
+}
+
+.admin-page .db-bars__bar:hover {
+  opacity: .6;
+}
+
+.admin-page .db-bars__bar--zero {
+  background: var(--adm-border);
+  opacity: .7;
+}
+
+.admin-page .db-bars__axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 3px;
+  font-size: 8.5px;
+  font-weight: 600;
+  color: var(--adm-muted);
+}
+
+/* ===== Таблицы БД ===== */
+
+.admin-page .db-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.admin-page .db-group + .db-group {
+  padding-top: 13px;
+  border-top: 1px solid var(--adm-border-soft);
+}
+
+.admin-page .db-group__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.admin-page .db-group__head h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1.35;
+  color: var(--adm-ink);
+}
+
+.admin-page .db-table__label {
+  font-weight: 650;
+}
+
+.admin-page .db-table__code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--adm-soft);
+  color: var(--adm-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.admin-page .db-table__date {
+  color: var(--adm-muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.admin-page .db-table__size {
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.admin-page .db-table__row--empty td {
+  color: var(--adm-muted);
+}
+
+/* ===== Адаптив ===== */
+
+@media (max-width: 1000px) {
+  .admin-page .db-cols--top {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-page .db-dynamics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-page .db-dyn-row:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  .admin-page .db-brk-cols {
+    grid-template-columns: 1fr 1fr;
+    gap: 12px 18px;
+  }
+
+  .admin-page .db-brk-col:nth-child(odd) {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .admin-page .db-brk-col:nth-child(even) {
+    padding-left: 16px;
+    border-left: 1px solid var(--adm-border-soft);
+  }
+}
+
+@media (max-width: 680px) {
+  .admin-page .db-pg-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-page .db-pg-fact:nth-child(-n+3) {
+    border-top: 1px solid var(--adm-border-soft);
+  }
+
+  .admin-page .db-pg-fact:nth-child(-n+2) {
+    border-top: 0;
+  }
+
+  .admin-page .db-pg-fact:nth-child(3n+1) {
+    border-left: 1px solid var(--adm-border-soft);
+  }
+
+  .admin-page .db-pg-fact:nth-child(odd) {
+    border-left: 0;
+  }
+
+  .admin-page .db-brk-cols {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-page .db-brk-col:nth-child(even) {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .admin-page .db-brk-col + .db-brk-col {
+    padding-top: 10px;
+    border-top: 1px solid var(--adm-border-soft);
+  }
+
+  .admin-page .adm-panel {
+    padding: 12px 12px 13px;
+  }
+}
+
+@media (max-width: 420px) {
+  .admin-page .db-pg-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-page .db-pg-fact,
+  .admin-page .db-pg-fact:nth-child(n) {
+    border-top: 1px solid var(--adm-border-soft);
+    border-left: 0;
+  }
+
+  .admin-page .db-pg-fact:first-child {
+    border-top: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-page .db-bars__bar,
+  .admin-page .db-breakdown__track span {
+    transition: none;
+  }
+}

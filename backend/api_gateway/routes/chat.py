@@ -5,6 +5,7 @@
 """
 
 import re
+import time
 
 import chess
 from fastapi import APIRouter, Depends
@@ -26,6 +27,7 @@ from backend.config.settings import settings
 from backend.db.session import get_db
 from backend.models.chat_message import ChatMessage
 from backend.models.user import User
+from backend.services.ai_error_log import new_ai_request_id, record_ai_error
 from backend.services.opening_explorer import explore, resolve_opening
 
 router = APIRouter(tags=["chat"])
@@ -316,6 +318,7 @@ async def chat_ask(
     с привязкой к аккаунту (если залогинен), чтобы история не терялась.
     """
     uid = user.id if user else None
+    request_id = new_ai_request_id()
 
     db.add(ChatMessage(role="user", text=sanitize_text(req.message), user_id=uid))
 
@@ -334,6 +337,18 @@ async def chat_ask(
 
     engines = _chat_engines()
     if not engines:
+        record_ai_error(
+            component="chat",
+            provider="config",
+            category="not_configured",
+            message=(
+                "AI не подключён: не заданы GIGACHESS_BASE_URL "
+                "или CHAT_FALLBACK__API_KEY в .env."
+            ),
+            endpoint="/api/chat/ask",
+            user_id=uid,
+            request_id=request_id,
+        )
         reply_text = (
             "AI не подключён. Проверьте GIGACHESS_BASE_URL "
             "или CHAT_FALLBACK__API_KEY в .env."
@@ -376,7 +391,8 @@ async def chat_ask(
 
         reply_text = None
 
-        for name, engine in engines:
+        for attempt_index, (name, engine) in enumerate(engines, start=1):
+            started_at = time.perf_counter()
             try:
                 # engine.chat - блокирующий HTTP-вызов; в async-эндпоинте
                 # его нельзя звать напрямую, иначе он замораживает event loop.
@@ -391,6 +407,20 @@ async def chat_ask(
                 # Один провайдер упал - пробуем следующий, чтобы чат
                 # ответил хотя бы через резервную модель.
                 print(f"[Chat] {name} error: {e}")
+                record_ai_error(
+                    component="chat",
+                    provider="chat_fallback" if name == "fallback" else name,
+                    message=str(e),
+                    exc=e,
+                    endpoint="/api/chat/ask",
+                    user_id=uid,
+                    request_id=request_id,
+                    meta={
+                        "attempt": attempt_index,
+                        "duration_ms": int((time.perf_counter() - started_at) * 1000),
+                        "model": getattr(engine, "model", None),
+                    },
+                )
                 continue
 
             if candidate and candidate.strip():

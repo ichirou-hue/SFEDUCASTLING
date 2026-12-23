@@ -6,6 +6,10 @@ import requests
 class GigachessError(RuntimeError):
     """Ошибка обращения к Gigachess API."""
 
+    def __init__(self, message: str = "", *, status_code: int | None = None):
+        super().__init__(message)
+        self.status_code = status_code
+
 
 class GigachessClient:
     """HTTP-клиент внешнего Gigachess inference API."""
@@ -70,6 +74,7 @@ class GigachessClient:
         )
 
         started_at = time.perf_counter()
+        response = None
 
         try:
             print("[Gigachess] Sending request...")
@@ -113,8 +118,10 @@ class GigachessClient:
                 repr(exc),
             )
 
+            status_code = getattr(response, "status_code", None)
             raise GigachessError(
-                f"Ошибка запроса к Gigachess: {exc}"
+                f"Ошибка запроса к Gigachess: {exc}",
+                status_code=status_code,
             ) from exc
 
         try:
@@ -133,7 +140,8 @@ class GigachessClient:
 
             raise GigachessError(
                 "Некорректный ответ Gigachess: "
-                f"{response.text[:2000]}"
+                f"{response.text[:2000]}",
+                status_code=response.status_code,
             ) from exc
 
         if (
@@ -141,7 +149,8 @@ class GigachessClient:
                 or not content.strip()
         ):
             raise GigachessError(
-                "Gigachess вернул пустой ответ"
+                "Gigachess вернул пустой ответ",
+                status_code=response.status_code,
             )
 
         return content.strip()

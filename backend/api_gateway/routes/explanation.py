@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException
 
 from backend.api_gateway.models import ExplainMoveRequest
 from backend.llm.chess_explainer import explain_move
+from backend.services.ai_error_log import record_ai_error
 
 
 router = APIRouter(tags=["explanation"])
@@ -38,6 +39,13 @@ def explain_move_endpoint(req: ExplainMoveRequest):
 
     except Exception as e:
         print(f"[Explanation] Ошибка: {e}")
+        record_ai_error(
+            component="explain",
+            provider="hybrid",
+            message=str(e),
+            exc=e,
+            endpoint="/api/explain-move",
+        )
 
         raise HTTPException(
             status_code=500,

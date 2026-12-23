@@ -10,6 +10,8 @@ The production service uses `/srv/SFEDUCASTLING/venv/bin/python` (Python 3.14.10
 
 Configure Nginx to serve `/srv/SFEDUCASTLING/current/frontend/dist`; the `releases` directory and active release root must be searchable by Nginx (mode `0755`). Confirm systemd, health checks, and a backup restore before enabling deployment.
 
+For the admin Logs tab, keep the application log outside the immutable release directory (otherwise it is lost and recreated on every deploy), for example `APP_LOG_FILE=/srv/SFEDUCASTLING/shared/logs/app.log` (directory writable by the `deploy` service user; tune with `APP_LOG_MAX_BYTES` / `APP_LOG_BACKUPS`). User action audit events are stored in PostgreSQL table `audit_events` and pruned after `AUDIT_LOG_RETENTION_DAYS` (default 90). The file journal assumes the current single-process `uvicorn.run` service.
+
 Install `scripts/gigachess-deploy.sh` as root-owned `/usr/local/sbin/gigachess-deploy` (`root:root`, mode `0750`). The deploy account must have only this sudo permission:
 
 ```text

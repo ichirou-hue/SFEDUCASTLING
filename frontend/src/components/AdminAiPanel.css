@@ -1,0 +1,396 @@
+/* GigaChess. Ошибки ИИ в админке: компактный табличный дашборд. */
+
+.admin-page .ai {
+  width: min(1200px, calc(100% - 40px));
+  margin: 0 auto 34px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: var(--adm-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-page .ai :where(button, a):focus-visible {
+  outline: 3px solid var(--adm-focus);
+  outline-offset: 3px;
+}
+
+.admin-page .ai-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.admin-page .ai-kpi__date {
+  font-size: clamp(14px, 1.4vw, 18px);
+  white-space: normal;
+  line-height: 1.25;
+}
+
+/* ===== Модули ===== */
+
+.admin-page .ai-modules-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.admin-page .ai-module {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  border: 1px solid var(--adm-border-soft);
+  border-radius: 8px;
+  background: var(--adm-soft);
+}
+
+.admin-page .ai-module--loaded {
+  border-color: color-mix(in srgb, var(--adm-success) 35%, transparent);
+}
+
+.admin-page .ai-module--idle {
+  border-color: color-mix(in srgb, var(--adm-badge-ink) 38%, var(--adm-border));
+}
+
+.admin-page .ai-module--off {
+  border-style: dashed;
+}
+
+.admin-page .ai-module__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.admin-page .ai-module__head strong {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 11.5px;
+  font-weight: 750;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--adm-ink);
+}
+
+.admin-page .ai-module__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--adm-muted);
+}
+
+.admin-page .ai-module__status i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--adm-muted);
+}
+
+.admin-page .ai-module__status--green { color: var(--adm-success); }
+.admin-page .ai-module__status--green i { background: var(--adm-success); }
+.admin-page .ai-module__status--gold { color: var(--adm-badge-ink); }
+.admin-page .ai-module__status--gold i { background: var(--adm-focus); }
+
+.admin-page .ai-module__model {
+  align-self: flex-start;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--adm-solid);
+  color: var(--adm-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ===== Разбивки ===== */
+
+.admin-page .ai-brk-cols {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.admin-page .ai-brk-col {
+  min-width: 0;
+}
+
+.admin-page .ai-brk-col + .ai-brk-col {
+  padding-left: 11px;
+  border-left: 1px solid var(--adm-border-soft);
+}
+
+.admin-page .ai-brk-col > h3 {
+  margin: 0 0 5px;
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--adm-muted);
+}
+
+.admin-page .ai-brk {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.admin-page .ai-brk__row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: calc(100% + 8px);
+  margin: 0 -4px;
+  padding: 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--adm-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease;
+}
+
+.admin-page .ai-brk__row:hover:not(:disabled) {
+  background: var(--adm-soft);
+}
+
+.admin-page .ai-brk__row:disabled {
+  cursor: default;
+}
+
+.admin-page .ai-brk__row.is-active {
+  border-color: var(--adm-focus);
+  background: var(--adm-badge-bg);
+}
+
+.admin-page .ai-brk__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.admin-page .ai-brk__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-page .ai-brk__count {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 750;
+  color: var(--adm-ink);
+  white-space: nowrap;
+}
+
+.admin-page .ai-brk__count small {
+  margin-left: 4px;
+  font-size: 8.5px;
+  font-weight: 600;
+  color: var(--adm-muted);
+}
+
+.admin-page .ai-brk__track {
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--adm-soft);
+}
+
+.admin-page .ai-brk__track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--adm-focus);
+  transition: width .25s ease;
+}
+
+.admin-page .ai-empty-compact {
+  margin: 0;
+  padding: 4px 0;
+  color: var(--adm-muted);
+  font-size: 10.5px;
+}
+
+/* ===== Последние ошибки ===== */
+
+.admin-page .ai-table {
+  table-layout: fixed;
+  min-width: 850px;
+}
+
+.admin-page .ai-table th:nth-child(1) { width: 126px; }
+.admin-page .ai-table th:nth-child(2) { width: 132px; }
+.admin-page .ai-table th:nth-child(3) { width: 120px; }
+.admin-page .ai-table th:nth-child(4) { width: 150px; }
+.admin-page .ai-table th:nth-child(5) { width: 76px; }
+.admin-page .ai-table th:nth-child(7) { width: 38px; }
+
+.admin-page .ai-table .adm-tag {
+  display: inline-block;
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.25;
+  text-align: left;
+}
+
+.admin-page .ai-table .adm-tag--mono {
+  white-space: nowrap;
+}
+
+.admin-page .ai-c-msg {
+  min-width: 0;
+}
+
+.admin-page .ai-c-chev {
+  width: 34px;
+  text-align: right;
+}
+
+.admin-page .ai-row.is-open td {
+  background: var(--adm-badge-bg);
+}
+
+.admin-page .ai-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 16px;
+  padding: 2px 0 4px;
+}
+
+.admin-page .ai-detail__main {
+  min-width: 0;
+}
+
+.admin-page .ai-detail__bar {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 7px;
+}
+
+.admin-page .ai-detail__bar code {
+  color: var(--adm-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9.5px;
+}
+
+.admin-page .ai-error__user {
+  color: var(--adm-accent-ink);
+  font-weight: 650;
+}
+
+.admin-page .ai-footnote {
+  border: 1px solid var(--adm-border);
+  border-radius: 10px;
+  background: var(--adm-surface);
+  color: var(--adm-muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.admin-page .ai-footnote summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 14px;
+  color: var(--adm-ink);
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  list-style: none;
+}
+
+.admin-page .ai-footnote summary::-webkit-details-marker { display: none; }
+
+.admin-page .ai-footnote summary::before {
+  content: "i";
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--adm-border-strong);
+  border-radius: 50%;
+  color: var(--adm-focus);
+  font: 700 9px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.admin-page .ai-footnote p {
+  margin: 0;
+  padding: 0 14px 11px 37px;
+}
+
+@media (max-width: 1050px) {
+  .admin-page .ai-modules-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .admin-page .ai-brk-cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 18px;
+  }
+
+  .admin-page .ai-brk-col:nth-child(odd) {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .admin-page .ai-brk-col:nth-child(even) {
+    padding-left: 16px;
+    border-left: 1px solid var(--adm-border-soft);
+  }
+}
+
+@media (max-width: 720px) {
+  .admin-page .ai-modules-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-page .ai-brk-cols {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-page .ai-brk-col:nth-child(even) {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .admin-page .ai-brk-col + .ai-brk-col {
+    padding-top: 10px;
+    border-top: 1px solid var(--adm-border-soft);
+  }
+
+  .admin-page .ai-detail {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-page .adm-panel {
+    padding: 12px 12px 13px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-page .ai-brk__row,
+  .admin-page .ai-brk__track span {
+    transition: none;
+  }
+}
