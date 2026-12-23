@@ -10,8 +10,6 @@ export default function MoveHistory({
   fen,
   onLoadFen,
   getPgn,
-  maiaRating = 1500,
-  userRating = "?",
 }) {
   const listRef = useRef(null);
 
@@ -47,11 +45,12 @@ export default function MoveHistory({
   }
   return (
     <div className={`move-history-panel${isEmpty ? " move-history-panel--empty" : ""}`}>
-      <h3 className="history-title">История ходов</h3>
+      <h3 className="history-title">Ходы</h3>
       <div className="title-separator"></div>
 
       {/* Список ходов - сразу под заголовком, ближе к доске */}
       <div className="move-list" ref={listRef}>
+        {isEmpty && <p className="moves-empty">Нет ходов</p>}
         {movePairs.map((item, index) => (
           <div key={index} className="move-pair">
             <span className="num">{item.num}.</span>
@@ -77,34 +76,6 @@ export default function MoveHistory({
             )}
           </div>
         ))}
-      </div>
-
-      {/* Карточка игроков - под списком ходов, рядом с навигацией.
-          Соперник всегда сверху, игрок снизу - независимо от того,
-          какой стороной развёрнута доска. */}
-      <div className="player-info">
-        <div className="player-info__row player-info__row--opponent">
-          <div className="bot-avatar">
-            <img src="/bot-icon.svg" alt="" />
-          </div>
-          <div className="bot-details">
-            <span className="bot-name">Maia 3</span>
-            {/* Сюда мы передаем проп с рейтингом от доски */}
-            <span className="bot-rating">{maiaRating}</span>
-          </div>
-        </div>
-
-        <div className="vs-text">VS</div>
-
-        <div className="player-info__row player-info__row--self">
-          <div className="player-avatar">
-            <img src="/user-icon.svg" alt="" />
-          </div>
-          <div className="player-details">
-            <span className="player-name">Вы</span>
-            <span className="player-rating">{userRating || "1500"}</span>
-          </div>
-        </div>
       </div>
 
       {/* Навигация */}

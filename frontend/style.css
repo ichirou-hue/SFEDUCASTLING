@@ -80,6 +80,14 @@ textarea {
   grid-area: history;
 }
 
+/* Невысокие окна: меньший зазор между карточками колонки, чтобы
+   «Часы» + история + «Победы над Maia» помещались по высоте. */
+@media (max-height: 820px) {
+  .game-history-column {
+    gap: 12px;
+  }
+}
+
 .game-history-column > .move-history-panel {
   align-self: stretch;
   flex: 1 1 auto;
@@ -343,9 +351,14 @@ textarea {
 
 /* На десктопе страница игры помещается целиком без прокрутки:
    доска подстраивает высоту под оставшееся место (см. updateBoardSize
-   в Chessboard.jsx). Для низких окон и планшетной/мобильной раскладки
-   оставляем страховочную прокрутку, чтобы контент не обрезался. */
-@media (min-width: 1451px) and (min-height: 560px) {
+   в Chessboard.jsx), а левая колонка растягивается по высоте доски.
+   Порог 620px, а не 560px: в колонке доски над полем теперь ещё
+   переключатель соперника, а при включённых часах на низких окнах у
+   доски появляется компактная строка времени. На меньшей высоте доска
+   упирается в минимум, и строка кнопок под ней уезжала бы под футер.
+   Для таких окон (и планшетной/мобильной раскладки) оставляем
+   страховочную прокрутку, чтобы контент не обрезался. */
+@media (min-width: 1180px) and (min-height: 620px) {
   .main-page-scroll {
     overflow-y: hidden;
     /* Скроллбара больше нет - не резервируем под него полосу справа. */
@@ -378,9 +391,161 @@ textarea {
     flex: 1 1 auto;
   }
 
-  .main-area > .chat-section:not(.chat-section--collapsed) {
+  .main-area > .chat-section {
     align-self: stretch;
     height: var(--play-panel-height, clamp(360px, calc(100dvh - 160px), 720px));
+  }
+}
+
+/* Невысокие десктопные окна: левая колонка («Часы» + история ходов +
+   «Победы над Maia») должна помещаться без прокрутки страницы. Ужимаем
+   отступы и высоты карточек; список ходов при необходимости скроллится
+   внутри своей панели. */
+@media (min-width: 1180px) and (max-height: 1040px) {
+  .game-history-column {
+    gap: 12px;
+  }
+
+  .game-history-column > .move-history-panel {
+    padding: 14px 16px;
+  }
+
+  .game-history-column .history-title {
+    font-size: 24px;
+  }
+
+  .game-history-column .move-history-panel > .title-separator {
+    margin: 4px 0 10px;
+  }
+
+  .game-history-column .player-info {
+    margin: 8px 0;
+    padding: 2px 8px;
+  }
+
+  .game-history-column .player-info__row {
+    padding: 2px 0;
+  }
+
+  .game-history-column .player-info__row--opponent {
+    padding-bottom: 3px;
+  }
+
+  .game-history-column .player-info__row--self {
+    padding-top: 3px;
+  }
+
+  .game-history-column .nav-row {
+    margin-bottom: 8px;
+  }
+
+  .game-history-column .arrow-btn {
+    height: 26px;
+  }
+
+  .game-history-column .btn-position {
+    height: 26px;
+    font-size: 13px;
+  }
+
+  .maia-level-progress {
+    padding: 12px 16px;
+  }
+
+  .maia-level-progress-title {
+    font-size: 18px;
+  }
+
+  .maia-level-progress .title-separator {
+    margin: 6px 0 8px;
+  }
+
+  .maia-level-progress-grid {
+    gap: 4px;
+  }
+
+  .maia-level-chip {
+    aspect-ratio: 1.5;
+  }
+}
+
+/* Совсем низкие десктопные окна (например, ноутбук 1536×750): ещё
+   компактнее, чтобы доска и все карточки помещались в экран целиком. */
+@media (min-width: 1180px) and (max-height: 800px) {
+  .game-history-column {
+    gap: 8px;
+  }
+
+  .game-history-column > .move-history-panel {
+    padding: 10px 12px;
+  }
+
+  .game-history-column .history-title {
+    font-size: 20px;
+  }
+
+  .game-history-column .move-history-panel > .title-separator {
+    margin: 2px 0 6px;
+  }
+
+  .game-history-column .player-info {
+    margin: 5px 0;
+  }
+
+  .game-history-column .player-info__row {
+    padding: 1px 0;
+  }
+
+  .game-history-column .player-info__row--opponent {
+    padding-bottom: 2px;
+  }
+
+  .game-history-column .player-info__row--self {
+    padding-top: 2px;
+  }
+
+  .game-history-column .nav-row {
+    margin-bottom: 4px;
+    gap: 10px;
+  }
+
+  .game-history-column .arrow-btn {
+    height: 22px;
+  }
+
+  .game-history-column .action-buttons {
+    gap: 0;
+  }
+
+  .game-history-column .btn-position {
+    height: 24px;
+    min-width: 96px;
+    font-size: 12px;
+  }
+
+  .maia-level-progress {
+    padding: 8px 10px;
+  }
+
+  .maia-level-progress-title {
+    font-size: 16px;
+  }
+
+  .maia-level-progress .title-separator {
+    margin: 4px 0 6px;
+  }
+
+  .maia-level-progress-grid {
+    gap: 3px;
+  }
+
+  .maia-level-chip {
+    aspect-ratio: 1.75;
+    font-size: 10px;
+  }
+
+  .maia-level-chip.is-earned {
+    font-size: 13px;
   }
 }
 
@@ -447,7 +612,6 @@ textarea {
   margin-bottom: -36px; /* training-page: padding 40px 28px 36px */
 }
 
-.admin-page > .site-footer,
 .user-profile-page > .site-footer {
   margin-bottom: -48px; /* padding 28px 0 48px */
 }
@@ -792,40 +956,25 @@ textarea {
 
 .board-stage {
   display: flex;
+  flex-direction: column;
   flex: 1 1 560px;
   min-width: 0;
-  align-items: flex-start;
-  justify-content: center;
+  align-items: center;
+  justify-content: flex-start;
   gap: 12px;
   order: 2;
   grid-area: board;
 }
 
-/* Обе стороны поимённо показывают материальный перевес в компактной
-   строке над доской. Строка участвует в раскладке, поэтому не уходит
-   под шапку и не требует прокрутки. */
-.board-material-row {
+/* Строка шкалы и доски: та же горизонтальная раскладка, что была у
+   .board-stage до появления переключателя. */
+.board-stage-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  align-self: stretch;
-  min-height: 22px;
-  order: -1;
-  gap: 6px;
-  margin: 0 2px -6px;
-}
-
-.board-material-row > .material-display {
-  flex: 0 1 auto;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 12px;
   min-width: 0;
-  margin: 0;
-  padding: 1px 6px;
-  gap: 3px;
-}
-
-.board-material-row .material-piece {
-  width: 14px;
-  height: 14px;
+  max-width: 100%;
 }
 
 .board-wrapper {
@@ -866,6 +1015,22 @@ textarea {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
   transform: scale(0.88);
   animation: boardAnnotationIn 0.12s ease both;
+}
+
+/* Звезда задания collect_stars: та же пометка, что и кружок, только
+   вместо обводки - глиф. Цвет нейтральный (текстовые токены темы), без
+   своей палитры, анимаций и подсветки. Размер глифа задаётся inline -
+   половина клетки, чтобы пометка читалась и на телефоне. */
+.board-star {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  color: var(--muted, #6d6257);
+  font-family: var(--font-ui);
+  pointer-events: none;
+  user-select: none;
 }
 
 .board-annotation-surface {
@@ -1738,7 +1903,7 @@ svg,
   width: 100%;
 }
 
-@media (min-width: 1451px) {
+@media (min-width: 1180px) {
   .main-area:has(.chat-section--collapsed) {
     grid-template-columns: minmax(220px, 260px) minmax(0, 1fr) 48px;
   }
@@ -1844,14 +2009,16 @@ svg,
 }
 
 /* --- Шапка чата --- */
+/* Шапка компактная: ленте сообщений нужна высота, поэтому аватар и
+   отступы ужаты, а заголовок подобран так, чтобы влезать в одну строку. */
 .chat-header {
-  padding: 16px 24px 14px;
+  padding: 10px 16px 8px;
   display: grid;
   /* Симметричные боковые колонки держат заголовок ровно по центру панели,
      независимо от ширины аватара и кнопки сворачивания. */
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  gap: 16px;
+  gap: 10px;
   flex-shrink: 0;
   position: relative;
 }
@@ -1861,8 +2028,8 @@ svg,
 .chat-header::after {
   content: "";
   position: absolute;
-  left: 24px;
-  right: 24px;
+  left: 16px;
+  right: 16px;
   bottom: 0;
   height: 1px;
   background: linear-gradient(
@@ -1881,10 +2048,10 @@ svg,
 }
 
 .chat-avatar img {
-  width: 52px;
-  height: 52px;
+  width: 40px;
+  height: 40px;
   box-sizing: border-box;
-  padding: 6px;
+  padding: 5px;
   border-radius: 50%;
   object-fit: contain;
   flex-shrink: 0;
@@ -1896,16 +2063,16 @@ svg,
 .chat-avatar-glyph {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 36px;
+  height: 36px;
   box-sizing: border-box;
   padding: 0;
   border: 1px solid rgba(34, 90, 115, 0.2);
-  border-radius: 12px;
+  border-radius: 10px;
   background: rgba(34, 90, 115, 0.08);
   color: #4f8564;
   font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", serif;
-  font-size: 32px;
+  font-size: 26px;
   line-height: 1;
 }
 
@@ -1931,7 +2098,9 @@ svg,
    панелей (см. .history-title). */
 .chat-title-block h2.chat-panel-title {
   font-family: var(--font-display);
-  font-size: clamp(20px, 1.8vw, 32px);
+  /* Размер подобран так, чтобы «Шахматный гуру» оставалось в одну строку
+     даже в самой узкой колонке чата, и шапка не разъезжалась на две. */
+  font-size: clamp(20px, 1.45vw, 26px);
   font-weight: normal;
   line-height: 1.1;
   text-transform: none;
@@ -1950,8 +2119,8 @@ svg,
   margin-left: auto;
   justify-self: end;
   flex: 0 0 auto;
-  width: 34px;
-  height: 34px;
+  width: 28px;
+  height: 28px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1960,7 +2129,7 @@ svg,
   border: 1px solid rgba(180, 135, 44, 0.45);
   background: rgba(255, 253, 248, 0.75);
   color: #3f6a46;
-  font-size: 17px;
+  font-size: 14px;
   line-height: 1;
   cursor: pointer;
   transition:
@@ -1998,7 +2167,7 @@ svg,
 }
 
 .chat-catalog-toggle {
-  font-size: 15px;
+  font-size: 13px;
 }
 
 /* --- Каталог дебютов поверх ленты сообщений --- */
@@ -2016,7 +2185,9 @@ svg,
     inset 0 1px 0 rgba(255, 255, 255, 0.85);
   --catalog-ink: #2f4b35;
   --catalog-ink-strong: #20332d;
-  --catalog-muted: #7d8478;
+  /* Вторичный текст (заголовки томов, номера ходов, подсказки) должен
+     проходить WCAG AA на бумаге, поэтому это --lt-muted, а не muted-2. */
+  --catalog-muted: #5f7067;
   --catalog-gold: #826125;
   --catalog-gold-soft: rgba(169, 133, 63, 0.12);
   --catalog-line: rgba(160, 124, 54, 0.28);
@@ -2024,13 +2195,23 @@ svg,
   --catalog-input: rgba(255, 253, 248, 0.92);
   --catalog-hover: rgba(131, 183, 135, 0.16);
   --catalog-hover-border: rgba(63, 122, 81, 0.32);
+  --catalog-active: rgba(131, 183, 135, 0.28);
   --catalog-focus-border: #3f7a51;
   --catalog-focus-ring: rgba(63, 122, 81, 0.16);
   --catalog-scroll: rgba(63, 122, 81, 0.45);
   --catalog-error: #9a3f38;
+  /* Липкий заголовок тома должен быть непрозрачным: под ним едут строки. */
+  --catalog-sticky: #fbf7ee;
+  --catalog-group-line: rgba(160, 124, 54, 0.24);
+  --catalog-hit: rgba(214, 178, 104, 0.42);
+  --catalog-hit-ink: #20332d;
+  --catalog-mono:
+    "JetBrains Mono", "Cascadia Mono", "SF Mono", Menlo, Consolas,
+    "Liberation Mono", monospace;
 
   position: absolute;
-  inset: 62px 12px 12px;
+  /* Верх привязан к компактной шапке (10+8 отступов + 36 аватара). */
+  inset: 56px 12px 12px;
   z-index: 6;
   display: flex;
   flex-direction: column;
@@ -2043,6 +2224,44 @@ svg,
   color: var(--catalog-ink);
   overflow: hidden;
   animation: chatCatalogIn 0.18s ease both;
+}
+
+/* Тома ECO: у каждой буквы свой цвет метки. Значения по умолчанию -
+   для светлой темы, тёмная и светлая переопределяют их у себя. */
+.chat-catalog [data-volume="A"] {
+  --catalog-volume-ink: #2f6440;
+  --catalog-volume-bg: rgba(63, 122, 81, 0.14);
+  --catalog-volume-border: rgba(63, 122, 81, 0.34);
+}
+
+.chat-catalog [data-volume="B"] {
+  --catalog-volume-ink: #25597c;
+  --catalog-volume-bg: rgba(47, 108, 148, 0.12);
+  --catalog-volume-border: rgba(47, 108, 148, 0.32);
+}
+
+.chat-catalog [data-volume="C"] {
+  --catalog-volume-ink: #76551b;
+  --catalog-volume-bg: rgba(169, 133, 63, 0.18);
+  --catalog-volume-border: rgba(169, 133, 63, 0.38);
+}
+
+.chat-catalog [data-volume="D"] {
+  --catalog-volume-ink: #7a4a6b;
+  --catalog-volume-bg: rgba(122, 74, 107, 0.13);
+  --catalog-volume-border: rgba(122, 74, 107, 0.32);
+}
+
+.chat-catalog [data-volume="E"] {
+  --catalog-volume-ink: #8a4a22;
+  --catalog-volume-bg: rgba(162, 89, 46, 0.13);
+  --catalog-volume-border: rgba(162, 89, 46, 0.32);
+}
+
+.chat-catalog [data-volume="?"] {
+  --catalog-volume-ink: var(--catalog-gold);
+  --catalog-volume-bg: var(--catalog-gold-soft);
+  --catalog-volume-border: var(--catalog-line);
 }
 
 @keyframes chatCatalogIn {
@@ -2063,7 +2282,7 @@ svg,
   justify-content: space-between;
   gap: 10px;
   flex-shrink: 0;
-  padding: 14px 16px 12px;
+  padding: 14px 16px 10px;
   color: var(--catalog-ink-strong);
   font-size: 15px;
 }
@@ -2152,7 +2371,7 @@ svg,
 .chat-catalog-search-field {
   position: relative;
   flex-shrink: 0;
-  margin: 0 14px;
+  margin: 12px 14px 0;
 }
 
 .chat-catalog-search-icon {
@@ -2168,8 +2387,8 @@ svg,
 
 .chat-catalog-search {
   width: 100%;
-  height: 40px;
-  padding: 0 12px 0 36px;
+  height: 42px;
+  padding: 0 36px 0 36px;
   border: 1px solid var(--catalog-line);
   border-radius: 12px;
   background: var(--catalog-input);
@@ -2192,18 +2411,54 @@ svg,
   box-shadow: 0 0 0 3px var(--catalog-focus-ring);
 }
 
+/* Крестик очистки появляется, только когда запрос не пуст. */
+.chat-catalog-clear {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--catalog-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transform: translateY(-50%);
+  transition:
+    background 0.16s ease,
+    color 0.16s ease;
+}
+
+.chat-catalog-clear:hover {
+  background: var(--catalog-gold-soft);
+  color: var(--catalog-ink-strong);
+}
+
+.chat-catalog-clear:focus-visible {
+  outline: 2px solid var(--catalog-focus-border);
+  outline-offset: 1px;
+}
+
 .chat-catalog-list {
   flex: 1;
   min-height: 0;
-  margin-top: 10px;
-  padding: 0 8px 10px;
+  margin-top: 8px;
+  /* Отступ сверху под липкий заголовок тома: выбранная стрелками строка
+     не должна прятаться под ним при автопрокрутке. */
+  scroll-padding-top: 40px;
+  padding: 0 8px 12px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--catalog-scroll) transparent;
   display: flex;
   flex-direction: column;
-  gap: 2px;
 }
 
 .chat-catalog-list::-webkit-scrollbar {
@@ -2219,12 +2474,75 @@ svg,
   border-radius: 10px;
 }
 
-.chat-catalog-item {
-  display: grid;
-  grid-template-columns: 52px minmax(0, 1fr);
+/* Секция тома ECO: липкий заголовок с буквой, названием раздела и
+   счётчиком, под ним - строки дебютов. */
+.chat-catalog-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 6px;
+}
+
+.chat-catalog-group-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
   align-items: center;
+  gap: 8px;
+  margin: 0 -8px 4px;
+  padding: 8px 16px 6px;
+  border-bottom: 1px solid var(--catalog-group-line);
+  background: var(--catalog-sticky);
+}
+
+.chat-catalog-volume {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--catalog-volume-border, var(--catalog-line));
+  border-radius: 6px;
+  background: var(--catalog-volume-bg, var(--catalog-gold-soft));
+  color: var(--catalog-volume-ink, var(--catalog-gold));
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.04em;
+}
+
+.chat-catalog-group-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--catalog-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-catalog-group-count {
+  flex-shrink: 0;
+  color: var(--catalog-muted);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-catalog-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
   gap: 0 10px;
-  padding: 8px;
+  padding: 8px 10px 8px 8px;
   border: 1px solid transparent;
   border-radius: 12px;
   background: transparent;
@@ -2237,9 +2555,37 @@ svg,
     border-color 0.14s ease;
 }
 
+/* Акцентная полоска слева - цвета тома ECO; проявляется на наведении и
+   на строке, выбранной стрелками. */
+.chat-catalog-item::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 0;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--catalog-volume-ink, var(--catalog-focus-border));
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
 .chat-catalog-item:hover {
   background: var(--catalog-hover);
   border-color: var(--catalog-hover-border);
+}
+
+.chat-catalog-item:hover::before {
+  opacity: 0.8;
+}
+
+.chat-catalog-item.is-active {
+  background: var(--catalog-active);
+  border-color: var(--catalog-hover-border);
+}
+
+.chat-catalog-item.is-active::before {
+  opacity: 1;
 }
 
 .chat-catalog-item:focus-visible {
@@ -2247,45 +2593,85 @@ svg,
   outline-offset: 1px;
 }
 
-/* ECO - золотая плашка слева: чёткая колонка кодов, по которой легко
-   скользить взглядом. */
+/* ECO - плашка слева: чёткая колонка кодов, цвет которой подсказывает
+   том энциклопедии. Выровнена по названию, а не растянута на две строки. */
 .chat-catalog-eco {
-  grid-row: 1 / span 2;
-  align-self: center;
-  justify-self: start;
-  min-width: 44px;
-  padding: 3px 6px;
-  border: 1px solid var(--catalog-line);
-  border-radius: 7px;
-  background: var(--catalog-gold-soft);
-  color: var(--catalog-gold);
+  min-width: 42px;
+  margin-top: 1px;
+  padding: 2px 6px;
+  border: 1px solid var(--catalog-volume-border, var(--catalog-line));
+  border-radius: 6px;
+  background: var(--catalog-volume-bg, var(--catalog-gold-soft));
+  color: var(--catalog-volume-ink, var(--catalog-gold));
   font-size: 10.5px;
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.35;
   text-align: center;
   letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
 }
 
+.chat-catalog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
 .chat-catalog-name {
+  display: block;
   overflow: hidden;
   color: var(--catalog-ink-strong);
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
-  line-height: 1.35;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Ходы линии: номер хода приглушён, сам ход - моноширинный, как в
+   нотации. Так строка читается как партия, а не как серый шум. */
+/* Английское название - только когда поиск нашёл именно его: серым,
+   мелким кеглем под русским названием. */
+.chat-catalog-name-alt {
+  display: block;
+  overflow: hidden;
+  color: var(--catalog-muted);
+  font-size: 11.5px;
+  font-style: italic;
+  line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .chat-catalog-line {
+  display: block;
   overflow: hidden;
   color: var(--catalog-muted);
-  font-size: 11px;
-  line-height: 1.35;
+  font-family: var(--catalog-mono);
+  font-size: 11.5px;
+  line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;
   letter-spacing: 0.01em;
   font-variant-numeric: tabular-nums;
+}
+
+.chat-catalog-moveno {
+  color: var(--catalog-muted);
+}
+
+.chat-catalog-san {
+  color: var(--catalog-ink);
+  font-weight: 500;
+}
+
+.chat-catalog-hit {
+  padding: 0 1px;
+  border-radius: 3px;
+  background: var(--catalog-hit);
+  color: var(--catalog-hit-ink);
+  font-weight: 700;
 }
 
 .chat-catalog-note {
@@ -2295,8 +2681,50 @@ svg,
   text-align: center;
 }
 
+/* Состояния каталога (загрузка, ошибка, пустая выдача, обрезка поиска)
+   живут между поиском и списком - их видно, не доскроллив до конца. */
+.chat-catalog > .chat-catalog-note {
+  flex-shrink: 0;
+  padding: 10px 16px 0;
+  text-align: left;
+}
+
 .chat-catalog-note--error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
   color: var(--catalog-error);
+}
+
+.chat-catalog-retry {
+  padding: 6px 14px;
+  border: 1px solid var(--catalog-line);
+  border-radius: 999px;
+  background: var(--catalog-gold-soft);
+  color: var(--catalog-gold);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease;
+}
+
+.chat-catalog-retry:hover {
+  border-color: var(--catalog-gold);
+  background: var(--catalog-hover);
+}
+
+.chat-catalog-retry:focus-visible {
+  outline: 2px solid var(--catalog-focus-border);
+  outline-offset: 1px;
+}
+
+.chat-catalog-note--hint {
+  padding: 10px 8px 4px;
+  font-size: 11.5px;
 }
 
 .chat-catalog-note--loading {
@@ -2327,6 +2755,11 @@ svg,
   .chat-catalog-note--loading::before {
     animation: none;
   }
+
+  .chat-catalog-item,
+  .chat-catalog-item::before {
+    transition: none;
+  }
 }
 
 /* --- Лента сообщений --- */
@@ -2336,10 +2769,10 @@ svg,
      выталкивает поле ввода за пределы панели. */
   min-height: 0;
   overflow-y: auto;
-  padding: 20px 24px;
+  padding: 12px 16px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 10px;
 }
 
 /* Мятный скроллбар как в истории ходов */
@@ -2360,15 +2793,15 @@ svg,
 /* --- Сообщения --- */
 .chat-msg {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   align-items: flex-end; /* аватарка прижимается к низу сообщения */
 }
 
 /* Кружок с фигуркой вместо голого глифа: тот же золотой кант, что у
    аватара в шапке. */
 .chat-msg .msg-avatar {
-  width: 30px;
-  height: 30px;
+  width: 24px;
+  height: 24px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -2377,7 +2810,7 @@ svg,
   background: rgba(255, 253, 248, 0.95);
   border: 1px solid rgba(180, 135, 44, 0.45);
   color: #2f5c36;
-  font-size: 16px;
+  font-size: 13px;
   line-height: 1;
 }
 
@@ -2388,13 +2821,15 @@ svg,
   border-color: rgba(47, 92, 54, 0.25);
 }
 
-/* Текст и мини-доска в одном столбце - доска не делит сообщение пополам */
+/* Текст и мини-доска в одном столбце - доска не делит сообщение пополам.
+   Пузырь забирает почти всю ширину панели: в узкой колонке это заметно
+   сокращает переносы строк. */
 .chat-msg .msg-content {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   min-width: 0;
-  max-width: 85%;
+  max-width: 92%;
 }
 
 .chat-msg .msg-content .msg-body {
@@ -2410,11 +2845,11 @@ svg,
     rgba(247, 241, 228, 0.86) 100%
   );
   border: 1px solid rgba(180, 135, 44, 0.32);
-  padding: 12px 16px;
+  padding: 9px 12px;
   border-radius: 16px 16px 16px 6px;
   font-family: var(--font-ui);
-  font-size: 14.5px;
-  line-height: 1.55;
+  font-size: 13.5px;
+  line-height: 1.45;
   color: #3b3b33;
   max-width: 85%;
   box-shadow: 0 1px 3px rgba(74, 50, 32, 0.08);
@@ -2425,7 +2860,7 @@ svg,
    на десятки пикселей. Цвет жирного текста больше не задаётся inline -
    он наследуется от темы (см. formatMarkdown.js). */
 .chat-msg .msg-body p {
-  margin: 0 0 8px;
+  margin: 0 0 6px;
 }
 
 .chat-msg .msg-body p:last-child {
@@ -2433,22 +2868,22 @@ svg,
 }
 
 .chat-msg .msg-body .msg-heading {
-  margin: 10px 0 6px;
+  margin: 8px 0 4px;
   color: #79b180;
   font-weight: 700;
   line-height: 1.3;
 }
 
 .chat-msg .msg-body .msg-heading--1 {
-  font-size: 16px;
-}
-
-.chat-msg .msg-body .msg-heading--2 {
   font-size: 15px;
 }
 
-.chat-msg .msg-body .msg-heading--3 {
+.chat-msg .msg-body .msg-heading--2 {
   font-size: 14.5px;
+}
+
+.chat-msg .msg-body .msg-heading--3 {
+  font-size: 14px;
 }
 
 .chat-msg .msg-body .msg-heading:first-child {
@@ -2456,8 +2891,8 @@ svg,
 }
 
 .chat-msg .msg-body ul {
-  margin: 0 0 8px;
-  padding-left: 18px;
+  margin: 0 0 6px;
+  padding-left: 16px;
 }
 
 .chat-msg .msg-body ul:last-child {
@@ -2478,7 +2913,7 @@ svg,
 
 /* --- Мини-доска внутри сообщения (display_board_tool) --- */
 .chat-msg .chat-board {
-  margin-top: 8px;
+  margin-top: 6px;
   border-radius: 10px;
   overflow: hidden;
   border: 1px solid rgba(180, 135, 44, 0.32);
@@ -2503,9 +2938,9 @@ svg,
 
 /* --- Поле ввода --- */
 .chat-input-area {
-  padding: 14px 24px 6px;
+  padding: 10px 16px 4px;
   display: flex;
-  gap: 10px;
+  gap: 8px;
   align-items: center;
   flex-shrink: 0;
   position: relative;
@@ -2515,8 +2950,8 @@ svg,
 .chat-input-area::before {
   content: "";
   position: absolute;
-  left: 24px;
-  right: 24px;
+  left: 16px;
+  right: 16px;
   top: 0;
   height: 1px;
   background: linear-gradient(
@@ -2532,14 +2967,14 @@ svg,
 .chat-input-area input {
   flex: 1;
   min-width: 0;
-  height: 48px;
+  height: 38px;
   box-sizing: border-box;
   background: rgba(255, 253, 248, 0.85);
   border: 2px solid rgba(180, 135, 44, 0.3);
-  border-radius: 16px;
-  padding: 0 16px;
+  border-radius: 12px;
+  padding: 0 12px;
   color: #333;
-  font-size: 14px;
+  font-size: 13.5px;
   line-height: 1.25;
   font-family: var(--font-ui);
   outline: none;
@@ -2562,15 +2997,15 @@ svg,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 48px;
+  height: 38px;
   box-sizing: border-box;
   background: #83b787;
   border: none;
-  border-radius: 16px;
-  padding: 0 20px;
+  border-radius: 12px;
+  padding: 0 14px;
   color: #2b3d2c;
   font-family: var(--font-ui);
-  font-size: 17px;
+  font-size: 14px;
   line-height: 1.2;
   cursor: pointer;
   transition: background 0.2s;
@@ -2588,14 +3023,15 @@ svg,
 /* --- Кнопки «Определить дебют» и «Подсказка» --- */
 .chat-opening-btn {
   margin: 0;
-  padding: 10px 14px;
+  padding: 6px 10px;
   align-self: stretch;
   background: rgba(255, 253, 248, 0.85);
   border: 1px solid rgba(180, 135, 44, 0.45);
-  border-radius: 14px;
+  border-radius: 10px;
   color: #4a3220;
   font-family: var(--font-ui);
-  font-size: 15px;
+  font-size: 13px;
+  line-height: 1.2;
   cursor: pointer;
   transition: background 0.2s, border-color 0.2s, box-shadow 0.2s;
 }
@@ -2609,8 +3045,8 @@ svg,
 /* Ряд нижних кнопок чата: дебют + подсказка. */
 .chat-bottom-actions {
   display: flex;
-  gap: 10px;
-  margin: 6px 24px 16px;
+  gap: 8px;
+  margin: 2px 16px 8px;
   align-self: stretch;
   flex-shrink: 0;
 }
@@ -2618,6 +3054,17 @@ svg,
 .chat-bottom-actions .chat-opening-btn {
   margin: 0;
   flex: 1;
+}
+
+/* Счётчик подсказок под кнопками чата: та же мелкая подпись, что у
+   остальных пояснений, без отдельной плашки. */
+.chat-hint-usage {
+  margin: 0 16px 10px;
+  color: #837053;
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  line-height: 1.2;
+  text-align: right;
 }
 
 .chat-opening-btn:disabled {
@@ -2628,14 +3075,14 @@ svg,
 /* Кнопка действия под сообщением чата: например, «Выбрать линию» после
    того, как ассистент назвал дебют на доске. */
 .chat-msg .msg-action-btn {
-  margin-top: 8px;
-  padding: 8px 14px;
+  margin-top: 6px;
+  padding: 6px 10px;
   background: rgba(255, 253, 248, 0.9);
   border: 1px solid rgba(180, 135, 44, 0.55);
-  border-radius: 12px;
+  border-radius: 10px;
   color: #4a3220;
   font-family: var(--font-ui);
-  font-size: 14px;
+  font-size: 13px;
   cursor: pointer;
   transition: background 0.2s, border-color 0.2s, box-shadow 0.2s;
 }
@@ -4088,8 +4535,7 @@ svg,
   scrollbar-width: none;
 }
 
-.puzzles-page-shell::-webkit-scrollbar,
-.puzzle-info-panel::-webkit-scrollbar {
+.puzzles-page-shell::-webkit-scrollbar {
   display: none;
 }
 
@@ -4205,6 +4651,52 @@ svg,
   .puzzles-layout {
     padding-top: 4px;
     padding-bottom: 4px;
+  }
+}
+
+/* На десктопе, как и на «Игре», страница задач помещается в экран
+   целиком: строка раскладки ограничена высотой между шапкой и футером,
+   а доска подстраивается под неё (см. updateSize в PuzzlesPage.jsx).
+   Если левая панель всё же выше доступного места, она прокручивается
+   внутри себя, не сдвигая страницу и футер. */
+@media (min-width: 1451px) and (min-height: 620px) {
+  .puzzles-page-shell {
+    overflow-y: hidden;
+  }
+
+  .puzzles-layout {
+    flex: 1 1 auto;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .puzzle-info-panel,
+  .puzzle-board-section,
+  .puzzle-chat-section {
+    min-height: 0;
+  }
+
+  .puzzle-info-panel {
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+  }
+}
+
+/* Низкие, но широкие окна: уплотняем левую панель, чтобы её блоки
+   обычно помещались целиком без внутренней прокрутки. */
+@media (min-width: 1451px) and (min-height: 620px) and (max-height: 900px) {
+  .puzzle-info-panel {
+    gap: 7px;
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+
+  .puzzle-info-panel .puzzle-review {
+    margin-top: 4px;
+    padding: 12px 14px;
   }
 }
 

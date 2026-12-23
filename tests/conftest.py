@@ -34,3 +34,13 @@ def ensure_ci_admin_account():
             await db.commit()
 
     asyncio.run(seed_admin())
+
+
+import pytest as _pytest
+
+
+@_pytest.fixture(autouse=True)
+def reset_guest_usage():
+    """Each test gets its own request window, as for independent clients."""
+    from backend.api_gateway.rate_limit import limiter
+    limiter.reset()

@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+import { Supplies } from "./Club.jsx";
 import { useCallback, useEffect, useState } from "react";
 import {
   equipGigacoinCosmetic,
@@ -59,6 +61,7 @@ export default function GigacoinShop({ onUserChange }) {
       } else {
         const result = await purchaseGigacoinCosmetic(item.id);
         onUserChange?.(result.user);
+        window.dispatchEvent(new Event("shop-change"));
         setNotice(`${item.title} куплен. Его можно надеть в любой момент.`);
       }
       await load();
@@ -98,14 +101,23 @@ export default function GigacoinShop({ onUserChange }) {
     <section className="gigacoin-shop" aria-labelledby="gigacoin-shop-title">
       <header className="gigacoin-shop__header">
         <div>
-          <div className="user-profile-kicker">Косметика без влияния на игру</div>
+          <div className="user-profile-kicker">Оформление и тренировки</div>
           <h2 id="gigacoin-shop-title">Магазин GigaCoin</h2>
         </div>
         <div className="gigacoin-shop__balance" aria-live="polite">
           <span>Баланс</span><strong>✦ {Number(shop?.balance ?? 0).toLocaleString("ru-RU")}</strong>
         </div>
       </header>
+      {shop && Number(shop.balance) === 0 && (
+        <div className="shop-earn">
+          <div><strong>Как заработать GigaCoin</strong>
+            <p>Решай задачи без подсказки. Награда зависит от сложности задачи и дневного лимита.</p>
+          </div>
+          <Link to="/puzzles">Решить задачу →</Link>
+        </div>
+      )}
 
+      <Supplies onUserChange={onUserChange} reload={load} />
       {notice && <p className="gigacoin-shop__notice" role="status">{notice}</p>}
       {error && (
         <div className="gigacoin-shop__error-box" role="alert">

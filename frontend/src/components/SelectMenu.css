@@ -1,0 +1,201 @@
+/* Кастомный выпадающий список (SelectMenu.jsx).
+   Светлая тема — базовая палитра, тёмная — в theme.css. */
+
+.select-menu {
+  --sm-trigger-bg: #fff;
+  --sm-trigger-border: rgba(42, 101, 81, 0.2);
+  --sm-trigger-color: #2e5541;
+  --sm-trigger-hover-border: #d5b476;
+  --sm-trigger-open-bg: #fbf7ee;
+  --sm-trigger-open-border: #d5b476;
+  --sm-trigger-open-color: #7a5a1f;
+  --sm-chevron: #4a6357;
+  --sm-panel-bg: #fff;
+  --sm-panel-border: rgba(42, 101, 81, 0.18);
+  --sm-panel-shadow: 0 14px 34px rgba(25, 52, 43, 0.18);
+  --sm-option-color: #21372d;
+  --sm-option-hover-bg: rgba(42, 101, 81, 0.08);
+  --sm-option-active-bg: rgba(42, 101, 81, 0.11);
+  --sm-option-selected-bg: rgba(213, 180, 118, 0.2);
+  --sm-option-selected-color: #7a5a1f;
+  --sm-check: #b0893c;
+  --sm-focus: #b0893c;
+
+  position: relative;
+  display: inline-flex;
+}
+
+.select-menu__trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 63px;
+  min-height: 30px;
+  padding: 6px 11px 6px 12px;
+  border: 1px solid var(--sm-trigger-border);
+  border-radius: 999px;
+  background: var(--sm-trigger-bg);
+  color: var(--sm-trigger-color);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background 160ms ease,
+    color 160ms ease;
+}
+
+.select-menu__trigger:hover:not(:disabled) {
+  border-color: var(--sm-trigger-hover-border);
+}
+
+.select-menu.is-open .select-menu__trigger {
+  border-color: var(--sm-trigger-open-border);
+  background: var(--sm-trigger-open-bg);
+  color: var(--sm-trigger-open-color);
+}
+
+.select-menu__trigger:focus-visible {
+  outline: 2px solid var(--sm-focus);
+  outline-offset: 2px;
+}
+
+.select-menu__trigger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.select-menu__value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-menu__chevron {
+  flex: none;
+  color: var(--sm-chevron);
+  transition:
+    transform 180ms ease,
+    color 160ms ease;
+}
+
+.select-menu.is-open .select-menu__chevron {
+  color: var(--sm-trigger-open-border);
+  transform: rotate(180deg);
+}
+
+.select-menu__panel {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 7px);
+  left: 0;
+  display: grid;
+  gap: 2px;
+  width: max-content;
+  min-width: max(100%, 96px);
+  max-width: min(240px, calc(100vw - 24px));
+  max-height: min(260px, 60vh);
+  padding: 5px;
+  overflow-y: auto;
+  border: 1px solid var(--sm-panel-border);
+  border-radius: 14px;
+  background: var(--sm-panel-bg);
+  box-shadow: var(--sm-panel-shadow);
+  animation: select-menu-in 140ms ease;
+}
+
+.select-menu--up .select-menu__panel {
+  top: auto;
+  bottom: calc(100% + 7px);
+  animation-name: select-menu-in-up;
+}
+
+.select-menu__option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--sm-option-color);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+}
+
+.select-menu__option:hover {
+  background: var(--sm-option-hover-bg);
+}
+
+.select-menu__option.is-active {
+  background: var(--sm-option-active-bg);
+}
+
+.select-menu__option.is-selected,
+.select-menu__option.is-selected:hover,
+.select-menu__option.is-selected.is-active {
+  background: var(--sm-option-selected-bg);
+  color: var(--sm-option-selected-color);
+  font-weight: 700;
+}
+
+.select-menu__option:focus-visible {
+  outline: 2px solid var(--sm-focus);
+  outline-offset: -2px;
+}
+
+.select-menu__check {
+  flex: none;
+  color: var(--sm-check);
+}
+
+@keyframes select-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes select-menu-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .select-menu__trigger,
+  .select-menu__chevron,
+  .select-menu__option {
+    transition: none;
+  }
+
+  .select-menu__panel {
+    animation: none;
+  }
+}

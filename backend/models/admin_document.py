@@ -14,6 +14,7 @@ class AdminDocument(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     filename: Mapped[str] = mapped_column(String(200), nullable=False)
     storage_key: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    slot: Mapped[str | None] = mapped_column(String(32), unique=True, nullable=True)
     content_type: Mapped[str] = mapped_column(String(100), nullable=False)
     size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
     uploaded_by_id: Mapped[int | None] = mapped_column(

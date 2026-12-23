@@ -1,7 +1,12 @@
-import { NavLink } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
 
 export default function Sidebar({ isOpen, onClose, user }) {
   const isAdmin = user?.is_admin === true || user?.role === "admin";
+  const location = useLocation();
+  const reviewActive = location.pathname === "/mistakes"
+    || location.pathname.startsWith("/mistakes/")
+    || location.pathname === "/review"
+    || location.pathname.startsWith("/review/");
 
   return (
     <>
@@ -55,6 +60,15 @@ export default function Sidebar({ isOpen, onClose, user }) {
             <span className="sidebar-icon">♘</span>
             Обучение
           </NavLink>
+          {user && <Link
+            to="/mistakes"
+            className={`sidebar-link ${reviewActive ? "sidebar-link--active" : ""}`}
+            aria-current={reviewActive ? "page" : undefined}
+            onClick={onClose}
+          >
+            <span className="sidebar-icon">♖</span>
+            Разбор партий
+          </Link>}
           {isAdmin && (
             <NavLink
               to="/admin"

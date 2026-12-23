@@ -7,12 +7,13 @@
 """
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.api_gateway import state
 from backend.api_gateway.dependecies import require_roles
 from backend.db.session import get_db
+from backend.models.game import Game
 from backend.models.user import User
 from backend.models.user_chess_account import UserChessAccount
 from backend.services.adaptive_training import (
@@ -102,6 +103,49 @@ async def _get_target_or_404(db: AsyncSession, user_id: int) -> User:
     return target
 
 
+async def _user_pvp_stats(db: AsyncSession, user_id: int) -> dict:
+    """PvP-статистика пользователя: партии, победы, ничьи, поражения.
+
+    Партии ищутся по meta.white_user_id/black_user_id (как в
+    /api/game/local-history). Незавершённые партии (result="*") не
+    относятся ни к победам, ни к поражениям.
+    """
+    games = (
+        await db.scalars(
+            select(Game).where(
+                Game.engine == "pvp",
+                or_(
+                    Game.meta["white_user_id"].as_integer() == user_id,
+                    Game.meta["black_user_id"].as_integer() == user_id,
+                ),
+            )
+        )
+    ).all()
+    wins = draws = losses = 0
+    last_played_at = None
+    for game in games:
+        meta = game.meta or {}
+        color = "w" if meta.get("white_user_id") == user_id else "b"
+        result = game.result or ""
+        if result == "1/2-1/2":
+            draws += 1
+        elif (result == "1-0" and color == "w") or (result == "0-1" and color == "b"):
+            wins += 1
+        elif result in {"1-0", "0-1"}:
+            losses += 1
+        if game.created_at is not None and (
+            last_played_at is None or game.created_at > last_played_at
+        ):
+            last_played_at = game.created_at
+    return {
+        "games": len(games),
+        "wins": wins,
+        "draws": draws,
+        "losses": losses,
+        "last_played_at": last_played_at.isoformat() if last_played_at else None,
+    }
+
+
 @router.get("/users/{user_id}")
 async def admin_user_profile(
     user_id: int,
@@ -140,4 +184,5 @@ async def admin_user_stats(
         ),
         "learning": await compute_learning_progress(db, user_id=target.id),
         "weaknesses": weaknesses,
+        "pvp": await _user_pvp_stats(db, target.id),
     }

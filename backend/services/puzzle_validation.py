@@ -39,7 +39,7 @@ PIECE_TYPE_BY_SYMBOL: dict[str, int] = {
 
 # Типы заданий курса и режимы проверки (синхронизированы с training_checker).
 SELECT_TASK_TYPES = {"select_squares", "make_move"}
-VALID_TASK_TYPES = {"select_squares", "make_move", "choose_option"}
+VALID_TASK_TYPES = {"select_squares", "make_move", "choose_option", "collect_stars"}
 VALID_MODES = {
     "all_legal_moves",
     "any_legal_move",
@@ -99,6 +99,27 @@ def pieces_used_in_solution(fen: str | None, moves: Any) -> set[int] | None:
         except Exception:
             return None
         used.add(piece.piece_type)
+    return used
+
+
+def player_pieces_used_in_solution(fen: str | None, moves: Any) -> set[int] | None:
+    """Types moved by the puzzle solver (moves 1, 3, 5...) in the solution."""
+    board = board_from_fen(fen)
+    parsed = parse_uci_moves(moves)
+    if board is None or not parsed:
+        return None
+
+    used: set[int] = set()
+    for index, move in enumerate(parsed):
+        piece = board.piece_at(move.from_square)
+        if piece is None:
+            return None
+        if index % 2 == 0:
+            used.add(piece.piece_type)
+        try:
+            board.push(move)
+        except Exception:
+            return None
     return used
 
 
@@ -180,6 +201,64 @@ def validate_puzzle(puzzle: dict, check_piece: bool = True) -> list[str]:
     return errors
 
 
+def _collect_stars_errors(task: dict) -> list[str]:
+    """Проверка payload задания сбора звёзд (пешки-звёзды расставляет проверка)."""
+    errors: list[str] = []
+    board = chess.Board(task["fen"])
+    payload = task.get("payload") or {}
+
+    if task.get("source_square"):
+        errors.append("collect_stars не использует source_square")
+
+    apples = payload.get("apples")
+    if not isinstance(apples, list) or not apples:
+        errors.append("collect_stars без apples")
+        return errors
+
+    stars: set[int] = set()
+    for item in apples:
+        if not isinstance(item, str):
+            errors.append("клетка звезды должна быть строкой")
+            continue
+        try:
+            square = chess.parse_square(item.strip().lower())
+        except ValueError:
+            errors.append(f"некорректная клетка звезды {item!r}")
+            continue
+        if square in stars:
+            errors.append(f"клетка звезды повторяется: {item}")
+            continue
+        stars.add(square)
+        if board.piece_at(square) is not None:
+            errors.append(f"звезда {item} стоит на занятой клетке")
+        # chess.js отказывается строить FEN с пешкой на крайней горизонтали
+        # (1 или 8 ранг), поэтому звёзды там недопустимы.
+        if chess.square_rank(square) in (0, 7):
+            errors.append(
+                f"звезда {item} не может стоять на крайней горизонтали"
+            )
+
+    nb_moves = payload.get("nb_moves")
+    if not isinstance(nb_moves, int) or isinstance(nb_moves, bool) or nb_moves <= 0:
+        errors.append("nb_moves должно быть положительным целым")
+    elif len(stars) > nb_moves:
+        errors.append(
+            f"nb_moves ({nb_moves}) меньше количества звёзд ({len(stars)})"
+        )
+
+    piece = payload.get("piece")
+    if piece:
+        symbols = {
+            item.symbol().upper()
+            for item in board.piece_map().values()
+            if item.color == board.turn
+        }
+        if str(piece).upper() not in symbols:
+            errors.append(f"фигуры {piece} нет у игрока")
+
+    return errors
+
+
 def validate_training_task(task: dict) -> list[str]:
     """Возвращает список ошибок учебного задания (пусто - корректно)."""
     errors: list[str] = []
@@ -212,6 +291,9 @@ def validate_training_task(task: dict) -> list[str]:
             if correct_option not in ids:
                 errors.append("correct_option отсутствует в options")
         return errors
+
+    if task_type == "collect_stars":
+        return errors + _collect_stars_errors(task)
 
     if task_type in SELECT_TASK_TYPES:
         source = task.get("source_square")

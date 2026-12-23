@@ -5,13 +5,15 @@
   display: none;
 }
 
-@media (max-width: 1450px) and (min-width: 761px) {
-  .board-stage { display: contents; }
+@media (max-width: 1179px) and (min-width: 761px) {
+  .board-stage,
+  .board-stage-row { display: contents; }
   .main-area {
     display: grid;
     flex: 0 0 auto;
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
+      "picker"
       "evaluation"
       "board"
       "history"
@@ -20,6 +22,12 @@
     width: min(calc(100% - 48px), 860px);
     margin: 18px auto 24px;
     padding-bottom: 0;
+  }
+
+  /* Переключатель соперника - первая строка одноколоночной раскладки. */
+  .main-area .play-mode-picker {
+    grid-area: picker;
+    margin: 0 auto;
   }
 
   .main-area .eval-bar {
@@ -151,7 +159,8 @@
 }
 
 @media (max-width: 760px) {
-  .board-stage { display: contents; }
+  .board-stage,
+  .board-stage-row { display: contents; }
   :root {
     -webkit-tap-highlight-color: transparent;
     --mobile-topbar-height: max(58px, calc(50px + env(safe-area-inset-top, 0px)));
@@ -500,7 +509,7 @@
   }
 
   .home-hero h1 {
-    font-size: clamp(36px, 10vw, 48px);
+    font-size: clamp(26px, 8vw, 34px);
   }
 
   .home-title-line {
@@ -545,6 +554,7 @@
     flex: 0 0 auto;
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
+      "picker"
       "evaluation"
       "board"
       "mobile-tools"
@@ -556,6 +566,12 @@
     min-width: 0;
     margin: 12px 12px 20px;
     padding-bottom: 0;
+  }
+
+  /* Переключатель соперника - первая строка раскладки. */
+  .main-area .play-mode-picker {
+    grid-area: picker;
+    margin: 0 auto;
   }
 
   .main-area .eval-bar {
@@ -651,6 +667,19 @@
     padding: 10px 12px;
     width: 100%;
     border-radius: 18px;
+  }
+
+  /* Карточка часов в мобильной панели - те же размеры, что у соседних
+     карточек истории и Maia (18px радиус, компактные отступы). */
+  .main-area .game-history-column > .clock-panel {
+    padding: 10px 12px;
+    border-radius: 18px;
+  }
+
+  /* Чипы - основной контрол на тач-экране: увеличиваем высоту. */
+  .main-area .game-history-column .clock-preset {
+    min-height: 38px;
+    font-size: 13px;
   }
 
   .main-area .game-history-column > .maia-level-progress {
@@ -844,6 +873,17 @@
     display: none;
   }
 
+  /* Левая колонка скрыта до нажатия «Ходы», поэтому во время игры
+     время показываем компактной строкой прямо у доски. При открытой
+     панели истории полная карточка уже видна - строку убираем. */
+  .main-area .clock-strip {
+    display: flex;
+  }
+
+  .main-area--mobile-history .clock-strip {
+    display: none;
+  }
+
   /* Нижняя навигация фиксирована; оставляем под панелью запас, чтобы
      кнопка «Позиция» после ходов оставалась выше неё. */
   .main-area--mobile-history {
@@ -886,7 +926,9 @@
   }
 
   .main-area--mobile-chat > .chat-section {
-    position: static;
+    /* relative, а не static: каталог дебютов позиционируется поверх
+       ленты внутри панели чата (position: absolute). */
+    position: relative;
     grid-area: chat;
     display: flex;
     width: 100%;
@@ -900,6 +942,14 @@
     box-shadow: 0 18px 48px rgba(0, 0, 0, 0.48);
   }
 
+  /* Кнопки шапки чата на десктопе компактные (28px), но на тач-экране
+     их нужно вернуть к палец-пригодному размеру. */
+  .chat-collapse-btn {
+    width: 36px;
+    height: 36px;
+    font-size: 15px;
+  }
+
   /* Свёрнутый чат на телефоне - компактная полоса, а не пустая
      карточка на пол-экрана: высота развёрнутой панели здесь больше
      базовой, поэтому переопределяем её отдельно. */
@@ -908,6 +958,27 @@
     height: 58px;
     max-height: 58px;
     flex: 0 0 58px;
+  }
+
+  /* Каталог дебютов на телефоне: мобильная шапка чата выше десктопной
+     (64px против 56px), поэтому верх оверлея опускаем под неё. */
+  .main-area--mobile-chat .chat-catalog {
+    inset: 66px 12px 12px;
+  }
+
+  /* Тот же кегль 16px, что у остальных полей на мобильных: иначе iOS
+     Safari зумит страницу при автофокусе поиска. */
+  .main-area--mobile-chat .chat-catalog-search {
+    padding-right: 46px;
+    font-size: 16px;
+  }
+
+  /* Кнопки каталога - под палец, а не под курсор. */
+  .main-area--mobile-chat .chat-catalog-close,
+  .main-area--mobile-chat .chat-catalog-clear {
+    width: 32px;
+    height: 32px;
+    font-size: 20px;
   }
 
   .main-area--mobile-chat > .chat-section .chat-messages {
@@ -1347,19 +1418,12 @@
     font-size: 26px;
   }
 
-  .admin-summary,
-  .admin-stats,
-  .admin-tracks {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 9px;
-  }
-
-  .admin-layout {
+  .admin-detail-grid {
     min-width: 0;
     gap: 12px;
   }
 
-  .admin-users-panel,
+  .admin-table-panel,
   .admin-panel,
   .user-profile-section {
     overflow-wrap: anywhere;
@@ -1686,7 +1750,7 @@
 }
 
 /* Mobile and intermediate layouts place the evaluation bar above the board. */
-@media (max-width: 1450px) {
+@media (max-width: 1179px) {
   .main-area .eval-bar {
     height: 24px !important;
     min-height: 24px;
@@ -1714,5 +1778,22 @@
     line-height: 14px;
     white-space: nowrap;
     pointer-events: none;
+  }
+}
+
+@media (max-width: 760px) {
+  /* На телефоне карточки профиля занимают всю ширину внутренней области,
+     как и на остальных страницах: без дополнительных боковых полей. */
+  .user-profile-page > .user-profile-card,
+  .user-profile-page > .user-profile-section,
+  .user-profile-page > .profile-stats,
+  .user-profile-page > .user-records,
+  .user-profile-page > .phase-accuracy,
+  .user-profile-page > .club-grid,
+  .user-profile-page > .opening-stats,
+  .user-profile-page > .user-profile-progress-section {
+    width: 100%;
+    margin-left: 0;
+    margin-right: 0;
   }
 }

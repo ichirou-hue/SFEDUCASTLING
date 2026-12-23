@@ -35,6 +35,7 @@ export default function ChessAccountsSection({
   }));
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
 
   const byProvider = useMemo(
     () => Object.fromEntries(accounts.map((item) => [item.platform, item])),
@@ -54,14 +55,17 @@ export default function ChessAccountsSection({
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
+    setLoading(true);
 
-    Promise.allSettled([fetchLinkedChessAccounts(), fetchOAuthProviders()]).then(
-      ([linked, providers]) => {
+    Promise.allSettled([fetchLinkedChessAccounts(), fetchOAuthProviders()])
+      .then(([linked, providers]) => {
         if (cancelled) return;
         if (linked.status === "fulfilled") setAccounts(linked.value?.items || []);
         if (providers.status === "fulfilled") setCapabilities(providers.value);
-      },
-    );
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
 
     return () => {
       cancelled = true;
@@ -152,8 +156,19 @@ export default function ChessAccountsSection({
         </div>
       )}
 
-      <div className="chess-accounts-section__list">
-        {PROVIDERS.map(({ id: provider, label, icon }) => {
+      <div className="chess-accounts-section__list" aria-busy={loading}>
+        {loading ? (
+          <>
+            <span className="chess-accounts-section__sr" role="status">Загружаем шахматные аккаунты…</span>
+            {PROVIDERS.map(({ id: provider }) => (
+              <div
+                className={`chess-account-card ${embedded ? "chess-account-card--profile" : ""} chess-account-skeleton`}
+                key={`skeleton-${provider}`}
+                aria-hidden="true"
+              />
+            ))}
+          </>
+        ) : PROVIDERS.map(({ id: provider, label, icon }) => {
           const account = byProvider[provider];
 
           if (account) {
@@ -192,7 +207,7 @@ export default function ChessAccountsSection({
                   >
                     {icon}
                   </div>
-                  <div>
+                  <div className="chess-account-card__identity-text">
                     <div className="chess-account-card__provider">{label}</div>
                     <div className="chess-account-card__username">
                       Не подключён

@@ -8,6 +8,7 @@ import ChessboardComponent from "./components/Chessboard.jsx";
 import { isPlayRoute, shouldKeepPlayMounted, playOwnerKey } from "./routeKeepAlive.js";
 import MoveHistory from "./components/MoveHistory.jsx";
 import MaiaLevelProgress from "./components/MaiaLevelProgress.jsx";
+import useGameClock from "./useGameClock.js";
 import ChatPanel from "./components/ChatPanel.jsx";
 import OpeningExplorer from "./components/OpeningExplorer.jsx";
 import EvalBar from "./components/EvalBar.jsx";
@@ -16,17 +17,33 @@ import OnboardingModal from "./components/OnboardingModal.jsx";
 import PuzzlesPage from "./components/PuzzlesPage.jsx";
 import TrainingPage from "./components/TrainingPage.jsx";
 import GameReviewPage from "./components/GameReviewPage.jsx";
+import GameMistakesPage from "./components/GameMistakesPage.jsx";
 import UserProfilePage from "./components/UserProfilePage.jsx";
 import GigacoinShopPage from "./components/GigacoinShopPage.jsx";
 import AdminPage from "./components/AdminPage.jsx";
+import AdminUsersPanel from "./components/AdminUsersPanel.jsx";
+import AdminChatsPanel from "./components/AdminChatsPanel.jsx";
+import AdminDocumentsPanel from "./components/AdminDocumentsPanel.jsx";
+import AdminAnalyticsPanel from "./components/AdminAnalyticsPanel.jsx";
+import AdminDatabasePanel from "./components/AdminDatabasePanel.jsx";
+import AdminAiPanel from "./components/AdminAiPanel.jsx";
+import AdminLogsPanel from "./components/AdminLogsPanel.jsx";
+import BandTournament from "./components/BandTournament.jsx";
 import LevelTestPage from "./components/LevelTestPage.jsx";
 import PvpPage from "./components/PvpPage.jsx";
+import WeekPlan from "./components/WeekPlan.jsx";
+import Arena from "./components/Arena.jsx";
+import "./components/Club.css";
+import Leaderboard from "./components/Leaderboard.jsx";
+import Achievements from "./components/Achievements.jsx";
+import DailyQuests from "./components/DailyQuests.jsx";
 import PlayModeSwitcher, { getPlayMode } from "./components/PlayModeSwitcher.jsx";
 import UserRecordsWidget from "./components/UserRecordsWidget.jsx";
 import "./home.css";
 import "./mobile.css";
 import "./theme.css";
 import "./light.css";
+import "./workspace.css";
 import { getStoredTheme, setStoredTheme } from "./theme.js";
 import {
   AUTH_EXPIRED_EVENT,
@@ -71,7 +88,21 @@ function OAuthCallbackPage({ onSuccess }) {
 }
 
 function MainPage({ user, active = true }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const opening = active ? new URLSearchParams(location.search).get("opening") : null;
+  function closeExplorer() {
+    setBoardState((prev) => ({ ...prev, openingExplorerOpen: false }));
+    if (opening !== null) {
+      const params = new URLSearchParams(location.search);
+      params.delete("opening");
+      navigate({ pathname: location.pathname, search: params.toString(), hash: location.hash }, { replace: true });
+    }
+  }
   const boardRef = useRef(null);
+
+  const clock = useGameClock();
+
   const [boardState, setBoardState] = useState({
     fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
     moveHistory: [],
@@ -145,18 +176,16 @@ function MainPage({ user, active = true }) {
     // Своя скролл-колонка: футер в потоке контента (внизу при проскролле),
     // а не зафиксированной полосой поверх страницы.
     <div className="main-page-scroll">
-      <PlayModeSwitcher />
       <div
         className={`main-area${mobileGamePanel ? ` main-area--mobile-${mobileGamePanel}` : ""}`}
       >
+        <PlayModeSwitcher />
         <div className="game-history-column">
           <MoveHistory
             moveHistory={boardState.moveHistory}
             positionSnapshots={boardState.positionSnapshots}
             viewIndex={boardState.viewIndex}
             isViewMode={boardState.isViewMode}
-            maiaRating={boardState.maiaRating}
-            userRating={user?.elo || undefined}
             onNavigate={(dir) => boardRef.current?.onNavigate(dir)}
             fen={boardState.fen}
             onLoadFen={(nextFen) =>
@@ -173,18 +202,23 @@ function MainPage({ user, active = true }) {
           />
         </div>
         <div className="board-stage">
-          <EvalBar
-            diff={boardState.materialDiff}
-            engineEval={boardState.evalScore}
-            flipped={boardState.boardFlipped}
-            height={boardState.boardHeight}
-          />
-          <ChessboardComponent
-            ref={boardRef}
-            onStateChange={setBoardState}
-            chatCollapsed={chatCollapsed}
-            active={active}
-          />
+          <div className="board-stage-row">
+            <EvalBar
+              diff={boardState.materialDiff}
+              engineEval={boardState.evalScore}
+              flipped={boardState.boardFlipped}
+              height={boardState.boardHeight}
+            />
+            <ChessboardComponent
+              ref={boardRef}
+              clock={clock}
+              userName={user?.nickname || user?.login || "Гость"}
+              userRating={user?.elo}
+              onStateChange={setBoardState}
+              chatCollapsed={chatCollapsed}
+              active={active}
+            />
+          </div>
         </div>
         <ChatPanel
           active={active}
@@ -192,6 +226,7 @@ function MainPage({ user, active = true }) {
           currentFen={boardState.fen}
           currentMoves={boardState.moveHistory}
           isComparing={boardState.isComparing}
+          hintUsage={boardState.hintUsage}
           // Мини-доска подсказки разворачивается вместе с главной доской:
           // иначе стрелка в чате показывает ход «наоборот».
           boardOrientation={boardState.boardFlipped ? "black" : "white"}
@@ -204,13 +239,11 @@ function MainPage({ user, active = true }) {
           }}
         />
         <OpeningExplorer
-          open={Boolean(boardState.openingExplorerOpen)}
+          open={opening !== null || Boolean(boardState.openingExplorerOpen)}
+          initialQuery={opening || ""}
           fen={boardState.fen}
-          onClose={() => setBoardState((prev) => ({ ...prev, openingExplorerOpen: false }))}
-          onPlayLine={(lineFen) => {
-            boardRef.current?.loadFen?.(lineFen);
-            setBoardState((prev) => ({ ...prev, openingExplorerOpen: false }));
-          }}
+          onClose={closeExplorer}
+          onPlayLine={(lineFen) => boardRef.current?.loadFen?.(lineFen)}
         />
         <div className="mobile-game-dock" role="group" aria-label="Панели игры">
           <button
@@ -265,13 +298,12 @@ function HomePage({ user, onRegister, onOpenOnboarding }) {
       <section className="home-hero">
         <div className="home-hero-copy">
           <h1>
-            <span className="home-title-line">Думай на ход</span>
+            <span className="home-title-line">Ваш шахматный</span>
             <br />
-            <em>вперёд.</em>
+            <em>ИИ-гроссмейстер</em>
           </h1>
           <p className="home-lead">
-            Играй, решай задачи и учись вместе с ИИ-тренером. Персональный путь
-            к более сильной игре начинается здесь.
+            Сыграй партию с ботом, разбери ключевые ходы с тренером и потренируйся на своих ошибках.
           </p>
           <div className="home-actions">
             <Link className="home-primary" to="/play">
@@ -289,12 +321,11 @@ function HomePage({ user, onRegister, onOpenOnboarding }) {
               >
                 Подобрать обучение
               </button>
-            ) : null}
+            ) : (
+              <Link className="home-secondary" to="/play?mode=tournament">Турнир за повышение</Link>
+            )}
           </div>
-          <div className="home-proof">
-            <span className="home-proof-mark">♞</span>
-            <span>Твой темп. Твоя стратегия. Твой прогресс.</span>
-          </div>
+
         </div>
         <div className="home-hero-aside" aria-label="Статистика пользователя">
           {user ? (
@@ -343,8 +374,6 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState(false);
   // Анкета открывается автоматически после регистрации/входа, пока не заполнена.
   const [showOnboarding, setShowOnboarding] = useState(false);
-  // После анкеты сразу запускаем входной тест на /level-test.
-  const [autoStartTest, setAutoStartTest] = useState(false);
   const [gigacoinToast, setGigacoinToast] = useState(null);
   // Тёмная тема - основная; выбор хранится в localStorage (см. theme.js).
   const [theme, setTheme] = useState(getStoredTheme);
@@ -433,9 +462,8 @@ export default function App() {
   const handleAuthSuccess = (u) => {
     setUser(u);
     setAuthNotice("");
-    // Автоматический онбординг: анкета, затем входной тест.
+    // После анкеты предлагаем первый турнир.
     if (needsOnboarding(u)) {
-      setAutoStartTest(false);
       setShowOnboarding(true);
     }
   };
@@ -502,16 +530,28 @@ export default function App() {
             />
           }
         />
-        <Route path="/play" element={null} />
+        <Route path="/play" element={playMode === "tournament" && authChecked ? (
+          <main className="main-page-scroll bt-page">
+            <PlayModeSwitcher />
+            <BandTournament key={playOwnerKey(user)} onRegister={openRegister} />
+            <SiteFooter />
+          </main>
+        ) : null} />
         <Route
           path="/pvp"
           element={<Navigate to={`/play?mode=human${location.hash}`} replace />}
         />
-        <Route path="/review" element={<GameReviewPage />} />
+        <Route path="/review" element={<Navigate to="/mistakes?tab=history" replace />} />
         <Route path="/review/game/:gameId" element={<GameReviewPage />} />
+        <Route path="/mistakes" element={<GameMistakesPage />} />
+        <Route path="/mistakes/:mistakeId" element={<GameMistakesPage />} />
         <Route
           path="/oauth/callback"
           element={<OAuthCallbackPage onSuccess={setUser} />}
+        />
+        <Route
+          path="/arena"
+          element={!authChecked ? null : user ? <Arena /> : <Navigate to="/profile" replace />}
         />
         <Route
           path="/puzzles"
@@ -566,13 +606,24 @@ export default function App() {
           )}
         />
         <Route
+          path="/rewards"
+          element={!authChecked ? null : user ? (
+            <main className="user-profile-page rewards-page">
+              <Leaderboard />
+              <Achievements />
+              <DailyQuests />
+              <WeekPlan />
+              <SiteFooter />
+            </main>
+          ) : (
+            <Navigate to="/profile" replace />
+          )}
+        />
+        <Route
           path="/level-test"
           element={
             !authChecked ? null : user ? (
-              <LevelTestPage
-                autoStart={autoStartTest}
-                onAutoStartHandled={() => setAutoStartTest(false)}
-              />
+              <LevelTestPage />
             ) : (
               // Тест уровня требует аккаунт: сервер вернёт 401 без токена.
               <div className="training-page training-page--centered">
@@ -581,8 +632,8 @@ export default function App() {
                     <div className="training-kicker">Проверка уровня</div>
                     <h1>Тест доступен после регистрации</h1>
                     <p>
-                      Персональный тест из 20 задач помогает определить ваш уровень
-                      и подобрать подходящее обучение.
+                      Тест из 20 задач помогает оценить тактику. Игровой рейтинг
+                      повышается в партиях с людьми и турнирах с ботами.
                     </p>
                     <button
                       type="button"
@@ -606,13 +657,24 @@ export default function App() {
           path="/admin"
           element={
             !authChecked ? null : isAdmin ? (
-              <AdminPage user={user} onUserChange={setUser} />
+              <AdminPage />
             ) : (
               // Гость/ученик не должны видеть админку - уводим в профиль.
               <Navigate to="/profile" replace />
             )
           }
-        />
+        >
+          <Route index element={<AdminUsersPanel user={user} onUserChange={setUser} />} />
+          <Route path="chats" element={<AdminChatsPanel />} />
+          <Route path="documents" element={<AdminDocumentsPanel />} />
+          <Route path="analytics" element={<AdminAnalyticsPanel />} />
+          <Route path="database" element={<AdminDatabasePanel />} />
+          {/* Справочники переехали в панель «База данных» - старые ссылки ведут туда. */}
+          <Route path="catalogs" element={<Navigate to="/admin/database" replace />} />
+          <Route path="ai" element={<AdminAiPanel />} />
+          <Route path="logs" element={<AdminLogsPanel />} />
+          <Route path="*" element={<Navigate to="/admin" replace />} />
+        </Route>
       </Routes>
       {shouldKeepPlayMounted(playActive, playWasOpened) && (
         // Keep both opponent modes mounted so switching tabs preserves boards,
@@ -656,17 +718,8 @@ export default function App() {
         onDone={(freshUser) => {
           if (freshUser) setUser(freshUser);
           setShowOnboarding(false);
-          // Новичок, не знающий правил, идёт сразу в «Шахматную азбуку»:
-          // входной тест ему пока не нужен. Остальные - на тест уровня.
           const knowsRules = freshUser?.onboarding?.answers?.knows_rules;
-          if (knowsRules === "no") {
-            setAutoStartTest(false);
-            navigate("/training?module=pieces");
-            return;
-          }
-          // Сразу после анкеты - входной тест (страница сама его запускает).
-          setAutoStartTest(true);
-          navigate("/level-test");
+          navigate(knowsRules === "no" ? "/training?module=pieces" : "/play?mode=tournament");
         }}
       />
     </>

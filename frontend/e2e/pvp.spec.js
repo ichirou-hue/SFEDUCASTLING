@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import { Chess } from 'chess.js';
 
 const user = { id: 41, login: 'test-player', nickname: 'Тестовый игрок', elo: 1200, role: 'learner', onboarding_completed: true };
@@ -35,6 +36,8 @@ async function setUpSignedInPage(page, { active = false, onSocket } = {}) {
     json: { game_id: 'ABCDE', room_code: 'ABCDE', color: 'white', time_control: 180, increment: 2 },
   }));
   await page.route('**/api/pvp/rooms/ABCDE', (route) => route.fulfill({ json: state }));
+  // Лобби открытых комнат опрашивается на экране без комнаты.
+  await page.route('**/api/pvp/lobby', (route) => route.fulfill({ json: { rooms: [] } }));
   await page.routeWebSocket('**/ws/pvp/**', (socket) => {
     if (onSocket) return onSocket(socket, state);
     socket.send(JSON.stringify({ type: 'game_state', data: state }));
@@ -102,7 +105,7 @@ test('signed-in player can create a room and gets invite controls', async ({ pag
   await page.getByRole('button', { name: 'Создать комнату' }).click();
   await expect(page.getByLabel('Код комнаты ABCDE')).toBeVisible();
   await expect(page.locator('.pvp-code-cell')).toHaveCount(5);
-  await expect(page.getByText('Отправьте другу код или ссылку.')).toBeVisible();
+  await expect(page.locator('.pvp-invite svg')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Скопировать ссылку' })).toBeVisible();
   await expect(page.getByRole('status').getByText('Ожидаем соперника')).toBeVisible();
   await expect(page.locator('.pvp-player-copy small').filter({ hasText: 'Свободное место' })).toBeVisible();
@@ -133,7 +136,7 @@ test('signed-in player can create a room and gets invite controls', async ({ pag
     expect(geometry.bottomDelta).toBeLessThan(2);
     expect(geometry.boardWithinCard).toBe(true);
   }
-  await page.screenshot({ path: testInfo.outputPath('pvp-room.png'), fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('pvp-room.png'), fullPage: true, scale: 'css' });
 });
 
 test('active PvP game sends a draw offer and reflects the pending state', async ({ page }) => {
@@ -160,10 +163,12 @@ test('finished PvP game opens the shared archive and full-move review', async ({
   }, user);
   await context.route('**/api/auth/me', (route) => route.fulfill({ json: { user } }));
   await context.route('**/api/auth/activity', (route) => route.fulfill({ json: { ok: true } }));
-  await context.route('**/api/game/local-history', (route) => route.fulfill({ json: [{
+  const archived = {
     id: 7001, played_at: '2026-12-03T12:00:00Z', result: '0-1', player_color: 'w',
     engine: 'pvp', opponent: 'Соперник', white: 'Тестовый игрок', black: 'Соперник', moves,
-  }] }));
+  };
+  await context.route('**/api/game/local-history?*', route => route.fulfill({ json:{items:[archived],next_cursor:null} }));
+  await context.route('**/api/game/7001', route => route.fulfill({json:{...archived,moves:moves.map(uci=>({uci}))}}));
   await context.route('**/api/game/review', (route) => route.fulfill({ json: { white: sideReport, black: sideReport } }));
 
   await page.goto('/review');
@@ -191,7 +196,7 @@ test('draw stays in the room and a confirmed rematch switches exactly once', asy
     connections.push(code);
     const emit = (type, data, extra = {}) => socket.send(JSON.stringify({ type, data, ...extra }));
     if (code === 'FGHJK') return emit('game_state', next);
-    const finished = { ...state, game_over: true, result: '1/2-1/2', reason: 'draw_agreement' };
+    const finished = { ...state, moves: ['Nf3', 'Nf6'], game_over: true, result: '1/2-1/2', reason: 'draw_agreement' };
     next = { ...state, game_id: 'FGHJK', white_player: state.black_player, black_player: state.white_player };
     emit('game_state', { ...state, draw_offered_by: 52, moves: Array(12).fill(['Nf3','Nf6','Ng1','Ng8']).flat().concat(['Nf3','Nf6']) });
     socket.onMessage(raw => {
@@ -210,6 +215,14 @@ test('draw stays in the room and a confirmed rematch switches exactly once', asy
   await expect(page.getByRole('status', { name: 'Итог партии' })).toContainText('Вы договорились о ничьей');
   await page.getByRole('button', { name: 'Посмотреть доску' }).click();
   await expect(page).toHaveURL(/ABCDE$/);
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Скачать PGN' }).click();
+  const file = await downloaded;
+  expect(file.suggestedFilename()).toBe('pvp-ABCDE.pgn');
+  const replay = new Chess();
+  replay.loadPgn(await readFile(await file.path(), 'utf8'));
+  expect(replay.history()).toEqual(['Nf3', 'Nf6']);
+  expect(replay.header().Result).toBe('1/2-1/2');
   await page.getByRole('button', { name: /Реванш/ }).click();
   await expect(page).toHaveURL(/FGHJK$/);
   await expect(page.locator('.pvp-meta')).toContainText('FGHJK');
@@ -232,7 +245,8 @@ test('disconnect, manual retry and lobby exit leave no stale connection', async 
   } });
   await page.goto('/play?mode=human#pvp/ABCDE');
   await page.getByRole('button', { name: 'Подключиться снова' }).click();
-  await expect(page.getByText('Связь с сервером установлена')).toBeVisible();
+  await expect(page.locator('.pvp-panel[data-connected=true]')).toBeVisible();
+  await expect(page.getByText('Связь с сервером установлена')).toHaveCount(0);
   await expect(page.locator('.pvp-error')).toHaveCount(0);
   await page.getByRole('button', { name: /Вернуться в лобби/ }).click();
   await expect(page.getByRole('button', { name: 'Создать комнату' })).toBeVisible();
@@ -285,7 +299,7 @@ test('legal targets, click capture, history, agreed takeback and victory', async
   await page.goto('/play?mode=human#pvp/ABCDE');
   const button = name => page.getByRole('button', {name});
   const square = sq => page.locator('.pvp-board-host [data-square="' + sq + '"]');
-  await expect(page.locator('.pvp-connection-state.is-connected')).toBeVisible();
+  await expect(page.locator('.pvp-panel[data-connected=true]')).toBeVisible();
   await square('e4').click();
   await expect(square('e5').locator(':scope > div')).toHaveCSS('background-image', /radial-gradient/);
   await expect(square('d5').locator(':scope > div')).toHaveCSS('background-image', /radial-gradient/);

@@ -51,6 +51,7 @@ from backend.services.assessment import (
     rating_band_progress,
     rating_group_for,
 )
+from backend.services.audit_log import record_audit_event
 from backend.services.dynamic_difficulty import effective_player_rating
 from backend.services.login_throttle import LoginThrottle
 from backend.services.nickname import nickname_change_price, validate_nickname
@@ -103,6 +104,7 @@ class RegisterRequest(BaseModel):
     login: str
     password: str
     email: str | None = Field(default=None, max_length=255)
+    # Совместимость с прежними клиентами. Игровой рейтинг назначает сервер.
     elo: int | None = Field(default=None, ge=100, le=3500)
 
     @field_validator("login")
@@ -193,7 +195,7 @@ Q8_CHOICES = {"coach", "friends", "internet", "school"}
 #      users.rating_estimate int     - шкала Lichess blitz;
 #      users.rating_scale str        - происхождение шкалы;
 #      users.pedagogy     str        - ответ Q6 (подсказки);
-#      users.skill_band   int 0..4   - пишет входной тест (или минимум для новичка без правил).
+#      users.skill_band   int 1..4   - открытая в турнире корзина.
 #    Пока эти колонок нет - источник истины users.onboarding (см. public()).
 #
 # 3) parental_consent: сейчас только валидация ответа в JSON. Нужно:
@@ -352,7 +354,13 @@ async def _issue_tokens(
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
-async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)):
+@limiter.limit("20/minute")
+async def register(
+    request: Request,
+    response: Response,
+    req: RegisterRequest,
+    db: AsyncSession = Depends(get_db),
+):
     # login становится стартовым никнеймом, поэтому проверяем занятость
     # и по логинам, и по отображаемым именам (без учёта регистра).
     existing = await db.scalar(
@@ -374,7 +382,8 @@ async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)):
         login=req.login,
         nickname=req.login,
         email=req.email or None,
-        elo=req.elo,
+        elo=RATING_FLOOR,
+        skill_band=rating_group_for(RATING_FLOOR)["id"],
         password_hash=hash_password(req.password),
         role=ROLE_LEARNER,
     )
@@ -383,6 +392,11 @@ async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)):
     # День регистрации сразу считается первым днём серии.
     await record_user_visit(db, user.id)
     tokens = await _issue_tokens(db, user)
+    record_audit_event(
+        "auth.register",
+        actor=user,
+        summary=f"Зарегистрирован аккаунт: {user.login}",
+    )
     return {"message": "Аккаунт создан", **tokens}
 
 
@@ -403,6 +417,12 @@ async def login(
         _ip_throttle.retry_after(ip_key),
     )
     if blocked_for > 0:
+        record_audit_event(
+            "auth.login_blocked",
+            actor_login=req.login,
+            summary="Попытка входа временно заблокирована лимитом",
+            meta={"retry_after": max(1, math.ceil(blocked_for))},
+        )
         raise _too_many_attempts(blocked_for)
 
     user = await db.scalar(
@@ -413,6 +433,13 @@ async def login(
             _login_throttle.record_failure(login_key),
             _ip_throttle.record_failure(ip_key),
         )
+        record_audit_event(
+            "auth.login_failed",
+            actor_login=req.login,
+            target=user,
+            summary="Неудачная попытка входа",
+            meta={"throttled": delay > 0},
+        )
         if delay > 0:
             raise _too_many_attempts(delay)
         raise HTTPException(status_code=401, detail="Неверный логин или пароль")
@@ -421,11 +448,23 @@ async def login(
     # перебор можно было бы «обнулять» входом в свой же аккаунт.
     _login_throttle.record_success(login_key)
     await record_user_visit(db, user.id)
-    return {"message": "Вход выполнен", **(await _issue_tokens(db, user))}
+    tokens = await _issue_tokens(db, user)
+    record_audit_event(
+        "auth.login",
+        actor=user,
+        summary=f"Выполнен вход: {user.login}",
+    )
+    return {"message": "Вход выполнен", **tokens}
 
 
 @router.post("/refresh")
-async def refresh(req: RefreshRequest, db: AsyncSession = Depends(get_db)):
+@limiter.limit("20/minute")
+async def refresh(
+    request: Request,
+    response: Response,
+    req: RefreshRequest,
+    db: AsyncSession = Depends(get_db),
+):
     """Ротация токена без продления последней пользовательской активности."""
     token_hash = hash_refresh_token(req.refresh_token)
     row = await db.scalar(
@@ -468,9 +507,18 @@ async def logout(req: RefreshRequest, db: AsyncSession = Depends(get_db)):
         if session:
             session.revoked = True
         user = await db.get(User, row.user_id)
+        logout_actor: dict[str, Any] | None = None
         if user:
+            logout_actor = {"id": user.id, "login": user.login}
             user.token_version += 1  # keep existing all-access-token logout semantics
         await db.commit()
+        if logout_actor is not None:
+            record_audit_event(
+                "auth.logout",
+                actor_user_id=logout_actor["id"],
+                actor_login=logout_actor["login"],
+                summary=f"Выход из аккаунта: {logout_actor['login']}",
+            )
     return {"ok": True}
 
 
@@ -500,7 +548,7 @@ async def me(
     await record_user_visit(db, user.id)
     payload = user.public()
     # Звание для профиля: та же рейтинговая группа, что и в разделе
-    # «Прогресс» (elo после теста либо оценка из анкеты).
+    # «Прогресс» (рейтинг открытой корзины).
     payload["rating_band"] = rating_band_progress(effective_player_rating(user))
     return {"user": payload}
 
@@ -539,13 +587,25 @@ async def change_nickname(
         new_nickname.casefold() == current_nickname.casefold()
         and new_nickname.casefold() != locked.login.casefold()
     ):
+        previous_login = locked.login
         locked.login = new_nickname
         locked.nickname = new_nickname
         await db.commit()
         await db.refresh(locked)
+        tokens = await _issue_tokens(db, locked, session=request.state.auth_session)
+        record_audit_event(
+            "profile.nickname_changed",
+            actor=locked,
+            summary=f"Логин изменён: {previous_login} → {locked.login}",
+            meta={
+                "old_login": previous_login,
+                "new_login": locked.login,
+                "price": 0,
+            },
+        )
         return {
             "ok": True,
-            **await _issue_tokens(db, locked, session=request.state.auth_session),
+            **tokens,
             "price_paid": 0,
             "next_price": nickname_change_price(int(locked.nickname_changes or 0)),
         }
@@ -578,6 +638,7 @@ async def change_nickname(
         )
 
     now = datetime.now(UTC)
+    previous_login = locked.login
     locked.gigacoins = balance - price
     locked.login = new_nickname
     locked.nickname = new_nickname
@@ -601,6 +662,16 @@ async def change_nickname(
         raise HTTPException(status_code=409, detail="Этот логин уже занят") from exc
     await db.refresh(locked)
     tokens = await _issue_tokens(db, locked, session=request.state.auth_session)
+    record_audit_event(
+        "profile.nickname_changed",
+        actor=locked,
+        summary=f"Логин изменён: {previous_login} → {locked.login}",
+        meta={
+            "old_login": previous_login,
+            "new_login": locked.login,
+            "price": price,
+        },
+    )
     return {
         "ok": True,
         **tokens,
@@ -696,25 +767,23 @@ async def save_onboarding(
     linked = await _linked_rating(db, user.id)
     rating_estimate, rating_scale, prior_band = onboarding_rating(payload, linked=linked)
 
+    # Ранее созданный аккаунт без игрового рейтинга тоже начинает с 500.
+    if user.elo is None:
+        user.elo = RATING_FLOOR
+        user.skill_band = rating_group_for(RATING_FLOOR)["id"]
+    # Повторное заполнение анкеты не меняет открытый уровень и рейтинг.
     previous = user.onboarding if isinstance(user.onboarding, dict) else {}
-    placement: str | None = None
+    placement = previous.get("placement")
     if payload.get("knows_rules") == "no":
-        # Новичку, не знающему правил, входной тест не нужен: сразу фиксируем
-        # минимальный уровень. Это закрывает оценку (assessment_completed_at),
-        # поэтому профиль больше не предлагает пройти тест уровня.
-        minimum_band = int(rating_group_for(RATING_FLOOR)["id"])
         rating_estimate = RATING_FLOOR
         rating_scale = "self_report"
-        prior_band = minimum_band
-        user.elo = RATING_FLOOR
-        user.skill_band = minimum_band
-        user.assessment_completed_at = datetime.now(UTC)
-        placement = "minimum"
-    elif previous.get("placement") == "minimum":
-        # Пользователь повторно прошёл анкету и теперь знает правила: снимаем
-        # автоматически назначенный минимум, чтобы снова стал доступен тест.
-        user.elo = None
-        user.skill_band = None
+        prior_band = int(rating_group_for(RATING_FLOOR)["id"])
+        if not user.assessment_completed_at:
+            user.assessment_completed_at = datetime.now(UTC)
+            placement = "minimum"
+    elif placement == "minimum":
+        # Снова предлагаем необязательную диагностику.
+        placement = None
         user.assessment_completed_at = None
 
     linked_account = await _linked_account_summary(db, user.id)
@@ -732,6 +801,8 @@ async def save_onboarding(
         onboarding["linked_account"] = linked_account
     if placement:
         onboarding["placement"] = placement
+    from backend.services.parental_consent import apply_onboarding
+    await apply_onboarding(user, payload, db, commit=False)
     user.onboarding = onboarding
     user.prior_band = prior_band
     user.rating_estimate = rating_estimate
@@ -740,6 +811,12 @@ async def save_onboarding(
         db, user, "onboarding", "initial-questionnaire", ONBOARDING_REWARD
     )
     await db.commit()
+    record_audit_event(
+        "profile.onboarding_completed",
+        actor=user,
+        summary="Заполнена анкета онбординга",
+        meta={"placement": placement, "prior_band": prior_band},
+    )
     return {
         "message": "Анкета сохранена",
         "user": user.public(),
@@ -788,7 +865,20 @@ async def admin_change_user_role(
             detail="Нельзя снять роль администратора у самого себя",
         )
 
+    old_role = user.role
+    admin_id, admin_login = getattr(admin, "id", None), getattr(admin, "login", None)
+    target_id, target_login = user.id, user.login
     user.set_role(req.role)
     await db.commit()
     await db.refresh(user)
+    if old_role != req.role:
+        record_audit_event(
+            "admin.role_changed",
+            actor_user_id=admin_id,
+            actor_login=admin_login,
+            target_user_id=target_id,
+            target_login=target_login,
+            summary=f"Роль пользователя {target_login}: {old_role} → {req.role}",
+            meta={"old_role": old_role, "new_role": req.role},
+        )
     return {"ok": True, "user": user.public()}

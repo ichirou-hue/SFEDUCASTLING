@@ -1,9 +1,21 @@
-import { Link, NavLink } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { logout as apiLogout } from "../api.js";
 import MiniProfilePopover from "./MiniProfilePopover.jsx";
 import ThemeToggle from "./ThemeToggle.jsx";
 
 export default function TopBar({ user, theme, onThemeChange, onUserChange, onRegister, onOpenOnboarding }) {
+  const location = useLocation();
+  const isItemActive = (item) => {
+    const path = location.pathname;
+    if (item.to === "/mistakes") {
+      return path === "/mistakes"
+        || path.startsWith("/mistakes/")
+        || path === "/review"
+        || path.startsWith("/review/");
+    }
+    if (item.end) return path === item.to;
+    return path === item.to || path.startsWith(`${item.to}/`);
+  };
   const handleLogout = async () => {
     try {
       await apiLogout();
@@ -17,9 +29,10 @@ export default function TopBar({ user, theme, onThemeChange, onUserChange, onReg
   const navItems = [
     { to: "/", label: "Главная", mobileLabel: "Главная", end: true, icon: "M3 10.5 12 3l9 7.5M5.5 9v11h13V9M9 20v-6h6v6" },
     { to: "/play", label: "Игра", mobileLabel: "Игра", icon: "M7 21c-2.2 0-4-1.8-4-4 0-1.9 1.3-3.5 3-3.9V11a3 3 0 1 1 3-3h2a3 3 0 1 1 3 3v2.1c1.7.4 3 2 3 3.9 0 2.2-1.8 4-4 4H7Z" },
-    { to: "/review", label: "Разбор", mobileLabel: "Разбор", icon: "M3 4h18v16H3zM7 8h10M7 12h7M7 16h9" },
+    { to: "/mistakes", label: "Разбор партий", mobileLabel: "Разбор", icon: "M3 4h18v16H3zM7 8h10M7 12h7M7 16h9" },
     { to: "/puzzles", label: "Задачи", mobileLabel: "Задачи", icon: "M4 4h6v5a2 2 0 1 0 4 0V4h6v6h-5a2 2 0 1 0 0 4h5v6h-6v-5a2 2 0 1 0-4 0v5H4v-6h5a2 2 0 1 0 0-4H4V4Z" },
     { to: "/training", label: "Обучение", mobileLabel: "Учёба", icon: "M3 5.5A2.5 2.5 0 0 1 5.5 3H12v17H5.5A2.5 2.5 0 0 0 3 22V5.5ZM21 5.5A2.5 2.5 0 0 0 18.5 3H12v17h6.5A2.5 2.5 0 0 1 21 22V5.5Z" },
+    { to: "/rewards", label: "Награды", mobileLabel: "Награды", icon: "M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.2l5.9-.9L12 3Z" },
   ];
   if (user?.is_admin === true || user?.role === "admin") {
     navItems.push({ to: "/admin", label: "Администрирование", mobileLabel: "Админ", icon: "M12 3v2m0 14v2m9-9h-2M5 12H3m15.36-6.36-1.42 1.42M7.06 16.94l-1.42 1.42m12.72 0-1.42-1.42M7.06 7.06 5.64 5.64M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z" });
@@ -38,22 +51,23 @@ export default function TopBar({ user, theme, onThemeChange, onUserChange, onReg
         />
       </div>
       <nav className="top-nav" aria-label="Основная навигация">
-        {navItems.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.end}
-            className={({ isActive }) =>
-              `top-nav-link ${isActive ? "top-nav-link--active" : ""}`
-            }
-          >
-            <svg className="mobile-nav-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d={item.icon} />
-            </svg>
-            <span className="top-nav-label">{item.label}</span>
-            <span className="top-nav-label-mobile">{item.mobileLabel}</span>
-          </NavLink>
-        ))}
+        {navItems.map((item) => {
+          const active = isItemActive(item);
+          return (
+            <Link
+              key={item.to}
+              to={item.to}
+              className={`top-nav-link ${active ? "top-nav-link--active" : ""}`}
+              aria-current={active ? "page" : undefined}
+            >
+              <svg className="mobile-nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d={item.icon} />
+              </svg>
+              <span className="top-nav-label">{item.label}</span>
+              <span className="top-nav-label-mobile">{item.mobileLabel}</span>
+            </Link>
+          );
+        })}
       </nav>
       {user ? (
         <div className="user-box">

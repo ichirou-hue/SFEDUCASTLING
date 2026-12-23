@@ -3,13 +3,24 @@
 from __future__ import annotations
 
 import random
-from collections.abc import Iterable
+
+import chess
 
 from backend.services.course_topics import primary_course_topic_for_puzzle
+from backend.services.skill_levels import MIN_ATTEMPTS, MIN_PHASE_MOVES, MIN_PHASE_GAMES, STRONG, WEAK, strength
 from backend.services.difficulty_logic import (
     DEFAULT_DIFFICULTY,
     puzzle_matches_difficulty,
 )
+from backend.services.puzzle_validation import player_pieces_used_in_solution
+
+
+TOPIC_PRIOR_ATTEMPTS = 5
+TOPIC_PRIOR_ACCURACY = 50.0
+TOPIC_MIN_RELIABLE_ATTEMPTS = 5
+TOPIC_WEAK_SCORE_BELOW = 65.0
+TOPIC_STRONG_SCORE_FROM = 80.0
+TOPIC_HIGH_RELIABILITY_ATTEMPTS = 15
 
 
 def allocation_for_count(count: int) -> tuple[int, int]:
@@ -34,16 +45,18 @@ def _phase_focus_puzzles(
         phase for phase in (phase_stats or [])
         if phase.get("key") in {"opening", "middlegame", "endgame"}
         and phase.get("accuracy_percent") is not None
-        and int(phase.get("moves_evaluated") or 0) >= 5
+        and int(phase.get("moves_evaluated") or 0) >= MIN_PHASE_MOVES
+        and int(phase.get("games_count") or 0) >= MIN_PHASE_GAMES
     ]
     reliable.sort(key=lambda phase: (float(phase["accuracy_percent"]), phase["key"]))
     metadata = {
         "enabled": False,
         "reason": "insufficient_history" if not reliable else "no_phase_slots",
-        "min_evaluated_moves": 5,
+        "min_evaluated_moves": MIN_PHASE_MOVES,
+        "min_games": MIN_PHASE_GAMES,
         "max_share": 0.20,
         "explanation": (
-            "Для учёта этапа нужно не менее 5 оценённых ходов."
+            "Для учёта этапа нужно не менее 5 оценённых ходов в 2 партиях."
             if not reliable else
             "В этом наборе слишком мало мест, чтобы выделить отдельную квоту для этапа."
         ),
@@ -95,6 +108,15 @@ def _phase_focus_puzzles(
             (preferred if puzzle_matches_difficulty(puzzle, difficulty) else other).append(puzzle)
         random.shuffle(preferred)
         random.shuffle(other)
+        # В рамках подходящей сложности отдаём приоритет причинам ошибок
+        # именно этого этапа. Затем идут обычные упражнения по его теме.
+        focus = phase.get("focus_topics") or []
+        def priority(puzzle):
+            slug = primary_course_topic_for_puzzle(puzzle)
+            return len(focus) - focus.index(slug) if slug in focus else 0
+        if focus:
+            preferred.sort(key=priority)
+            other.sort(key=priority)
         phase_pools.append(other + preferred)
 
     selected_ids: set[str] = set()
@@ -154,48 +176,217 @@ def _phase_focus_puzzles(
     return picked, metadata
 
 
-def rank_topic_profile(topics: list[dict]) -> tuple[list[dict], list[dict]]:
-    """Выбирает нижние 3 и верхние 3 темы среди реально пройденных.
+PIECE_KEY_TO_TYPE = {
+    "pawn": chess.PAWN,
+    "knight": chess.KNIGHT,
+    "bishop": chess.BISHOP,
+    "rook": chess.ROOK,
+    "queen": chess.QUEEN,
+    "king": chess.KING,
+}
 
-    Тема без попыток (observed=False) не может считаться ни слабой, ни
-    сильной: по ней ещё нет данных. Поэтому в weak_topics/strong_topics
-    попадают только темы с attempts > 0. При нулевом прогрессе оба списка
-    пусты - иначе витрина/админка показывала бы «слабые: пешка, конь, слон»
-    у пользователя без единой попытки.
-    """
-    enriched = []
-    for index, topic in enumerate(topics):
+
+def _piece_focus_puzzles(
+    puzzles: list[dict],
+    piece_stats: list[dict] | None,
+    *,
+    count: int,
+    topic_difficulties: dict[str, int] | None,
+) -> tuple[list[dict], dict]:
+    """Reserve up to 15% of a set for reliably weak pieces from Maia games."""
+    count = max(0, int(count))
+    piece_slots = int(round(count * 0.15))
+    reliable = [
+        piece for piece in (piece_stats or [])
+        if piece.get("key") in PIECE_KEY_TO_TYPE
+        and piece.get("accuracy_percent") is not None
+        and int(piece.get("moves_scored") or 0) >= 5
+    ]
+    reliable.sort(key=lambda piece: (
+        float(piece["accuracy_percent"]),
+        -int(piece.get("error_score") or 0),
+        piece["key"],
+    ))
+    metadata = {
+        "enabled": False,
+        "reason": "insufficient_history" if not reliable else "no_piece_slots",
+        "min_scored_moves": 5,
+        "max_share": 0.15,
+        "requested_slots": piece_slots,
+        "selected": 0,
+        "focus_piece": reliable[0]["key"] if reliable else None,
+        "pieces": [
+            {
+                "key": piece["key"],
+                "accuracy_percent": piece["accuracy_percent"],
+                "moves_scored": piece["moves_scored"],
+                "error_score": piece.get("error_score", 0),
+                "available": 0,
+                "selected": 0,
+            }
+            for piece in reliable
+        ],
+    }
+    if not reliable or piece_slots == 0:
+        return [], metadata
+
+    weights = [max(1.0, 101.0 - float(piece["accuracy_percent"])) for piece in reliable]
+    weight_sum = sum(weights)
+    raw_quotas = [piece_slots * weight / weight_sum for weight in weights]
+    quotas = [int(value) for value in raw_quotas]
+    for index in sorted(
+        range(len(reliable)),
+        key=lambda i: (-(raw_quotas[i] - quotas[i]), i),
+    )[: piece_slots - sum(quotas)]:
+        quotas[index] += 1
+
+    pools: list[list[dict]] = []
+    # Decode each line only once even when several pieces need practice.
+    by_piece = {PIECE_KEY_TO_TYPE[piece["key"]]: [] for piece in reliable}
+    for puzzle in puzzles:
+        if not puzzle.get("id"):
+            continue
+        used = player_pieces_used_in_solution(puzzle.get("fen"), puzzle.get("moves"))
+        for piece_type in used or ():
+            if piece_type in by_piece:
+                by_piece[piece_type].append(puzzle)
+    for index, piece in enumerate(reliable):
+        piece_type = PIECE_KEY_TO_TYPE[piece["key"]]
+        matching = by_piece[piece_type]
+        metadata["pieces"][index]["available"] = len(matching)
+        preferred, other = [], []
+        for puzzle in matching:
+            slug = primary_course_topic_for_puzzle(puzzle)
+            difficulty = int((topic_difficulties or {}).get(slug, DEFAULT_DIFFICULTY))
+            (preferred if puzzle_matches_difficulty(puzzle, difficulty) else other).append(puzzle)
+        random.shuffle(preferred)
+        random.shuffle(other)
+        pools.append(other + preferred)
+
+    selected_ids: set[str] = set()
+    selected_by_piece = [0] * len(reliable)
+    picked: list[dict] = []
+
+    def add_candidate(index: int) -> bool:
+        pool = pools[index]
+        while pool:
+            puzzle = pool.pop()
+            puzzle_id = str(puzzle.get("id") or "")
+            if not puzzle_id or puzzle_id in selected_ids:
+                continue
+            selected_ids.add(puzzle_id)
+            slug = primary_course_topic_for_puzzle(puzzle)
+            difficulty = int((topic_difficulties or {}).get(slug, DEFAULT_DIFFICULTY))
+            picked.append({
+                **puzzle,
+                "adaptive_group": "piece_focus",
+                "adaptive_topic": slug,
+                "adaptive_piece": reliable[index]["key"],
+                "adaptive_difficulty": difficulty,
+                "difficulty_match": puzzle_matches_difficulty(puzzle, difficulty),
+            })
+            selected_by_piece[index] += 1
+            return True
+        return False
+
+    for index, quota in enumerate(quotas):
+        for _ in range(quota):
+            add_candidate(index)
+
+    while len(picked) < piece_slots:
+        progressed = False
+        for index in range(len(reliable)):
+            if add_candidate(index):
+                progressed = True
+                break
+        if not progressed:
+            break
+
+    for index in range(len(reliable)):
+        metadata["pieces"][index]["selected"] = selected_by_piece[index]
+    metadata.update({
+        "enabled": bool(picked),
+        "reason": "applied" if picked else "no_matching_puzzles",
+        "selected": len(picked),
+        "focus_piece": reliable[0]["key"],
+        "explanation": (
+            "Слабые по реальным партиям фигуры получают отдельную квоту задач."
+            if picked else
+            "Для надёжно слабых фигур не нашлось подходящих задач."
+        ),
+    })
+    return picked, metadata
+
+
+def score_topic_profile(topics: list[dict]) -> list[dict]:
+    """Добавляет устойчивые и объяснимые метрики к каждой теме."""
+    scored: list[dict] = []
+    prior_correct = TOPIC_PRIOR_ATTEMPTS * TOPIC_PRIOR_ACCURACY / 100.0
+
+    for topic in topics:
         item = dict(topic)
-        attempts = int(item.get("attempts") or 0)
+        attempts = max(0, int(item.get("attempts") or 0))
+        correct = max(0, min(attempts, int(item.get("correct") or 0)))
         accuracy = item.get("accuracy")
-        rank_accuracy = float(accuracy) if attempts > 0 and accuracy is not None else 50.0
-        item["rank_accuracy"] = rank_accuracy
-        item["observed"] = attempts > 0
-        item["_order"] = index
-        enriched.append(item)
+        if attempts > 0 and accuracy is None:
+            accuracy = round(correct * 100 / attempts, 1)
 
-    observed = [item for item in enriched if item["observed"]]
+        observed = attempts > 0
+        reliable = attempts >= TOPIC_MIN_RELIABLE_ATTEMPTS
+        rank_accuracy = float(accuracy) if observed and accuracy is not None else 50.0
+        rank_score = round(
+            (correct + prior_correct) * 100 / (attempts + TOPIC_PRIOR_ATTEMPTS),
+            1,
+        )
+        data_weight = (
+            round(attempts * 100 / (attempts + TOPIC_PRIOR_ATTEMPTS), 1)
+            if attempts
+            else 0.0
+        )
 
-    weak = sorted(
-        observed,
-        key=lambda x: (x["rank_accuracy"], -int(x.get("attempts") or 0), x["_order"]),
-    )[:3]
+        if not reliable:
+            classification = "insufficient"
+            reliability = "insufficient"
+        elif strength(accuracy, True) in WEAK:
+            classification = "weak"
+            reliability = "high" if attempts >= TOPIC_HIGH_RELIABILITY_ATTEMPTS else "medium"
+        elif strength(accuracy, True) in STRONG:
+            classification = "strong"
+            reliability = "high" if attempts >= TOPIC_HIGH_RELIABILITY_ATTEMPTS else "medium"
+        else:
+            classification = "developing"
+            reliability = "high" if attempts >= TOPIC_HIGH_RELIABILITY_ATTEMPTS else "medium"
 
-    weak_slugs = {item["slug"] for item in weak}
-    strong = sorted(
-        (item for item in observed if item["slug"] not in weak_slugs),
-        key=lambda x: (-x["rank_accuracy"], -int(x.get("attempts") or 0), x["_order"]),
-    )[:3]
+        item.update({
+            "accuracy": accuracy,
+            "rank_accuracy": rank_accuracy,
+            "rank_score": rank_score,
+            "observed": observed,
+            "reliable": reliable,
+            "reliability": reliability,
+            "data_weight_percent": data_weight,
+            "classification": classification,
+        })
+        scored.append(item)
 
-    def public(items: Iterable[dict]) -> list[dict]:
-        result = []
-        for item in items:
-            copy = dict(item)
-            copy.pop("_order", None)
-            result.append(copy)
-        return result
+    return scored
 
-    return public(weak), public(strong)
+
+def rank_topic_profile(topics: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Ранжируем только подтверждённые темы, нормальные результаты остаются нейтральными."""
+    weak, strong = [], []
+    for topic in topics:
+        attempts = int(topic.get("attempts") or 0)
+        accuracy = topic.get("accuracy")
+        level = strength(accuracy, attempts >= MIN_ATTEMPTS)
+        item = dict(topic, strength_level=level, rank_accuracy=accuracy, observed=attempts > 0)
+        if level in WEAK:
+            weak.append(item)
+        elif level in STRONG:
+            strong.append(item)
+    weak.sort(key=lambda t: (t["rank_accuracy"], -t["attempts"]))
+    strong.sort(key=lambda t: (-t["rank_accuracy"], -t["attempts"]))
+    return weak[:3], strong[:3]
 
 
 def _take_round_robin(
@@ -264,9 +455,51 @@ def select_adaptive_puzzles(
     count: int,
     topic_difficulties: dict[str, int] | None = None,
     phase_stats: list[dict] | None = None,
+    piece_stats: list[dict] | None = None,
 ) -> tuple[list[dict], dict]:
-    """Формирует 70/30 выборку, по возможности сохраняя квоты."""
+    """Form the adaptive set with piece/phase focus before the normal 70/30 topics."""
     count = max(1, int(count))
+
+    piece_picked, piece_meta = _piece_focus_puzzles(
+        puzzles,
+        piece_stats,
+        count=count,
+        topic_difficulties=topic_difficulties,
+    )
+    if piece_picked:
+        selected_ids = {str(puzzle["id"]) for puzzle in piece_picked}
+        remaining = [puzzle for puzzle in puzzles if str(puzzle.get("id") or "") not in selected_ids]
+        rest_count = count - len(piece_picked)
+        rest_picked, rest_meta = select_adaptive_puzzles(
+            remaining,
+            weak_topics=weak_topics,
+            strong_topics=strong_topics,
+            count=rest_count,
+            topic_difficulties=topic_difficulties,
+            phase_stats=phase_stats,
+            piece_stats=None,
+        ) if rest_count > 0 else ([], {
+            "weak_quota": 0,
+            "strong_quota": 0,
+            "weak_selected": 0,
+            "strong_selected": 0,
+            "fallback_selected": 0,
+            "difficulty_matched": 0,
+            "difficulty_fallback": 0,
+            "phase_adjustment": {
+                "enabled": False, "reason": "no_phase_slots", "selected": 0,
+                "requested_slots": 0, "focus_phase": None, "phases": [],
+            },
+        })
+        picked = piece_picked + rest_picked
+        random.shuffle(picked)
+        picked.sort(key=lambda puzzle: puzzle.get("difficulty_match") is not True)
+        return picked[:count], {
+            **rest_meta,
+            "requested": count,
+            "piece_adjustment": piece_meta,
+        }
+
     phase_picked, phase_meta = _phase_focus_puzzles(
         puzzles,
         phase_stats,
@@ -282,6 +515,8 @@ def select_adaptive_puzzles(
             strong_topics=strong_topics,
             count=count - len(phase_picked),
             topic_difficulties=topic_difficulties,
+            phase_stats=None,
+            piece_stats=None,
         ) if len(phase_picked) < count else ([], {
             "weak_quota": 0,
             "strong_quota": 0,
@@ -300,11 +535,11 @@ def select_adaptive_puzzles(
             "requested": count,
             "topic_requested": count - len(phase_picked),
             "phase_adjustment": phase_meta,
+            "piece_adjustment": piece_meta,
         }
 
     weak_quota, strong_quota = allocation_for_count(count)
     selected_ids: set[str] = set()
-
     weak_slugs = [item["slug"] for item in weak_topics]
     strong_slugs = [item["slug"] for item in strong_topics]
 
@@ -327,8 +562,6 @@ def select_adaptive_puzzles(
         topic_difficulties=topic_difficulties,
     )
 
-    # Если целевые темы бедны, добираем подходящую сложность из всей базы.
-    # Для новичка это важнее строгого соблюдения квоты по темам.
     picked = weak + strong
     fallback_count = 0
     if len(picked) < count:
@@ -347,19 +580,15 @@ def select_adaptive_puzzles(
             selected_ids.add(puzzle_id)
             slug = primary_course_topic_for_puzzle(puzzle)
             difficulty = int((topic_difficulties or {}).get(slug, DEFAULT_DIFFICULTY))
-            picked.append(
-                {
-                    **puzzle,
-                    "adaptive_group": "fallback",
-                    "adaptive_topic": slug,
-                    "adaptive_difficulty": difficulty,
-                    "difficulty_match": True,
-                }
-            )
+            picked.append({
+                **puzzle,
+                "adaptive_group": "fallback",
+                "adaptive_topic": slug,
+                "adaptive_difficulty": difficulty,
+                "difficulty_match": True,
+            })
             fallback_count += 1
 
-    # Лишь после исчерпания подходящих по сложности задач берём соседние
-    # диапазоны в целевых темах, а затем из всей базы.
     if len(weak) < weak_quota:
         extra = _take_round_robin(
             puzzles,
@@ -395,20 +624,16 @@ def select_adaptive_puzzles(
             selected_ids.add(puzzle_id)
             slug = primary_course_topic_for_puzzle(puzzle)
             difficulty = int((topic_difficulties or {}).get(slug, DEFAULT_DIFFICULTY))
-            picked.append(
-                {
-                    **puzzle,
-                    "adaptive_group": "fallback",
-                    "adaptive_topic": slug,
-                    "adaptive_difficulty": difficulty,
-                    "difficulty_match": puzzle_matches_difficulty(puzzle, difficulty),
-                }
-            )
+            picked.append({
+                **puzzle,
+                "adaptive_group": "fallback",
+                "adaptive_topic": slug,
+                "adaptive_difficulty": difficulty,
+                "difficulty_match": puzzle_matches_difficulty(puzzle, difficulty),
+            })
             fallback_count += 1
 
     random.shuffle(picked)
-    # В начале набора всегда показываем задачи подходящей сложности. Это
-    # особенно важно для новичка, у которого пока нет истории решений.
     picked.sort(key=lambda puzzle: puzzle.get("difficulty_match") is not True)
     final = picked[:count]
     difficulty_matched = sum(1 for p in final if p.get("difficulty_match") is True)
@@ -422,4 +647,5 @@ def select_adaptive_puzzles(
         "difficulty_matched": difficulty_matched,
         "difficulty_fallback": len(final) - difficulty_matched,
         "phase_adjustment": phase_meta,
+        "piece_adjustment": piece_meta,
     }

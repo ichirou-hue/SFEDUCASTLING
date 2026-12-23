@@ -15,6 +15,19 @@ function Icon({ name }) {
 export default function PvpLobby({ modes, mode, onMode, preset, onPreset, side, onSide, pending, create, code, setCode, join }) {
   const [minutes, increment] = mode.presets[preset];
   return <div className="pvp-setup">
+    <form onSubmit={join}>
+      <label htmlFor="pvp-code">Есть код от друга?</label>
+      <div className="pvp-enter">
+        <input id="pvp-code" value={code} autoComplete="off" autoCapitalize="characters" spellCheck={false}
+          placeholder="Код из 5 знаков" onChange={event => {
+            const value = event.target.value.toUpperCase();
+            setCode((value.split("#PVP/").pop() || "").replace(/[^A-Z0-9]/g, "").slice(0, 5));
+          }} />
+        <button type="submit" disabled={pending || code.length !== 5} aria-label="Войти в комнату">
+          Войти <Icon name="join" />
+        </button>
+      </div>
+    </form>
     <fieldset>
       <legend>За кого играете?</legend>
       <div className="pvp-sides">
@@ -48,18 +61,6 @@ export default function PvpLobby({ modes, mode, onMode, preset, onPreset, side, 
     <button className="pvp-create" disabled={pending} onClick={create}>
       Создать комнату <Icon name="arrow" />
     </button>
-    <form onSubmit={join}>
-      <label htmlFor="pvp-code">Есть код от друга?</label>
-      <div className="pvp-enter">
-        <input id="pvp-code" value={code} autoComplete="off" autoCapitalize="characters" spellCheck={false}
-          placeholder="Код из 5 знаков" onChange={event => {
-            const value = event.target.value.toUpperCase();
-            setCode((value.split("#PVP/").pop() || "").replace(/[^A-Z0-9]/g, "").slice(0, 5));
-          }} />
-        <button type="submit" disabled={pending || code.length !== 5} aria-label="Войти в комнату">
-          Войти <Icon name="join" />
-        </button>
-      </div>
-    </form>
+
   </div>;
 }

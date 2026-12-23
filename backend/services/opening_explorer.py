@@ -287,6 +287,25 @@ def _continuation_line(
     return line
 
 
+def book_moves(fen: str, *, limit: int = MAX_LIMIT) -> list[dict[str, Any]]:
+    """Ходы теории из локальной книги для позиции ``fen``.
+
+    В отличие от :func:`explore` не ходит в сеть и не трогает кэш Lichess:
+    нужен дебютному слою разбора, чтобы проверять каждый полуход партии
+    по книге без задержек. Список отсортирован по популярности в книге
+    (первый ход — основной), пустой список — позиция вне книги или база
+    знаний не загружена.
+    """
+    index = _get_index()
+    if index is None:
+        return []
+    try:
+        board = chess.Board(fen)
+    except ValueError:
+        return []
+    return _local_moves(index, board.fen())[: max(1, min(int(limit), MAX_LIMIT))]
+
+
 def resolve_opening(
     fen: str,
     moves: list[str] | tuple[str, ...] | None = None,

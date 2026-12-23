@@ -89,7 +89,7 @@ Q1_LABELS = {
 }
 
 # Представительный рейтинг для prior_band (1..4). Нужен, когда у пользователя
-# нет ни elo после входного теста, ни rating_estimate, но есть prior_band.
+# нет ни игрового рейтинга, ни rating_estimate, но есть prior_band.
 BAND_REPRESENTATIVE_RATING = {1: 500, 2: 1250, 3: 1700, 4: 2400}
 
 GOAL_LABELS = {
@@ -211,12 +211,12 @@ def rating_for_selection(
 ) -> tuple[int | None, str]:
     """Рейтинг для подбора пазлов и стартовой сложности.
 
-    Приоритет источников: elo после входного теста > rating_estimate из
+    Приоритет источников: игровой рейтинг открытой корзины > rating_estimate из
     анкеты > prior_band (представительный рейтинг диапазона). Если данных
     нет - (None, "none"), и вызывающий код использует нейтральное поведение.
     """
     if elo is not None:
-        return int(elo), "level_test"
+        return int(elo), "game_rating"
     if rating_estimate is not None:
         return int(rating_estimate), "onboarding"
     if prior_band is not None:

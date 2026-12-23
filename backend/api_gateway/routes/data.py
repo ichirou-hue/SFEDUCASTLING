@@ -6,7 +6,8 @@ from datetime import UTC, datetime
 
 import chess
 import chess.pgn
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from backend.api_gateway.rate_limit import limiter
+from fastapi import Request, Response, APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -79,7 +80,10 @@ def _normalize_legal_move(fen: str, move: str) -> str | None:
 
 
 @router.post("/api/save-move-to-dataset")
+@limiter.limit("10/minute")
 async def save_move_to_dataset(
+    request: Request,
+    response: Response,
     req: DatasetMoveRequest,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -158,7 +162,12 @@ async def export_dataset(
 
 
 @router.post("/api/parse-pgn-text")
-def parse_pgn_text(req: PGNTextRequest):
+@limiter.limit("10/minute")
+def parse_pgn_text(
+    request: Request,
+    response: Response,
+    req: PGNTextRequest,
+):
     """Разбирает PGN-текст, вставленный пользователем, в структурированный формат."""
     try:
         pgn_io = io.StringIO(req.pgn)
@@ -227,7 +236,10 @@ def parse_pgn_text(req: PGNTextRequest):
 
 
 @router.post("/api/parse-pgn")
+@limiter.limit("10/minute")
 async def parse_pgn(
+    request: Request,
+    response: Response,
     file: UploadFile = File(...),
     _actor: User = Depends(get_current_user),
 ):

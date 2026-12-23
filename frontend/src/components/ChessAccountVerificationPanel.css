@@ -1,6 +1,8 @@
 .chess-account-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
+  min-width: 0;
   padding: 16px;
   border: 1px solid rgba(71, 112, 85, 0.15);
   border-radius: 16px;
@@ -31,14 +33,22 @@
 }
 
 .chess-account-card__head {
+  min-width: 0;
   justify-content: space-between;
   gap: 12px;
 }
 
 .chess-account-card__identity {
   min-width: 0;
+  flex: 1 1 0;
   flex-wrap: nowrap;
   gap: 10px;
+}
+
+.chess-account-card__identity-text {
+  min-width: 0;
+  flex: 1 1 0;
+  overflow: hidden;
 }
 
 .chess-account-card__platform-icon {
@@ -61,14 +71,14 @@
 }
 
 .chess-account-card__provider {
-  color: rgba(32, 51, 45, 0.58);
-  font-size: 10px;
+  color: #526b61;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
 }
 
 .chess-account-card__username {
-  max-width: 360px;
+  max-width: 100%;
   overflow: hidden;
   color: #20332d;
   font-size: 15px;
@@ -111,7 +121,7 @@
 .chess-account-badge--neutral {
   border-color: rgba(71, 112, 85, 0.13);
   background: #f1f4f1;
-  color: #68776f;
+  color: #526b61;
 }
 
 .chess-account-card__summary-row {
@@ -121,7 +131,7 @@
 }
 
 .chess-account-card__rating {
-  color: #596961;
+  color: #526b61;
   font-size: 11px;
 }
 
@@ -152,13 +162,13 @@
 
 .chess-account-trust .is-untrusted {
   background: #f2f4f2;
-  color: #68776f;
+  color: #526b61;
 }
 
 .chess-account-card__meta {
   padding-left: 46px;
-  color: rgba(32, 51, 45, 0.52);
-  font-size: 9.5px;
+  color: #526b61;
+  font-size: 11px;
 }
 
 .chess-account-card__meta span + span::before {
@@ -189,6 +199,15 @@
 .chess-account-action:hover:not(:disabled) {
   border-color: rgba(71, 112, 85, 0.42);
   background: #f2f7f2;
+}
+
+.chess-account-action:focus-visible {
+  outline: 2px solid #1b7758;
+  outline-offset: 2px;
+}
+
+:root[data-theme="dark"] .chess-account-action:focus-visible {
+  outline-color: #92e4c2;
 }
 
 .chess-account-action:disabled {
@@ -304,6 +323,12 @@
   .chess-account-card__meta,
   .chess-account-card__actions {
     padding-left: 0;
+  }
+
+  .chess-account-action {
+    min-height: 40px;
+    padding: 0 14px;
+    font-size: 12px;
   }
 
   .chess-account-card__warning,

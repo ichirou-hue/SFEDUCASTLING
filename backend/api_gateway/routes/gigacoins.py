@@ -11,6 +11,7 @@ from backend.models.gigacoin_event import GigacoinEvent
 from backend.models.user import User
 from backend.models.user_cosmetic import UserCosmetic
 from backend.services.cosmetics import COSMETICS
+from backend.services.gigacoin_labels import describe
 
 router = APIRouter(prefix="/api/gigacoins", tags=["gigacoins"])
 
@@ -167,3 +168,59 @@ async def unequip_cosmetic(
         "cosmetic_id": payload.cosmetic_id,
         "slot": slot,
     }
+
+
+@router.get("/history")
+async def gigacoin_history(
+    cursor: int | None = None,
+    limit: int = 30,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Журнал начислений и списаний GigaCoin, новые записи первыми.
+
+    Курсор - id последней выданной записи: страница листается по нему,
+    поэтому новые события, появившиеся между запросами, не сдвигают
+    уже показанные строки.
+    """
+    if limit < 1 or limit > 100:
+        raise HTTPException(status_code=422, detail="limit: 1..100")
+
+    query = select(GigacoinEvent).where(GigacoinEvent.user_id == user.id)
+    if cursor is not None:
+        query = query.where(GigacoinEvent.id < cursor)
+    rows = list(await db.scalars(
+        query.order_by(GigacoinEvent.id.desc()).limit(limit)
+    ))
+
+    items = [
+        {
+            "id": row.id,
+            "reason": row.reason,
+            "title": describe(row.reason),
+            "amount": int(row.amount),
+            "created_at": row.created_at,
+        }
+        for row in rows
+    ]
+    return {
+        "balance": int(user.gigacoins or 0),
+        "items": items,
+        "next_cursor": rows[-1].id if len(rows) == limit and rows else None,
+    }
+
+
+class BuyItem(BaseModel):
+    consumable_id: str
+
+
+@router.get("/consumables")
+async def consumables(user=Depends(get_current_user), db=Depends(get_db)):
+    from backend.services.consumables import inventory
+    return await inventory(db, user.id)
+
+
+@router.post("/consumables/purchase")
+async def buy_item(req: BuyItem, user=Depends(get_current_user), db=Depends(get_db)):
+    from backend.services.consumables import purchase
+    return await purchase(db, user.id, req.consumable_id)

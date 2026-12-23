@@ -47,14 +47,6 @@
 .pvp-layout.has-room .pvp-room-status { display: flex; flex-direction: column; text-align: left; padding: 16px; }
 .pvp-room-status strong { font-size: 17px; }
 .pvp-room-status span { color: #70695d; font-size: 12px; line-height: 1.5; }
-.pvp-waiting-help { align-items: center; border-top: 1px solid var(--sf-line, rgba(213,180,118,.24)); display: flex; gap: 12px; margin-top: 4px; padding-top: 10px; }
-.pvp-waiting-help > span { align-items: center; background: var(--sf-gold-soft, rgba(213,180,118,.1)); border-radius: 10px; color: var(--sf-gold, #d5b476); display: inline-flex; flex: 0 0 40px; font-size: 22px; height: 40px; justify-content: center; }
-.pvp-waiting-help p { color: var(--sf-muted, rgba(246,244,239,.7)); font-size: 12px; line-height: 1.45; margin: 0; }
-.pvp-connection-state { align-items: center; display: flex; font-size: 10px; gap: 7px; margin-top: 12px; }
-.pvp-connection-state > span { background: #d7a09a; border-radius: 50%; height: 7px; width: 7px; }
-.pvp-connection-state.is-connected > span { background: #87c99a; box-shadow: 0 0 0 3px rgba(135,201,154,.12); }
-.pvp-connection-state.is-disconnected { color: var(--sf-muted-2, rgba(246,244,239,.52)); }
-.pvp-connection-state.is-connected { color: var(--sf-green, #9bd0a6); }
 .pvp-room-status.is-mine { background: #edf4ec; border-left-color: #4a8756; }
 .pvp-room-status.is-over { background: #f0eee9; }
 .pvp-topline .play-mode-picker__label { display: none; }
@@ -113,6 +105,16 @@
 
 @media (min-width: 761px) {
   .pvp-back { display: none; }
+
+  /* Лобби открытых комнат живёт в той же колонке, что и форма создания.
+     Ограничиваем панель высотой экрана (и примерно высотой доски), а
+     длинный список прокручиваем внутри: иначе лобби растягивает грид
+     и страница перестаёт помещаться в окно. */
+  .pvp-layout:not(.has-room) .pvp-panel {
+    max-height: min(calc(100vh - 180px), calc(var(--pvp-board-size, 740px) + 160px));
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
 }
 
 :root[data-theme="light"] .pvp-page { background: linear-gradient(110deg, rgba(7,17,22,.46), rgba(7,17,22,.32) 58%, rgba(7,17,22,.52)), url("/backgrounds/play-king.webp") center / cover fixed; color: #f6f4ef; }
@@ -157,14 +159,12 @@
 .pvp-panel button:focus-visible { outline: 2px solid #e8c486; outline-offset: 2px; }
 .pvp-panel button:enabled:hover { filter: brightness(1.18); }
 .pvp-room-status strong { font-size: 20px; }
-.pvp-panel .pvp-connection-state { font-size: 11px; margin-top: 6px; }
 .pvp-panel .pvp-error { text-align: left; font-size: 13px; line-height: 1.5; }
 .pvp-error button { justify-self: stretch; min-height: 38px; }
 .pvp-moves ol { max-height: clamp(100px, 20vh, 240px); }
 .pvp-moves li:last-child { color: #f2d198; font-weight: 700; }
 .pvp-notice { overflow-wrap: anywhere; }
-:root[data-theme="light"] .pvp-room-status span,
-:root[data-theme="light"] .pvp-waiting-help p { color: #d3ded9; }
+:root[data-theme="light"] .pvp-room-status span { color: #d3ded9; }
 @media (max-width: 760px) {
   .pvp-panel button { min-height: 42px; }
 }
@@ -185,4 +185,24 @@
   .pvp-heading h1 { font-size: 26px; }
   .pvp-topline .play-mode-picker__button { min-height: 34px; padding-block: 5px; }
   .pvp-layout.has-room:has(.pvp-code-grid) .pvp-panel { gap: 8px; }
+}
+
+.pvp-layout.has-room:has(.pvp-code-grid) .pvp-panel {
+  background: radial-gradient(ellipse at 50% 40%, #22403b 0, transparent 62%), #09181b;
+  justify-content: flex-start;
+}
+.pvp-panel:has(.pvp-code-grid) .pvp-room-heading { gap: 10px; }
+.pvp-panel:has(.pvp-code-grid) .pvp-room-status {
+  background: none; border: 0; text-align: center; padding: 0; align-items: center;
+}
+.pvp-panel:has(.pvp-code-grid) .pvp-room-status strong { font-size: 16px; }
+.pvp-invite { display: grid; flex: 1; grid-template-rows: 1fr auto; gap: 12px; }
+.pvp-invite figure { margin: auto; display: grid; justify-items: center; gap: 12px; }
+.pvp-invite svg { border-radius: 12px; width: clamp(120px, 23vh, 204px); height: auto; box-shadow: 0 6px 26px #0003; }
+.pvp-invite figcaption { color: #c4d6d1; font-size: 13px; max-width: 220px; line-height: 1.4; }
+.pvp-invite .pvp-share-actions button:last-child { background: #e6c688; color: #101f21; }
+.pvp-panel:has(.pvp-code-grid) .pvp-text-button { margin: 0; min-height: 34px; }
+@media (max-width: 760px) {
+  .pvp-invite figure { grid-template-columns: auto 1fr; text-align: left; }
+  .pvp-invite svg { width: 116px; }
 }

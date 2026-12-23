@@ -3,6 +3,7 @@
 from datetime import datetime
 
 from sqlalchemy import Boolean, ForeignKey, Index, String, func
+from sqlalchemy import DateTime
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.db.base import Base, BigIntPK
@@ -24,4 +25,6 @@ class PuzzleAttempt(Base):
     correct: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # Решение с подсказкой засчитывается как решённое, но сбрасывает серию.
     hint_used: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Дата следующего повторения (см. services/puzzle_review.py).
+    next_review_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), nullable=False)

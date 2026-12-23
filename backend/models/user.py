@@ -41,21 +41,23 @@ class User(Base):
     )
     email: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
     password_hash: Mapped[str] = mapped_column(String(128))
-    # elo - итоговая числовая оценка после level-test.
+    rush_best: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Рейтинг внутри открытой корзины. Переход открывает победа в финале.
     elo: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Внутренняя валюта GigaChess; пополняется только серверными наградами.
     gigacoins: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     puzzle_streak: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     equipped_avatar_frame: Mapped[str | None] = mapped_column(String(64), nullable=True)
     equipped_profile_accent: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Только серверное случайное имя перекодированного WebP, не исходное имя upload.
+    avatar_filename: Mapped[str | None] = mapped_column(String(80), nullable=True)
     # Сырые ответы онбординг-анкеты Q1-Q8. None - анкета ещё не заполнена
     # (по этому признаку фронтенд показывает плашку «Заполните анкету»).
     #
     # TODO(BACKEND): временный «мешок» для ответов. По методике нужны
     # отдельные колонки - prior_band (1..4), rating_estimate (шкала Lichess
     # blitz), rating_scale (напр. "lichess_blitz"), pedagogy (ответ Q6).
-    # skill_band (0..4): пишет входной тест или автоназначенный минимум
-    # для новичка, не знающего правил.
+    # skill_band (1..4) соответствует границам RATING_GROUPS.
     # Подробности - блок TODO в backend/api_gateway/routes/auth.py.
 
     # Поля стартовой оценки. Часть из них уже могла быть создана старой
@@ -68,6 +70,11 @@ class User(Base):
     assessment_completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # Согласие родителя (методика, раздел 8): обязательно для групп
+    # «до 10» и «10-16» без него доступ к чату и PvP ограничен.
+    parental_consent: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    # Контакт родителя (email/телефон) для уведомлений и подтверждения.
+    parental_contact: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     role: Mapped[str] = mapped_column(
         String(32), default=ROLE_LEARNER, server_default=ROLE_LEARNER, nullable=False
@@ -128,6 +135,10 @@ class User(Base):
             "puzzle_streak": int(self.puzzle_streak or 0),
             "equipped_avatar_frame": self.equipped_avatar_frame,
             "equipped_profile_accent": self.equipped_profile_accent,
+            "avatar_url": (
+                f"/api/avatars/{self.id}/{self.avatar_filename}"
+                if self.avatar_filename else None
+            ),
             # Наша анкета: сырой ответ (TopBar-плашка «Заполните анкету»
             # и OnboardingModal проверяют user.onboarding !== null).
             "onboarding": self.onboarding,

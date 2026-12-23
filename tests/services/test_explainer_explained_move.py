@@ -41,6 +41,7 @@ def _stub_engine(monkeypatch, best_uci: str):
     monkeypatch.setattr(service, "_stockfish_analysis", fake_analysis)
     monkeypatch.setattr(service, "_maia3_move_strict", lambda req, board: None)
     monkeypatch.setattr(service, "get_gigachess", lambda: None)
+    monkeypatch.setattr(service, "get_chat_fallback", lambda: None)
 
 
 def test_explains_passed_move_not_own_best_move(monkeypatch):
@@ -57,6 +58,22 @@ def test_explains_passed_move_not_own_best_move(monkeypatch):
     assert result["explained_move"]["san"] == "d4"
     assert "d4" in result["explanation"]
     assert "e4" not in result["explanation"]
+
+
+def test_non_best_move_does_not_claim_stockfish_recommends_it(monkeypatch):
+    # В детерминированном фоллбэке объясняется сыгранный ход, но нельзя
+    # выдавать его за рекомендацию Stockfish, если движок нашёл другой лучший.
+    _stub_engine(monkeypatch, "e2e4")
+
+    result = service.explain_move(
+        ExplainMoveRequest(fen=START_FEN, move="d2d4", elo=1500),
+        played_move="d2d4",
+    )
+
+    assert result["ok"] is True
+    explanation = result["explanation"]
+    assert "Stockfish рекомендует ход d4" not in explanation
+    assert "не считает ход d4 лучшим" in explanation
 
 
 def test_explains_castling_like_the_board_arrow(monkeypatch):
@@ -84,3 +101,21 @@ def test_illegal_move_is_rejected(monkeypatch):
 
     assert result["ok"] is False
     assert "нелегален" in result["error"]
+
+
+def test_provider_failure_does_not_expose_exception(monkeypatch):
+    from backend.config.settings import settings
+
+    class Offline:
+        def chat(self, *args, **kwargs):
+            raise service.OpenAICompatError("private-provider-details")
+
+    _stub_engine(monkeypatch, "e2e4")
+    monkeypatch.setattr(settings.chat_fallback, "use_for_explanations", True)
+    monkeypatch.setattr(service, "get_chat_fallback", Offline)
+    recorded = []
+    monkeypatch.setattr(service, "record_ai_error", lambda **event: recorded.append(event))
+    result = service.explain_move(ExplainMoveRequest(fen=START_FEN, move="e2e4"), played_move="e2e4")
+    assert recorded and recorded[0]["message"] == "private-provider-details"
+    assert result["explanation"]
+    assert "private-provider-details" not in str(result)

@@ -10,6 +10,7 @@ import {
   fetchPuzzles,
   getAccessToken,
   recordPuzzleAttempt,
+  requestPvpApi,
 } from "../api.js";
 import formatMarkdown from "../formatMarkdown.js";
 import useChatAutoScroll from "../useChatAutoScroll.js";
@@ -17,6 +18,7 @@ import MiniBoard from "./MiniBoard.jsx";
 import ChatCollapsedStrip from "./ChatCollapsedStrip.jsx";
 import ChatCollapseIcon from "./ChatCollapseIcon.jsx";
 import PuzzleRegisterGate from "./PuzzleRegisterGate.jsx";
+import PuzzleReviewDue from "./PuzzleReviewDue.jsx";
 import PuzzlePreviewGate from "./PuzzlePreviewGate.jsx";
 import PromotionDialog from "./PromotionDialog.jsx";
 import useBoardAnnotations from "../useBoardAnnotations.js";
@@ -469,6 +471,9 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
   // Задачи, на которых за эту загрузку страницы была ошибка. Пазл с ошибкой
   // больше не может расти серию: его повторное решение нейтрально.
   const failedPuzzleIdsRef = useRef(new Set());
+  // Задачи, открытые из блока повторения ошибок: по ним дополнительно
+  // обновляем SRS-расписание (next_review_at), а не только статистику.
+  const reviewPuzzleIdsRef = useRef(new Set());
   const loadSeqRef = useRef(0);
 
   useEffect(() => {
@@ -480,7 +485,7 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
       // Ширина - по формуле от окна (колонки грида фиксированы).
       // Свёрнутый чат занимает 48px полосы + 24px отступа, остальное
       // достаётся доске (см. .puzzles-layout--chat-collapsed).
-      const isMobile = window.matchMedia("(max-width: 760px)").matches;
+      const isMobile = window.matchMedia("(max-width: 1000px)").matches;
       const infoW = isMobile ? 0 : 280;
       const chatReserve = chatCollapsed ? 64 : 480;
       const hGaps = isMobile ? 48 : 64; // gaps + паддинги + скроллбар
@@ -789,6 +794,17 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
        * только ответ на последнюю отправленную попытку.
        */
       const seq = (streakSeqRef.current += 1);
+      // Повторение ошибок ведёт своё расписание: результат уходит и в SRS,
+      // иначе next_review_at у задачи никогда не обновится.
+      if (reviewPuzzleIdsRef.current.has(currentPuzzle.id)) {
+        requestPvpApi("POST", "/api/learning/puzzles/review-result", {
+          puzzle_id: currentPuzzle.id,
+          correct,
+          hint_used: usedHint,
+        }).catch(() => {
+          // Ошибка расписания не должна мешать решению задачи.
+        });
+      }
       recordPuzzleAttempt(
         currentPuzzle.id,
         correct,
@@ -1380,18 +1396,48 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
           chatCollapsed ? " puzzles-layout--chat-collapsed" : ""
         }`}
       >
+      <div className="puzzle-brief">
+        <strong>{currentPuzzle?.daily ? "Задача дня" : themeInfo.label}</strong>
+        <span>Ход {sideToMove === "b" ? "чёрных" : "белых"}</span>
+      </div>
       <div className="puzzle-info-panel">
         <div className="puzzle-info-heading">
           <div className="puzzle-info-heading-copy">
             {currentPuzzle?.daily && (
               <span className="puzzle-daily-badge">Задача дня</span>
             )}
-            <span className="puzzle-theme-label">ТЕМА ЗАДАЧИ</span>
+
             <h2 className="puzzle-theme-name">{themeInfo.label}</h2>
           </div>
         </div>
 
-        <div className="puzzle-instruction">Найдите лучший ход</div>
+        {user && <a className="club-link" href="/arena">На время или с другом ↗</a>}
+
+
+        {/*
+         * Повтор ошибок: сервер отдаёт пазлы, у которых истёк интервал
+         * повторения или которые были решены неверно. Выбранный пазл
+         * подставляется в текущий список задач, чтобы открыться на доске
+         * тем же путём, что и обычная задача.
+         */}
+        <PuzzleReviewDue
+          onSelect={(item) => {
+            const incoming = {
+              id: item.puzzle_id,
+              fen: item.fen,
+              moves: item.moves,
+              rating: item.rating,
+            };
+            reviewPuzzleIdsRef.current.add(incoming.id);
+            const next = [incoming, ...puzzlesRef.current.filter(
+              (puzzle) => puzzle.id !== incoming.id,
+            )];
+            puzzlesRef.current = next;
+            setPuzzles(next);
+            setCurrentIndex(0);
+            loadPuzzle(0);
+          }}
+        />
 
         {dailyCount > 0 && (
           <div className="puzzle-daily-note">

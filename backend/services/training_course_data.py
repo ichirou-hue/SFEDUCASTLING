@@ -11,7 +11,8 @@
 Типы заданий:
 - select_squares: отметить набор клеток на доске;
 - make_move: сделать ход на доске;
-- choose_option: выбрать один текстовый вариант ответа.
+- choose_option: выбрать один текстовый вариант ответа;
+- collect_stars: собрать «звёзды» (невидимые пешки соперника) взятиями.
 
 FEN, фигура на исходной клетке и UCI-эталоны заданий задаются явно.
 Проверка ответов детерминированная (см. training_checker), поэтому
@@ -190,6 +191,46 @@ def _choose(
         "fen": fen,
         "source_square": None,
         "payload": payload,
+        "explanation": explanation,
+    }
+
+
+def _stars(
+    title: str,
+    instruction: str,
+    fen: str,
+    apples: list[str],
+    nb_moves: int,
+    explanation: str,
+    piece: str | None = None,
+) -> dict:
+    """Задание «собери звёзды»: звёзды - невидимые пешки соперника.
+
+    В FEN стоят только фигура игрока и короли: пешки-звёзды проверка
+    расставляет сама по payload.apples, поэтому клетки звёзд должны быть
+    пустыми.
+    """
+    if piece is None:
+        board = chess.Board(fen)
+        symbols = {
+            item.symbol().upper()
+            for item in board.piece_map().values()
+            if item.color == board.turn
+        }
+        if len(symbols) != 1:
+            raise ValueError(f"Не удалось определить фигуру игрока: {fen}")
+        piece = symbols.pop()
+    return {
+        "task_type": "collect_stars",
+        "title": title,
+        "instruction": instruction,
+        "fen": fen,
+        "source_square": None,
+        "payload": {
+            "apples": list(apples),
+            "nb_moves": nb_moves,
+            "piece": piece,
+        },
         "explanation": explanation,
     }
 
@@ -415,6 +456,66 @@ PIECE_MOVEMENT = _lesson(
             "2n1bN1k/1pp5/7p/2P5/4K2p/PPP5/6r1/3R4 w - - 0 34",
             "e4",
             "Король e4 может шагнуть на d3, d4, d5, e3, e5, f3, f4 или f5.",
+        ),
+        _stars(
+            "Маршрут коня",
+            "Соберите все цели конём.",
+            "7k/8/8/8/8/2N5/8/K7 w - - 0 1",
+            ["e4", "d6"],
+            2,
+            "Конь ходит буквой «Г» и перепрыгивает фигуры: c3-e4 собирает "
+            "первую звезду, затем e4-d6 - вторую.",
+            piece="N",
+        ),
+        _stars(
+            "Маршрут ладьи",
+            "Соберите все цели ладьёй.",
+            "7k/8/8/8/3R4/8/8/4K3 w - - 0 1",
+            ["d7", "a7", "a4", "c4"],
+            4,
+            "Ладья ходит по вертикалям и горизонталям: d4-d7, d7-a7, a7-a4 "
+            "и a4-c4 собирают все четыре звезды.",
+            piece="R",
+        ),
+        _stars(
+            "Маршрут слона",
+            "Соберите все цели слоном.",
+            "7k/8/8/8/8/8/8/2B4K w - - 0 1",
+            ["b2", "a3", "c5", "e7"],
+            4,
+            "Слон ходит по диагоналям: c1-b2, b2-a3, a3-c5 и c5-e7 "
+            "собирают все четыре звезды.",
+            piece="B",
+        ),
+        _stars(
+            "Маршрут ферзя",
+            "Соберите все цели ферзём.",
+            "k7/8/8/8/3Q4/8/8/4K3 w - - 0 1",
+            ["d7", "a7", "a4", "c4", "f7"],
+            5,
+            "Ферзь соединяет ходы ладьи и слона: d4-d7, d7-a7, a7-a4, a4-c4 "
+            "и c4-f7 собирают все пять звёзд.",
+            piece="Q",
+        ),
+        _stars(
+            "Маршрут короля",
+            "Соберите все цели королём.",
+            "3K4/8/8/8/8/8/8/7k w - - 0 1",
+            ["c7", "b6", "a5", "b4"],
+            4,
+            "Король ходит на одну клетку в любом направлении: d8-c7, c7-b6, "
+            "b6-a5 и a5-b4 собирают все четыре звезды.",
+            piece="K",
+        ),
+        _stars(
+            "Маршрут пешки",
+            "Соберите все цели пешкой.",
+            "k7/8/8/8/8/8/3P4/K7 w - - 0 1",
+            ["e3", "f4", "g5", "h6"],
+            4,
+            "Пешка бьёт по диагонали вперёд: d2-e3, e3-f4, f4-g5 и g5-h6 "
+            "собирают все четыре звезды.",
+            piece="P",
         ),
     ],
 )
@@ -3053,6 +3154,13 @@ def _merge_extra_tasks(lessons_by_module: dict[str, list[dict]]) -> None:
                             continue
                     filtered.append(task)
                 unique = filtered
+
+            # Seed updates by (lesson_id, sort_order). Keep the existing extra
+            # exercises in their original slots so attempts stay with the same task.
+            stars = [task for task in unique if task["task_type"] == "collect_stars"]
+            if stars:
+                unique = [task for task in unique if task["task_type"] != "collect_stars"]
+                unique.extend({**task, "sort_order": None} for task in stars)
 
             last_order = max(
                 (task.get("sort_order") or 0 for task in unique), default=0

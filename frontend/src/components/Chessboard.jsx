@@ -8,18 +8,17 @@ import {
   useId,
   useImperativeHandle,
 } from "react";
-import { Chessboard as ReactChessboard } from "react-chessboard";
+import GameBoardSurface, { PIECE_FILE_NAMES } from "./GameBoardSurface.jsx";
 import { Chess } from "chess.js";
 import { Link } from "react-router-dom";
 import { saveLocalBotGame } from "../localBotGames.js";
 import { buildNewGameForfeit } from "../newGameOutcome.js";
 import { playMoveSound } from "../moveSound.js";
 
-import { getCheckState, getKingCheckStyle } from "../chessStatus.js";
 import { promotionColorForMove } from "../promotion.js";
 import useBoardAnnotations from "../useBoardAnnotations.js";
-import BoardAnnotationCircles from "./BoardAnnotationCircles.jsx";
 import PromotionDialog from "./PromotionDialog.jsx";
+import { PlayerClock, TimeControl } from "./ClockPanel.jsx";
 import {
   fetchMaiaMove,
   fetchEval,
@@ -45,20 +44,6 @@ function getCurrentUserId() {
 let gameId = "game_" + Date.now();
 
 /*
- * Имена файлов фигур в public/pieces. Ключи - как в chess.js
- * (piece.type). Нужны, чтобы рисовать иконки съеденного материала
- * и «призрак» фигуры на клетке предхода.
- */
-const PIECE_FILE_NAMES = {
-  p: "pawn",
-  n: "knight",
-  b: "bishop",
-  r: "rook",
-  q: "queen",
-  k: "king",
-};
-
-/*
  * Небольшая задержка перед выполнением предхода: даём доске
  * проиграть анимацию ответа Maia3, чтобы игрок успел увидеть,
  * на что именно он отвечает.
@@ -79,13 +64,10 @@ const START_POSITION =
   "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 /*
- * История ходов в SAN -> список UCI от начальной позиции.
- * Нужен и для сохранения партии, и для разбора: сервер работает
- * только с UCI. Если история начинается не с начальной позиции
- * (загружен FEN), разбор прекращается на первом же несоответствии.
+ * Воспроизводим SAN с той позиции, с которой действительно начали игру.
  */
-function toUciMoves(sanMoves) {
-  const replay = new Chess();
+function toUciMoves(sanMoves, startFen) {
+  const replay = new Chess(startFen);
   const moves = [];
 
   for (const san of sanMoves) {
@@ -265,6 +247,9 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     onStateChange,
     chatCollapsed = false,
     active = true,
+    clock,
+    userName,
+    userRating,
   },
   ref,
 ) {
@@ -304,6 +289,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
    */
   const [gameResult, setGameResult] = useState(null);
   const [coinChange, setCoinChange] = useState(null);
+  const [newAwards, setNewAwards] = useState([]);
   const [resignConfirmOpen, setResignConfirmOpen] = useState(false);
   const [reviewArchiveId, setReviewArchiveId] = useState(null);
   /*
@@ -343,6 +329,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
    * поэтому по умолчанию выбраны белые, а меню открыто.
    */
   const [playerColor, setPlayerColor] = useState("w");
+  const [nextPreset, setNextPreset] = useState(() => clock.getSnapshot().preset);
   const [sidePickerOpen, setSidePickerOpen] = useState(true);
   const [positionImported, setPositionImported] = useState(false);
   const [newGameSubmitting, setNewGameSubmitting] = useState(false);
@@ -430,6 +417,38 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
   const [isComparing, setIsComparing] = useState(false);
 
   /*
+   * Идентификатор текущей партии для серверного учёта подсказок.
+   * Сервер сам считает, сколько подсказок выдано в этой партии:
+   * клиент присылает только uid, а число берёт из ответа. Новый uid
+   * создаётся при каждой новой партии и при загрузке чужого FEN,
+   * поэтому счётчик не перетекает из партии в партию.
+   */
+  const gameUidRef = useRef(null);
+  const [hintsUsed, setHintsUsed] = useState(0);
+  const [hintsLimited, setHintsLimited] = useState(false);
+  // Лимит приходит с сервера вместе со счётчиком: в интерфейсе не
+  // должно быть своей копии этого числа.
+  const [hintLimit, setHintLimit] = useState(3);
+
+  const newGameUid = useCallback(() => {
+    const uid =
+      typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `g${Date.now().toString(36)}${crypto.getRandomValues(new Uint32Array(2)).join("")}`;
+    gameUidRef.current = uid;
+    setHintsUsed(0);
+    setHintsLimited(false);
+    if (typeof onStateChange === "function") {
+      // Новая партия - новый счётчик: строка о подсказках прошлой
+      // партии в чате не должна переходить в эту.
+      onStateChange((prev) => ({ ...prev, hintUsage: null }));
+    }
+    return uid;
+  }, [onStateChange]);
+
+  const ensureGameUid = useCallback(() => gameUidRef.current || newGameUid(), [newGameUid]);
+
+  /*
    * Номер партии для отложенного ответа Maia3: если начали новую партию
    * или загрузили другой FEN, пока движок думал, пришедший ход уже
    * неактуален и применяться не должен.
@@ -469,13 +488,6 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     !isViewMode &&
     !isAiThinking &&
     (game.turn() === playerColor || Boolean(maiaError));
-
-  /*
-   * Шах и мат считаем по отображаемому FEN: при листании истории
-   * доска показывает произвольный кадр партии, и подсветка должна
-   * соответствовать именно ему.
-   */
-  const checkState = useMemo(() => getCheckState(fen), [fen]);
 
   /*
    * ============================================================
@@ -662,7 +674,6 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     const el = boardBoxRef.current;
     const wrapper = el.closest(".board-wrapper");
     const mainEl = document.querySelector(".main-area");
-
     const report = () => {
       if (typeof onStateChange === "function") {
         onStateChange((prev) => ({
@@ -678,10 +689,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
        * в правилах.
        */
       if (mainEl && wrapper) {
-        mainEl.style.setProperty(
-          "--play-panel-height",
-          `${Math.round(wrapper.getBoundingClientRect().height)}px`,
-        );
+        mainEl.style.setProperty("--play-panel-height", `${wrapper.offsetHeight}px`);
       }
     };
 
@@ -699,7 +707,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
    */
   const updateBoardSize = useCallback(() => {
     const isMobile = window.matchMedia("(max-width: 760px)").matches;
-    const isStacked = window.matchMedia("(max-width: 1450px)").matches;
+    const isStacked = window.matchMedia("(max-width: 1179px)").matches;
     /*
      * Должно совпадать с media-query в style.css: на широком экране
      * высота игрового блока ограничена раскладкой, и его clientHeight
@@ -708,7 +716,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
      * от скролл-контейнера.
      */
     const isFixedPageHeight =
-      !isStacked && window.matchMedia("(min-height: 560px)").matches;
+      !isStacked && window.matchMedia("(min-height: 620px)").matches;
 
     /*
      * Ширину берём у самой колонки доски, а не вычитаем чат из окна.
@@ -717,7 +725,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
      * Поэтому первый замер сразу совпадает с итоговой раскладкой и доска
      * не ждёт, пока чат свернут и развернут.
      */
-    const boardChromeW = isMobile ? 22 : 66; // карточка (22 mobile / 38 desktop) + паддинги колонки
+    const boardChromeW = isMobile ? 22 : 26;
     const mainEl = document.querySelector(".main-area");
     const boardSectionEl = document.querySelector(".board-section");
     const boardStageEl = document.querySelector(".board-stage");
@@ -743,41 +751,17 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       ? sizingArea.clientWidth +
         (chatEl ? chatEl.getBoundingClientRect().width - chatTargetW : 0)
       : containerW;
-    const evalAndGapW = isStacked ? 0 : 38 + 12;
+    const evalAndGapW = isStacked ? 0 : 28 + 10;
     const availW = isStacked
       ? containerW - boardChromeW
       : sectionW - boardChromeW - evalAndGapW;
 
-    /*
-     * Высота - замером живых элементов, а не гаданием по window.
-     * На десктопе высота .main-area задаётся общей строкой панелей,
-     * где чат имеет верхний предел (см. style.css). Поэтому clientHeight
-     * без нижнего padding отражает доступное место доски и не меняется
-     * из-за увеличенного viewport по высоте.
-     *
-     * Когда страница прокручивается (stacked-раскладка или низкое
-     * окно), оставляем прежний запас в 22px от скролл-контейнера.
-     *
-     * Из доступной высоты вычитаем всё, что лежит в карточке доски
-     * кроме самой доски: верхнюю панель, кнопки, ФЕН-панель, паддинги
-     * и рамку. Именно замером, потому что их высота зависит от темы и
-     * дополнительных элементов вокруг поля.
-     *
-     * Через scrollHeight, а не offsetHeight: когда содержимого больше,
-     * чем места, карточка сжимается по высоте колонки и offsetHeight
-     * перестаёт отражать реальную высоту содержимого.
-     */
+    // Measure both player rows and the controls independently of the square field.
     const boardBox = boardBoxRef.current;
     const boardSection = boardBox
       ? boardBox.closest(".board-section")
       : null;
 
-    /*
-     * Карточка доски и строка кнопок - соседние элементы внутри
-     * .board-section, поэтому хром считаем по всей секции: так высота
-     * кнопок под рамкой тоже вычитается из доступного места и доска
-     * не вылезает за экран.
-     */
     const measuredChrome =
       boardSection && boardBox
         ? boardSection.getBoundingClientRect().height -
@@ -789,27 +773,31 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     const chromeH = measuredChrome > 0 ? measuredChrome : 150;
     const pageViewport = mainEl?.parentElement;
 
-    /*
-     * На десктопе при фиксированной высоте .main-area уже занимает
-     * ровно доступное место, поэтому берём его фактическую высоту.
-     * Когда страница прокручивается, оставляем прежний расчёт
-     * от скролл-контейнера.
-     */
     let availableHeight;
     if (isFixedPageHeight && mainEl) {
       const mainStyle = window.getComputedStyle(mainEl);
       availableHeight =
-        mainEl.clientHeight - (parseFloat(mainStyle.paddingBottom) || 0);
+        mainEl.clientHeight -
+        (parseFloat(mainStyle.paddingBottom) || 0);
     } else {
-      availableHeight = pageViewport
+      const viewportH = pageViewport
         ? pageViewport.clientHeight - 22
         : (mainEl?.clientHeight || window.innerHeight) - 12;
+      const stageOffset = isStacked && !isMobile && pageViewport && boardSectionEl
+        ? boardSectionEl.getBoundingClientRect().top - pageViewport.getBoundingClientRect().top + pageViewport.scrollTop
+        : 0;
+      availableHeight = viewportH - Math.max(0, stageOffset);
     }
     const availH = availableHeight - chromeH;
 
-    const size = Math.round(Math.min(availW, availH));
+    // Bound the centre track by the usable height so extra width goes to the side panels.
+    if (!isStacked && mainEl && mainEl.clientHeight) {
+      const field = Math.min(1320, Math.max(260, Math.floor(availH)));
+      mainEl.style.setProperty("--stage-limit", `${field + boardChromeW + evalAndGapW}px`);
+    }
+    const size = Math.floor(Math.min(availW, availH));
 
-    const maxBoardWidth = isMobile ? 720 : isStacked ? 860 : 1150;
+    const maxBoardWidth = isMobile ? 720 : isStacked ? 860 : 1320;
     setBoardWidth(Math.max(isMobile ? 240 : 260, Math.min(size, maxBoardWidth)));
   }, []);
 
@@ -925,8 +913,8 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       }));
     }
 
-    let result = "*";
-    let status = "game_over";
+    let result;
+    let status;
 
     if (g.isCheckmate()) {
       status = "checkmate";
@@ -944,7 +932,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
      * позиции: после загрузки FEN история начинается с середины и
      * повтор собрать нельзя.
      */
-    const uciMoves = toUciMoves(moveHistory);
+    const uciMoves = toUciMoves(moveHistory, startFenRef.current);
 
     if (uciMoves.length === 0 || uciMoves.length !== moveHistory.length) return;
 
@@ -968,8 +956,13 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       result,
       status,
       playerColor,
+      gameUid: gameUidRef.current,
+      startFen: startFenRef.current === START_POSITION ? null : startFenRef.current,
+      clientGameId: archiveId,
     }).then((data) => {
-      if (finishGeneration === gameGenRef.current) setCoinChange(Number(data.gigacoins_earned || 0));
+      if (finishGeneration !== gameGenRef.current) return;
+      setCoinChange(Number(data.gigacoins_earned || 0));
+      setNewAwards(Array.isArray(data.achievements) ? data.achievements : []);
     }).catch(() => {
       if (finishGeneration === gameGenRef.current) setCoinChange("unavailable");
     });
@@ -983,6 +976,72 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
    * инвалидируем отложенный/текущий запрос Maia и вручную отправляем
    * /api/game/finish со статусом "resigned".
    */
+  /*
+   * Просрочка на часах. Сдаваться серверу не нужно отдельным статусом:
+   * "timeout" проверяется по реплею так же, как "resigned", а победа по
+   * таймауту не даёт монет - для этого серверу достаточно статуса.
+   */
+  const handleFlagFall = useCallback(
+    (side) => {
+      if (finishSentRef.current || gameResult) return;
+      finishSentRef.current = true;
+
+      const playerLost = side === "player";
+      const result = playerLost
+        ? (playerColor === "w" ? "0-1" : "1-0")
+        : (playerColor === "w" ? "1-0" : "0-1");
+      const uciMoves = toUciMoves(moveHistory, startFenRef.current);
+      if (uciMoves.length === 0 || uciMoves.length !== moveHistory.length) return;
+
+      finishGame({
+        moves: uciMoves,
+        elo: gameLevelRef.current ?? elo,
+        engine: "maia3",
+        result,
+        status: "timeout",
+        playerColor,
+        gameUid: gameUidRef.current,
+        clientGameId: `${Date.now()}-${gameGenRef.current}-timeout`,
+        startFen: startFenRef.current === START_POSITION ? null : startFenRef.current,
+      })
+        .then((data) => setCoinChange(Number(data.gigacoins_earned || 0)))
+        .catch(() => setCoinChange("unavailable"));
+
+      setGameResult({
+        outcome: playerLost ? "loss" : "win",
+        reason: playerLost ? "Время вышло" : "У Maia3 упал флаг",
+      });
+    },
+    [gameResult, playerColor, moveHistory, elo],
+  );
+
+  /*
+   * Просрочку обрабатывает доска (у неё партия и серверная отправка),
+   * часы только сообщают о нуле: регистрируем обработчик в сторе.
+   */
+  useEffect(() => {
+    clock?.setFlagHandler(handleFlagFall);
+  }, [clock, handleFlagFall]);
+
+  /*
+   * Пауза часов по причинам: итог партии, просмотр истории и уход со
+   * страницы. Причина снимается - отсчёт продолжается сам, поэтому
+   * после возврата из просмотра ходов часы снова идут.
+   */
+  useEffect(() => {
+    if (gameResult) clock?.suspend("game");
+  }, [gameResult, clock]);
+
+  useEffect(() => {
+    if (isViewMode) clock?.suspend("view");
+    else clock?.resume("view");
+  }, [isViewMode, clock]);
+
+  useEffect(() => {
+    if (!active) clock?.suspend("inactive");
+    else clock?.resume("inactive");
+  }, [active, clock]);
+
   const handleResign = useCallback(() => {
     if (!canResign) return;
     setResignConfirmOpen(false);
@@ -1013,7 +1072,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     setResultCardDismissed(false);
 
     const result = playerColor === "w" ? "0-1" : "1-0";
-    const uciMoves = toUciMoves(moveHistory);
+    const uciMoves = toUciMoves(moveHistory, startFenRef.current);
 
     if (uciMoves.length === 0 || uciMoves.length !== moveHistory.length) {
       return;
@@ -1039,6 +1098,9 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       result,
       status: "resigned",
       playerColor,
+      gameUid: gameUidRef.current,
+      startFen: startFenRef.current === START_POSITION ? null : startFenRef.current,
+      clientGameId: archiveId,
     }).then((data) => {
       if (resignGeneration === gameGenRef.current) setCoinChange(Number(data.gigacoins_earned || 0));
     }).catch(() => {
@@ -1064,7 +1126,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
   const handleReviewGame = useCallback(() => {
     if (reviewLoading) return;
 
-    const uciMoves = toUciMoves(moveHistory);
+    const uciMoves = toUciMoves(moveHistory, startFenRef.current);
 
     if (uciMoves.length === 0) {
       setReviewError("Партию, начатую с загруженной позиции, разобрать нельзя");
@@ -1075,13 +1137,13 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     setReviewLoading(true);
 
     /*
-     * Разбор идёт до 40 секунд. Если за это время начали новую партию
-     * или загрузили FEN, ответ уже не про текущую партию: сверяем номер
-     * поколения и молча выбрасываем его.
+     * Разбор обычно занимает ~24 секунды (у очень длинных партий дольше).
+     * Если за это время начали новую партию или загрузили FEN, ответ уже
+     * не про текущую партию: сверяем номер поколения и молча выбрасываем его.
      */
     const gen = gameGenRef.current;
 
-    reviewGame(uciMoves, playerColor)
+    reviewGame(uciMoves, playerColor, startFenRef.current === START_POSITION ? null : startFenRef.current)
       .then((data) => {
         if (gen === gameGenRef.current) {
           resetForReviewRef.current = true;
@@ -1412,9 +1474,22 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
   /*
    * Новая игра.
    */
-  const handleNewGame = useCallback(() => {
+  const handleNewGame = useCallback((color = playerColor) => {
     clearPremove();
     game.reset();
+
+    /*
+     * Новая партия - новый серверный счётчик подсказок: подсказки
+     * прошлой партии не должны обнулять зачёт этой.
+     */
+    newGameUid();
+
+    /*
+     * Новая партия - часы с нуля, идут с первого хода. Сторону
+     * передаём параметром: setPlayerColor и вызов идут в одном
+     * обработчике, и playerColor ещё старый.
+     */
+    clock?.reset(color === "w" ? "player" : "ai");
 
     const startFen = game.fen();
     startFenRef.current = startFen;
@@ -1433,6 +1508,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     setPositionImported(false);
     setGameResult(null);
     setCoinChange(null);
+    setNewAwards([]);
     setReviewArchiveId(null);
     setResultCardDismissed(false);
     setPositionSnapshots([startFen]);
@@ -1478,7 +1554,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         isComparing: false,
       }));
     }
-  }, [game, onStateChange, clearPremove]);
+  }, [game, onStateChange, clearPremove, newGameUid, clock, playerColor]);
 
   /*
    * Ход Maia3.
@@ -1497,6 +1573,12 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
      * если партия успела смениться, ход применять нельзя.
      */
     const gen = gameGenRef.current;
+
+    /*
+     * Флаг успешного хода: инкремент и передача часов - только если ход
+     * действительно сделан (при ошибке движка очередь не меняется).
+     */
+    let botMoved = false;
 
     setIsAiThinking(true);
     setMaiaError("");
@@ -1519,7 +1601,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
        * истории играет вслепую: не видит, что было в партии, и её
        * уровень резко падает.
        */
-      const uciMoves = toUciMoves(game.history());
+      const uciMoves = toUciMoves(game.history(), startFenRef.current);
 
       const data = await fetchMaiaMove(
         game.fen(),
@@ -1553,6 +1635,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       }
 
       if (move) {
+        botMoved = true;
         const currentFen = game.fen();
 
         setFen(currentFen);
@@ -1619,6 +1702,8 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     } finally {
       if (gen === gameGenRef.current) {
         setIsAiThinking(false);
+        /* Ход соперника вернул очередь игроку: инкремент и передача часов. */
+        if (botMoved && !game.isGameOver()) clock?.onMove("ai");
       }
     }
   }, [
@@ -1631,6 +1716,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     clearPremove,
     fetchEvalForPosition,
     showGameOverCard,
+    clock,
   ]);
 
   /*
@@ -1651,6 +1737,8 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         setPlayerColor(color);
         setBoardFlipped(color === "b");
         setSidePickerOpen(false);
+        clock.setPreset(nextPreset);
+        clock?.reset(color === "w" ? "player" : "ai");
         if (game.turn() !== color) {
           const generation = gameGenRef.current;
           setTimeout(() => {
@@ -1668,7 +1756,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       try {
         // Важно: сохраняем результат ДО сброса доски. Сервер уже умеет
         // проверять сдачу и списывать GigaCoin при status="resigned".
-        const uciMoves = toUciMoves(moveHistory);
+        const uciMoves = toUciMoves(moveHistory, startFenRef.current);
         const forfeit = buildNewGameForfeit({
           playerMovesPlayed,
           positionImported,
@@ -1681,13 +1769,19 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         });
 
         if (forfeit) {
-          const response = await finishGame(forfeit);
+          const archiveId = `${Date.now()}-${gameGenRef.current}-abandoned`;
+          const response = await finishGame({
+            ...forfeit,
+            clientGameId: archiveId,
+            gameUid: gameUidRef.current,
+            startFen: startFenRef.current === START_POSITION ? null : startFenRef.current,
+          });
           if (response?.ok !== true) {
             throw new Error("Сервер не подтвердил завершение партии.");
           }
           finishSentRef.current = true;
           saveLocalBotGame({
-            id: `${Date.now()}-${gameGenRef.current}-abandoned`,
+            id: archiveId,
             userId: getCurrentUserId(),
             pgn: game.pgn(),
             playedAt: new Date().toISOString(),
@@ -1700,7 +1794,8 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         setPlayerColor(color);
         setBoardFlipped(color === "b");
         setSidePickerOpen(false);
-        handleNewGame();
+        clock.setPreset(nextPreset);
+        handleNewGame(color);
       } catch (error) {
         // При сетевой ошибке не начинаем новую игру: иначе поражение
         // может не попасть в историю и GigaCoin не будут списаны.
@@ -1714,7 +1809,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       }
     },
     [handleNewGame, game, makeAiMove, isAiThinking, moveHistory, playerMovesPlayed,
-      gameResult, playerColor, elo, positionImported],
+      gameResult, playerColor, elo, positionImported, clock, nextPreset],
   );
 
   /*
@@ -1732,8 +1827,9 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     // если пользователь отменит выбор стороны, результат не потеряется.
     setResultCardDismissed(true);
     setPendingPromotion(null);
+    setNextPreset(clock.getSnapshot().preset);
     setSidePickerOpen(true);
-  }, [onNavigate]);
+  }, [onNavigate, clock]);
 
   /*
    * Загрузка FEN.
@@ -1755,13 +1851,21 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         gameGenRef.current += 1;
         setBoardKey((key) => key + 1);
 
+        /* Загруженный FEN - тоже новая партия со своим счётчиком. */
+        newGameUid();
+
         setFen(validFen);
         setMoveHistory([]);
         setPlayerMovesPlayed(0);
         setPositionImported(true);
+        setNextPreset(clock.getSnapshot().preset);
         setGameResult(null);
         setCoinChange(null);
+        setNewAwards([]);
         setPositionSnapshots([validFen]);
+
+        /* Загруженная позиция - новая партия: часы тоже с нуля. */
+        clock?.reset(playerColor === "w" ? "player" : "ai");
 
         setView(-1);
         keepPositionOnSidePickRef.current = true;
@@ -1781,7 +1885,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         setReviewError("");
         setReviewLoading(false);
         setSidePickerOpen(true);
-        setResultCardDismissed(true);
+        setResultCardDismissed(false);
 
         setStockfishArrow(null);
         setMaiaArrow(null);
@@ -1804,8 +1908,6 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
             turn: game.turn(),
           }));
         }
-        setSidePickerOpen(true);
-        setResultCardDismissed(true);
         return true;
       } catch (error) {
         // Сообщение покажет меню «Позиция», откуда загружают FEN.
@@ -1813,7 +1915,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         return false;
       }
     },
-    [game, onStateChange, clearPremove, setView],
+    [game, onStateChange, clearPremove, setView, clock, playerColor],
   );
 
   /*
@@ -1878,7 +1980,7 @@ const fetchBestMove = useCallback(
        * React может отставать на ход, и тогда позиция на сервере не
        * сойдётся с присланным FEN.
        */
-      const uciMoves = toUciMoves(game.history());
+      const uciMoves = toUciMoves(game.history(), startFenRef.current);
 
       /*
        * ============================================================
@@ -1894,6 +1996,7 @@ const fetchBestMove = useCallback(
         positionFen,
         elo,
         uciMoves,
+        ensureGameUid(),
       );
 
       if (!data || data.error) {
@@ -1906,6 +2009,26 @@ const fetchBestMove = useCallback(
         setMaiaArrow(null);
 
         return;
+      }
+
+      /*
+       * Сервер вернул счётчик подсказок за эту партию: клиент доверяет
+       * только ему. Когда лимит превышен, партия помечается «с
+       * подсказками» и зачёт за победу над ботом не идёт - об этом
+       * пишет карточка итога, отдельной плашки нет.
+       */
+      if (typeof data.hints_used === "number") {
+        const limit = typeof data.hint_limit === "number" ? data.hint_limit : 3;
+        const limited = data.hints_used > limit;
+        setHintsUsed(data.hints_used);
+        setHintLimit(limit);
+        setHintsLimited(limited);
+        if (typeof onStateChange === "function") {
+          onStateChange((prev) => ({
+            ...prev,
+            hintUsage: { used: data.hints_used, limit, limited },
+          }));
+        }
       }
 
       /*
@@ -2239,6 +2362,7 @@ const fetchBestMove = useCallback(
     elo,
     isComparing,
     onStateChange,
+    ensureGameUid,
   ],
 );
 
@@ -2366,6 +2490,13 @@ const fetchBestMove = useCallback(
       buildMoveHistory(move.san);
       takeSnapshot();
 
+      /*
+       * Часы: первый ход игрока запускает отсчёт, дальше на каждом
+       * своём ходу игрок получает инкремент, а время переходит к Maia.
+       * Если контроль времени не выбран, хук ничего не делает.
+       */
+      if (!game.isGameOver()) clock?.onMove("player");
+
       updateStatus();
       showGameOverCard();
       playMoveSound();
@@ -2458,6 +2589,7 @@ const fetchBestMove = useCallback(
       clearPremove,
       showGameOverCard,
       gameResult,
+      clock,
     ],
   );
 
@@ -2918,7 +3050,7 @@ const fetchBestMove = useCallback(
       setElo(nextElo);
       setStockfishArrow(null);
       setMaiaArrow(null);
-        if (typeof onStateChange === "function") {
+      if (typeof onStateChange === "function") {
         onStateChange((prev) => ({ ...prev, maiaRating: nextElo }));
       }
     },
@@ -2944,6 +3076,8 @@ const fetchBestMove = useCallback(
     },
     // Кнопка «Подсказка» живёт в ChatPanel - дёргает анализ через ref.
     requestBestMove: () => fetchBestMove(),
+    // Серверный счётчик подсказок и признак «лимит превышен».
+    getHintStatus: () => ({ used: hintsUsed, limited: hintsLimited }),
   }));
 
   /*
@@ -3134,111 +3268,6 @@ const fetchBestMove = useCallback(
   };
 
   /*
-   * ============================================================
-   * СТИЛИ ДОСКИ
-   * ============================================================
-   */
-  const cornerStyle = (radius) => ({
-    borderRadius: radius,
-  });
-
-  const customSquareStyles = {};
-
-  if (!boardFlipped) {
-    customSquareStyles.a1 =
-      cornerStyle("15px 0 0 0");
-
-    customSquareStyles.h1 =
-      cornerStyle("0 15px 0 0");
-
-    customSquareStyles.a8 =
-      cornerStyle("0 0 0 15px");
-
-    customSquareStyles.h8 =
-      cornerStyle("0 0 15px 0");
-  } else {
-    customSquareStyles.a8 =
-      cornerStyle("15px 0 0 0");
-
-    customSquareStyles.h8 =
-      cornerStyle("0 15px 0 0");
-
-    customSquareStyles.a1 =
-      cornerStyle("0 0 0 15px");
-
-    customSquareStyles.h1 =
-      cornerStyle("0 0 15px 0");
-  }
-
-  /*
-   * Последний ход.
-   */
-  if (lastMove) {
-    customSquareStyles[lastMove.from] = {
-      backgroundColor:
-        "rgba(201, 169, 110, 0.45)",
-    };
-
-    customSquareStyles[lastMove.to] = {
-      backgroundColor:
-        "rgba(201, 169, 110, 0.6)",
-    };
-  }
-
-  /*
-   * Выбранная клетка.
-   */
-  if (selectedSquare) {
-    customSquareStyles[selectedSquare] = {
-      backgroundColor:
-        "rgba(201, 169, 110, 0.55)",
-    };
-  }
-
-  /*
-   * Легальные ходы.
-   */
-  for (const sq of legalMovesForSelected) {
-    const targetPiece = game.get(sq);
-    customSquareStyles[sq] = {
-      ...(customSquareStyles[sq] || {}),
-      backgroundImage: targetPiece
-        ? "radial-gradient(circle, transparent 48%, rgba(20,50,33,0.4) 50%, rgba(20,50,33,0.4) 80%, transparent 82%)"
-        : "radial-gradient(circle, rgba(20,50,33,0.55) 15%, transparent 16%)",
-      backgroundPosition: "center",
-      backgroundSize: "100% 100%",
-      backgroundRepeat: "no-repeat",
-    };
-  }
-
-  /*
-   * Предход рисуем последним, чтобы он перекрывал подсветку
-   * последнего хода и выбранной клетки.
-   */
-  if (premove) {
-    customSquareStyles[premove.from] = {
-      ...(customSquareStyles[premove.from] || {}),
-      backgroundColor: "rgba(179, 84, 58, 0.5)",
-    };
-
-    customSquareStyles[premove.to] = {
-      ...(customSquareStyles[premove.to] || {}),
-      backgroundColor: "rgba(179, 84, 58, 0.72)",
-    };
-  }
-
-  /*
-   * Шах рисуем последним: красная подсветка короля должна быть видна
-   * поверх подсветки последнего хода, выбранной клетки и предхода.
-   */
-  if (checkState.kingSquare) {
-    customSquareStyles[checkState.kingSquare] = {
-      ...(customSquareStyles[checkState.kingSquare] || {}),
-      ...getKingCheckStyle(checkState.isCheckmate),
-    };
-  }
-
-  /*
    * Две стрелки одновременно.
    *
    * Если оба движка выбрали один и тот же ход,
@@ -3306,65 +3335,28 @@ const fetchBestMove = useCallback(
     );
   })();
 
-  /*
-   * «Призрак» фигуры на клетке, откуда её тянут. react-chessboard
-   * скрывает оригинал, и без такого слоя теряется точка старта.
-   */
-  const dragGhost = (() => {
-    if (!dragFrom) return null;
-
-    const { square, piece } = dragFrom;
-    const file = square.charCodeAt(0) - 97;
-    const rank = Number(square[1]);
-    const squareSize = boardWidth / 8;
-    const left =
-      (boardFlipped ? 7 - file : file) * squareSize;
-    const top =
-      (boardFlipped ? rank - 1 : 8 - rank) * squareSize;
-    const colorName =
-      piece[0] === "w" ? "white" : "black";
-    const pieceName =
-      PIECE_FILE_NAMES[piece[1]?.toLowerCase()];
-
-    if (!pieceName) return null;
-
+  const playerRow = (color) => {
+    const self = color === playerColor;
+    const side = self ? "player" : "ai";
     return (
-      <img
-        src={`/pieces/${colorName}_${pieceName}.svg`}
-        alt=""
-        aria-hidden="true"
-        draggable={false}
-        style={{
-          position: "absolute",
-          left,
-          top,
-          width: squareSize,
-          height: squareSize,
-          opacity: 0.4,
-          pointerEvents: "none",
-          zIndex: 7,
-        }}
-      />
+      <div className="board-player" data-color={color} data-side={side}>
+        <span className="board-player-name">
+          <span className="board-color" aria-label={color === "w" ? "Белые" : "Чёрные"} role="img" />
+          <bdi className="board-nick" title={self ? userName : undefined}>{self ? userName : "Maia 3"}</bdi>
+          {(!self || userRating != null) && (
+            <span className="board-rating" title="Рейтинг Elo">{self ? userRating : elo}</span>
+          )}
+        </span>
+        <MaterialDisplay {...materialByColor[color]} />
+        <PlayerClock clock={clock} side={side} paused={Boolean(gameResult) || isViewMode || !active} />
+      </div>
     );
-  })();
+  };
 
   return (
     <div className="board-section">
-      {/*
-       * Полоса перевеса находится внутри рамки доски, чтобы её верхний
-       * край совпадал с колонками истории и чата. Фиксированная высота
-       * строки не сдвигает поле при взятии.
-       */}
-      <div className="board-wrapper" data-logo-anchor>
-        <div className="board-material-row">
-          <MaterialDisplay
-            {...materialByColor[boardFlipped ? "w" : "b"]}
-          />
-          <MaterialDisplay
-            {...materialByColor[boardFlipped ? "b" : "w"]}
-          />
-        </div>
-
+      <div className="board-wrapper" data-logo-anchor style={{ "--field-size": `${boardWidth}px` }}>
+        {playerRow(boardFlipped ? "w" : "b")}
         {maiaError && (
           <div className="maia-engine-error" role="alert">
             <span>{maiaError}</span>
@@ -3390,227 +3382,27 @@ const fetchBestMove = useCallback(
           }}
           onMouseDown={handleBoardMouseDown}
         >
-          <ReactChessboard
+          <GameBoardSurface
             key={boardKey}
             id={boardId}
-            position={fen}
+            fen={fen}
+            game={game}
+            boardWidth={boardWidth}
+            boardFlipped={boardFlipped}
+            lastMove={lastMove}
+            selectedSquare={selectedSquare}
+            legalMovesForSelected={legalMovesForSelected}
+            premove={premove}
+            circles={circles}
+            dragFrom={dragFrom}
+            customArrows={boardArrows}
             onPieceDrop={onDrop}
             onSquareClick={onSquareClick}
             onPieceDragBegin={handlePieceDragBegin}
             onPieceDragEnd={handlePieceDragEnd}
             onSquareRightClick={handleSquareRightClick}
-            onPromotionCheck={() => false}
-            showPromotionDialog={false}
             isDraggablePiece={isDraggablePiece}
-            boardWidth={boardWidth}
-            animationDuration={200}
-            boardOrientation={
-              boardFlipped
-                ? "black"
-                : "white"
-            }
-            showBoardNotation={true}
-            customNotationStyle={{
-              fontSize: "12px",
-              fontFamily:
-                "var(--font-ui)",
-              fontWeight: "500",
-              color: "#4a3220",
-            }}
-            areArrowsAllowed={true}
-
-            /*
-             * Здесь теперь может быть:
-             *
-             * [
-             *   ["g8", "f6", "зелёный"],
-             *   ["f8", "c5", "оранжевый"]
-             * ]
-             */
-            customArrows={boardArrows}
-
-            customArrowColor="rgba(0, 150, 50, 0.75)"
-
-            customPieces={{
-              wK: () => (
-                <img
-                  draggable={false}
-                  src="/pieces/white_king.svg"
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                  }}
-                />
-              ),
-
-              wQ: () => (
-                <img
-                  draggable={false}
-                  src="/pieces/white_queen.svg"
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                  }}
-                />
-              ),
-
-              wR: () => (
-                <img
-                  draggable={false}
-                  src="/pieces/white_rook.svg"
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                  }}
-                />
-              ),
-
-              wB: () => (
-                <img
-                  draggable={false}
-                  src="/pieces/white_bishop.svg"
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                  }}
-                />
-              ),
-
-              wN: () => (
-                <img
-                  draggable={false}
-                  src="/pieces/white_knight.svg"
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                  }}
-                />
-              ),
-
-              wP: () => (
-                <img
-                  draggable={false}
-                  src="/pieces/white_pawn.svg"
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                  }}
-                />
-              ),
-
-              bK: () => (
-                <img
-                  draggable={false}
-                  src="/pieces/black_king.svg"
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                  }}
-                />
-              ),
-
-              bQ: () => (
-                <img
-                  draggable={false}
-                  src="/pieces/black_queen.svg"
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                  }}
-                />
-              ),
-
-              bR: () => (
-                <img
-                  draggable={false}
-                  src="/pieces/black_rook.svg"
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                  }}
-                />
-              ),
-
-              bB: () => (
-                <img
-                  draggable={false}
-                  src="/pieces/black_bishop.svg"
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                  }}
-                />
-              ),
-
-              bN: () => (
-                <img
-                  draggable={false}
-                  src="/pieces/black_knight.svg"
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                  }}
-                />
-              ),
-
-              bP: () => (
-                <img
-                  draggable={false}
-                  src="/pieces/black_pawn.svg"
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                  }}
-                />
-              ),
-            }}
-
-            customBoardStyle={{
-              borderRadius: "15px",
-              backgroundImage:
-                "linear-gradient(0deg, rgba(74, 178, 45, 0.43) 0%, rgba(74, 178, 45, 0.43) 100%), url(/textures/green-marble.png)",
-              backgroundPosition:
-                "-0.111px 0px",
-              backgroundSize:
-                "100.027% 100%",
-              backgroundRepeat:
-                "no-repeat",
-              backgroundColor:
-                "lightgray",
-            }}
-
-            customDarkSquareStyle={{
-              boxShadow:
-                "inset 1px 0 0 rgba(226, 213, 124, 0.5), inset 0 1px 0 rgba(226, 213, 124, 0.5)",
-              backgroundColor:
-                "rgba(223, 239, 252, 0.20)",
-            }}
-
-            customLightSquareStyle={{
-              boxShadow:
-                "inset 1px 0 0 rgba(226, 213, 124, 0.5), inset 0 1px 0 rgba(226, 213, 124, 0.5)",
-              backgroundImage:
-                "url(/textures/white-marble.png)",
-              backgroundPosition: "50%",
-              backgroundSize: "cover",
-              backgroundRepeat:
-                "no-repeat",
-              backgroundColor:
-                "rgba(255, 255, 255, 0.75)",
-            }}
-
-            customSquareStyles={
-              customSquareStyles
-            }
           />
-
-          <BoardAnnotationCircles
-            squares={circles}
-            boardWidth={boardWidth}
-            flipped={boardFlipped}
-          />
-
-          {dragGhost}
 
           {premoveGhost}
 
@@ -3639,13 +3431,12 @@ const fetchBestMove = useCallback(
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="gameover-title">
-                  За кого играем?
+                  Новая партия
                 </div>
-                <div className="gameover-reason">
-                  {playerMovesPlayed > 0 && !positionImported && !gameResult && !game.isGameOver() && !finishSentRef.current
-                    ? "Текущая партия будет засчитана как поражение. Выберите сторону новой партии."
-                    : "Партия начнётся с начальной позиции"}
-                </div>
+                <TimeControl value={nextPreset} onChange={setNextPreset} disabled={newGameSubmitting || isAiThinking} />
+                {playerMovesPlayed > 0 && !positionImported && !gameResult && !game.isGameOver() && !finishSentRef.current && (
+                  <div className="gameover-reason">Если начнёшь новую партию, текущая завершится поражением</div>
+                )}
                 {isAiThinking && (
                   <div className="gameover-reason">
                     Дождитесь ответного хода Maia, прежде чем начать новую игру.
@@ -3671,7 +3462,6 @@ const fetchBestMove = useCallback(
                       draggable={false}
                       src="/pieces/white_king.svg"
                       alt=""
-                      draggable={false}
                     />
                     <span className="side-pick-name">
                       Белые
@@ -3688,7 +3478,6 @@ const fetchBestMove = useCallback(
                       draggable={false}
                       src="/pieces/black_king.svg"
                       alt=""
-                      draggable={false}
                     />
                     <span className="side-pick-name">
                       Чёрные
@@ -3741,12 +3530,29 @@ const fetchBestMove = useCallback(
                 <div className="gameover-reason">
                   {gameResult.reason}
                 </div>
+                {newAwards.length > 0 && (
+                  <div className="gameover-reason" role="status">
+                    {newAwards.map(award => award.title).join(", ")}
+                  </div>
+                )}
                 <div className={`gameover-coins ${typeof coinChange === "number" && coinChange < 0 ? "gameover-coins--loss" : ""}`} aria-live="polite">
                   {coinChange === null ? "Подсчитываем GigaCoin…"
                     : coinChange === "unavailable" ? "Баланс GigaCoin недоступен"
                       : !getAccessToken() ? "Войдите, чтобы получать GigaCoin"
                         : `${coinChange > 0 ? "+" : ""}${coinChange} GigaCoin`}
                 </div>
+
+                {/*
+                 * Правило подсказок: больше трёх за партию - партия
+                 * не идёт в зачёт уровня. Строка появляется только
+                 * в этом случае, отдельной панели нет.
+                 */}
+                {hintsLimited && (
+                  <div className="gameover-review-note">
+                    Подсказок: {hintsUsed}. Лимит {hintLimit}: победа
+                    над этим уровнем не засчитана.
+                  </div>
+                )}
 
                 {reviewError && (
                   <div className="gameover-review-note gameover-review-note--error">
@@ -3767,7 +3573,7 @@ const fetchBestMove = useCallback(
                     to={
                       reviewArchiveId
                         ? `/review/game/${reviewArchiveId}`
-                        : "/review"
+                        : "/mistakes?tab=history"
                     }
                     target="_blank"
                     rel="noopener noreferrer"
@@ -3795,71 +3601,67 @@ const fetchBestMove = useCallback(
             </div>
           )}
         </div>
-      </div>
-
-      {/* =====================================================
-          Кнопки под доской
-      ====================================================== */}
-      <div className="controls-row">
-        <div className="controls-actions">
-          <button
-            className="ctrl-btn"
-            onClick={() =>
-              setBoardFlipped(
-                (f) => !f,
-              )
-            }
-          >
-            ↺ Доска
-          </button>
-
-          {/*
-           * «Новая игра» открывает меню выбора стороны: партия начнётся
-           * сразу после выбора. Клик по фону - отмена, текущая партия
-           * остаётся.
-           */}
-          <button
-            className="ctrl-btn"
-            onClick={openSidePicker}
-          >
-            Новая игра
-          </button>
-
-          <button
-            type="button"
-            className="ctrl-btn ctrl-btn--resign"
-            onClick={() => {
-              // Подтверждение сдачи рисуется под диалогом превращения:
-              // сначала закрываем его, иначе карточка будет не видна.
-              setPendingPromotion(null);
-              setResignConfirmOpen(true);
-            }}
-            disabled={!canResign}
-            title={canResign ? "Сдаться и завершить партию поражением" : "Сдаться можно во время активной партии"}
-          >
-            Сдаться
-          </button>
-
-          {/*
-           * Разбор доступен и после того, как итоговую карточку закрыли
-           * кликом по фону: кнопка открывает её снова и запускает разбор.
-           */}
-          {gameResult && (
-            <Link
-              className="ctrl-btn ctrl-btn--review"
-              to={reviewArchiveId ? `/review/game/${reviewArchiveId}` : "/review"}
-              target="_blank"
-              rel="noopener noreferrer"
+        {playerRow(boardFlipped ? "b" : "w")}
+        <div className="controls-row">
+          <div className="controls-actions">
+            <button
+              className="ctrl-btn"
+              onClick={() =>
+                setBoardFlipped(
+                  (f) => !f,
+                )
+              }
             >
-              Разобрать партию
-            </Link>
-          )}
-        </div>
+              Перевернуть
+            </button>
 
+            {/*
+             * «Новая игра» открывает меню выбора стороны: партия начнётся
+             * сразу после выбора. Клик по фону - отмена, текущая партия
+             * остаётся.
+             */}
+            <button
+              className="ctrl-btn"
+              onClick={openSidePicker}
+            >
+              Новая игра
+            </button>
+
+            <button
+              type="button"
+              className="ctrl-btn ctrl-btn--resign"
+              onClick={() => {
+                // Подтверждение сдачи рисуется под диалогом превращения:
+                // сначала закрываем его, иначе карточка будет не видна.
+                setPendingPromotion(null);
+                setResignConfirmOpen(true);
+              }}
+              disabled={!canResign}
+              title={canResign ? "Сдаться и завершить партию поражением" : "Сдаться можно во время активной партии"}
+            >
+              Сдаться
+            </button>
+
+            {/*
+             * Разбор доступен и после того, как итоговую карточку закрыли
+             * кликом по фону: кнопка открывает её снова и запускает разбор.
+             */}
+            {gameResult && resultCardDismissed && (
+              <Link
+                className="ctrl-btn ctrl-btn--review"
+                to={reviewArchiveId ? `/review/game/${reviewArchiveId}` : "/mistakes?tab=history"}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Разобрать партию
+              </Link>
+            )}
+          </div>
+
+        </div>
       </div>
     </div>
   );
 });
 
 export default ChessboardComponent;
-

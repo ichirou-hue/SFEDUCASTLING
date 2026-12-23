@@ -158,3 +158,451 @@
   fill: #93a39e;
   font: 13px var(--font-ui, sans-serif);
 }
+
+.review-saved-pending,.review-saved-ready{max-width:1350px;margin:0 auto 15px;padding:10px 14px;border:1px solid #ad986b80;border-radius:12px;color:#d4dfd9;background:#07191bef}
+.review-saved-ready a,.review-practice a{color:#ecd19a}
+.review-practice select{margin-left:7px;background:#163033;border:1px solid #ad986b;color:#f4f1e9;padding:5px;border-radius:6px}
+/* --- Метка оценки хода поверх доски разбора ------------------------------ */
+/* Повторяет цвета и свечение значков из списка ходов, но живёт прямо у поля
+   с фигурой: всплывает при смене хода и висит до следующего. Слой не
+   перехватывает мышь и не обрезает метку по краям доски. */
+.review-board-grade-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.review-board-grade {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  padding: 0.3em 0.6em;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 999px;
+  font: 700 1em/1 var(--font-ui, sans-serif);
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.45));
+  animation: review-board-grade-in 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  pointer-events: none;
+}
+
+/* Цвета по умолчанию - с нулевой специфичностью, чтобы классы
+   review-grade--* из списка ходов их перекрывали. */
+:where(.review-board-grade) {
+  background: #183033;
+  border-color: #8ea4a366;
+  color: #f4f1e9;
+}
+
+.review-board-grade.review-grade--best {
+  animation: review-board-grade-in 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both,
+    review-emerald-pulse 2.4s ease-in-out 0.42s infinite;
+}
+
+.review-board-grade.review-grade--brilliant {
+  animation: review-board-grade-in 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both,
+    review-brilliant-pulse 2.6s ease-in-out 0.42s infinite;
+}
+
+.review-board-grade.review-grade--blunder {
+  animation: review-board-grade-in 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both,
+    review-blunder-flash 0.85s ease-out 0.42s both;
+}
+
+@keyframes review-board-grade-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) translateY(10px) scale(0.55);
+  }
+  60% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translateY(-3px) scale(1.08);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) translateY(0) scale(1);
+  }
+}
+
+/* На узких досках подпись не помещается - оставляем только символ. */
+.review-board-grade--compact .review-board-grade-label {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .review-board-grade {
+    animation: none !important;
+  }
+}
+
+/* Подпись состояния в навигации по ходам не должна вылезать за панель:
+   колонка тянется по тексту, а если панель узкая (двухколоночная
+   раскладка), подпись уходит на отдельную строку под кнопками. */
+.review-moves-panel {
+  container-type: inline-size;
+}
+
+@media (min-width: 561px) {
+  .review-navigation {
+    grid-template-columns: minmax(68px, 1fr) minmax(58px, 0.8fr) minmax(130px, 1.6fr) minmax(58px, 0.8fr) minmax(70px, auto);
+  }
+
+  @container (max-width: 470px) {
+    .review-navigation {
+      grid-template-columns: minmax(64px, 1fr) minmax(56px, 0.8fr) minmax(120px, 1.6fr) minmax(56px, 0.8fr);
+    }
+
+    .review-navigation > span {
+      grid-column: 1 / -1;
+      text-align: right;
+    }
+  }
+}
+
+/* --- Дебютный слой разбора (вариант B): вкладки «Ходы / Дебют / Тренер» --- */
+.review-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid rgba(173, 152, 107, 0.35);
+  border-radius: 12px;
+  background: #0a2123;
+  margin-bottom: 10px;
+}
+
+.review-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: #b5bfbb;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  padding: 8px 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.review-tab:hover { color: #f4f1e9; }
+
+.review-tab.is-active {
+  background: #1c3638;
+  border-color: rgba(214, 185, 119, 0.55);
+  color: #d6b977;
+}
+
+.review-tab:focus-visible {
+  outline: 2px solid #d6b977;
+  outline-offset: 2px;
+}
+
+.review-tab span {
+  font-size: 11px;
+  background: rgba(214, 185, 119, 0.18);
+  border-radius: 999px;
+  padding: 1px 6px;
+  color: #ecd7a4;
+  font-variant-numeric: tabular-nums;
+}
+
+.review-tab-panels { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
+.review-tab-panel { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.review-tab-panel .review-moves { max-height: 356px; }
+
+.review-move--theory { box-shadow: inset 3px 0 0 rgba(214, 185, 119, 0.6); }
+.review-move--deviation { box-shadow: inset 3px 0 0 #e28b59; }
+
+.review-theory-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  align-self: start;
+  width: max-content;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 2px 5px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.review-theory-tag--book { color: #ecd7a4; background: rgba(214, 185, 119, 0.13); border: 1px solid rgba(214, 185, 119, 0.45); }
+.review-theory-tag--deviation { color: #ffd2ac; background: rgba(226, 139, 89, 0.16); border: 1px solid rgba(226, 139, 89, 0.55); }
+.review-theory-tag--beyond { color: #b5bfbb; background: rgba(142, 164, 163, 0.14); border: 1px solid rgba(142, 164, 163, 0.4); }
+
+.review-theory-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  background: #0f282b;
+  border: 1px solid #8ea4a355;
+  border-left: 3px solid #d6b977;
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: #cbd8d4;
+}
+
+.review-theory-hint strong { color: #f4e3bd; font-size: 14px; }
+.review-theory-hint p { margin: 3px 0 0; }
+.review-theory-hint button {
+  border: 1px solid #d1b477;
+  border-radius: 9px;
+  background: #183033;
+  color: #e9d4a5;
+  padding: 8px 12px;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.review-theory-hint button:disabled { opacity: 0.45; cursor: default; }
+
+/* Карточка дебюта под доской */
+.review-opening-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  margin-top: 12px;
+  background: rgba(7, 25, 27, 0.9);
+  border: 1px solid rgba(173, 152, 107, 0.5);
+  border-radius: 14px;
+  padding: 10px 12px;
+  color: #f4f1e9;
+  cursor: pointer;
+  font: inherit;
+}
+.review-opening-chip:hover { border-color: #d6b977; }
+.review-opening-chip:focus-visible { outline: 2px solid #d6b977; outline-offset: 2px; }
+.review-opening-chip-text { display: grid; gap: 1px; flex: 1; min-width: 0; }
+.review-opening-chip-text strong { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review-opening-chip-text small { font-size: 11.5px; color: #b5bfbb; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review-opening-chip-arrow { color: #d6b977; font-weight: 700; }
+
+.review-opening-eco {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: rgba(214, 185, 119, 0.14);
+  border: 1px solid rgba(214, 185, 119, 0.5);
+  color: #d6b977;
+  font-weight: 800;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+/* Вкладка «Дебют» */
+.review-opening-tab { display: grid; gap: 10px; align-content: start; }
+.review-opening-status { margin: 0; color: #b5bfbb; font-size: 13px; }
+.review-opening-name { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.review-opening-title { margin: 0; font-size: clamp(19px, 1.8vw, 24px); font-weight: 700; line-height: 1.2; }
+.review-opening-sub { margin: 0; color: #b5bfbb; font-size: 13px; }
+.review-opening-sub strong { color: #ecd7a4; }
+
+.review-opening-progress {
+  height: 8px;
+  border-radius: 99px;
+  background: #1c3434;
+  overflow: hidden;
+}
+.review-opening-progress i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #d1b477, #8fcda2);
+  transition: width 0.25s;
+}
+
+.review-opening-deviation {
+  margin: 0;
+  font-size: 13px;
+  color: #cbd8d4;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.review-opening-deviation b { color: #f4e3bd; }
+
+.review-opening-all {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  text-align: center;
+  padding: 22px 14px;
+  border: 1px dashed rgba(214, 185, 119, 0.4);
+  border-radius: 14px;
+  background: rgba(214, 185, 119, 0.05);
+}
+.review-opening-all h3 { margin: 0; font-size: 18px; color: #f2e2bb; }
+.review-opening-all p { margin: 0; color: #b5bfbb; font-size: 13px; }
+.review-opening-all-check {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #153a2c;
+  color: #a7f3c0;
+  border: 1px solid #68d39188;
+  font-weight: 800;
+}
+
+.review-opening-table-wrap { overflow-x: auto; }
+.review-cont-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.review-cont-table caption { caption-side: top; text-align: left; color: #93a39e; font-size: 12px; padding-bottom: 6px; }
+.review-cont-table th, .review-cont-table td { padding: 7px 8px; border-bottom: 1px solid rgba(173, 152, 107, 0.2); text-align: left; vertical-align: middle; }
+.review-cont-table thead th { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.07em; color: #93a39e; font-weight: 700; }
+.review-cont-table tbody tr:last-child th, .review-cont-table tbody tr:last-child td { border-bottom: 0; }
+.review-cont-table tr.is-best { background: rgba(214, 185, 119, 0.09); }
+.review-cont-table tr.is-best th { border-left: 3px solid #d6b977; }
+.review-cont-move { font-weight: 800; font-size: 14px; font-variant-numeric: tabular-nums; }
+.review-cont-best {
+  margin-left: 5px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #102022;
+  background: #d6b977;
+  border-radius: 999px;
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+.review-cont-table .num { white-space: nowrap; }
+.review-cont-pct { font-weight: 800; font-variant-numeric: tabular-nums; }
+.review-cont-bar { display: block; width: 64px; height: 5px; border-radius: 99px; background: #1c3434; margin-top: 4px; overflow: hidden; }
+.review-cont-bar i { display: block; height: 100%; background: #d6b977; border-radius: 99px; }
+.review-cont-table .res { min-width: 140px; }
+.review-cont-seg { display: flex; height: 6px; border-radius: 99px; overflow: hidden; background: #1c3434; }
+.review-cont-seg i { display: block; min-width: 2px; }
+.review-cont-seg .w { background: #e8e2d1; }
+.review-cont-seg .d { background: #71908a; }
+.review-cont-seg .b { background: #2f4b47; }
+.review-cont-res-num { display: block; margin-top: 3px; font-size: 10.5px; color: #b5bfbb; font-variant-numeric: tabular-nums; }
+
+/* Вкладка «Тренер» */
+.review-coach { display: grid; gap: 10px; }
+.review-coach-log {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  max-height: 378px;
+  overflow: auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: #2a4744 transparent;
+}
+.review-coach-msg { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 8px; align-items: start; }
+.review-coach-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(214, 185, 119, 0.16);
+  border: 1px solid rgba(214, 185, 119, 0.5);
+  color: #d6b977;
+  font-weight: 800;
+  font-size: 11px;
+}
+.review-coach-body {
+  background: #0e2729;
+  border: 1px solid rgba(173, 152, 107, 0.22);
+  border-radius: 12px;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: #dbe5e1;
+  line-height: 1.4;
+}
+.review-coach-body p { margin: 0; }
+.review-coach-msg--deviation .review-coach-body { border-color: rgba(226, 139, 89, 0.5); background: #1d2a26; }
+.review-coach-msg--explain .review-coach-body { border-color: rgba(214, 185, 119, 0.45); background: #17292a; }
+.review-coach-meta { display: block; margin-bottom: 2px; font-size: 10px; color: #93a39e; letter-spacing: 0.03em; text-transform: uppercase; font-weight: 700; }
+
+.review-coach-compose {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-top: 1px solid rgba(173, 152, 107, 0.22);
+  padding-top: 10px;
+}
+.review-coach-current { font-size: 12px; color: #b5bfbb; font-variant-numeric: tabular-nums; }
+.review-coach-compose button {
+  border: 0;
+  border-radius: 9px;
+  background: #d1b477;
+  color: #102022;
+  padding: 8px 12px;
+  font: inherit;
+  font-weight: 700;
+  font-size: 12px;
+  cursor: pointer;
+}
+.review-coach-compose button:hover { background: #e3c88c; }
+.review-coach-compose button:disabled { opacity: 0.45; cursor: default; }
+
+@media (max-width: 560px) {
+  .review-cont-table { font-size: 12px; }
+  .review-cont-table th, .review-cont-table td { padding: 6px 5px; }
+  .review-cont-table .res { min-width: 104px; }
+  .review-cont-bar { width: 48px; }
+  .review-tab-panel .review-moves { max-height: 320px; }
+}
+
+.review-tab-panel[hidden] { display: none; }
+
+.review-opening-mainline {
+  border: 1px solid rgba(173, 152, 107, 0.3);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: rgba(10, 33, 35, 0.72);
+}
+.review-opening-mainline h4 {
+  margin: 0 0 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #93a39e;
+}
+.review-opening-mainline-name { margin: 0 0 4px; font-size: 12.5px; color: #ecd7a4; }
+.review-opening-mainline-pgn { margin: 0; font-size: 12.5px; line-height: 1.5; color: #dbe5e1; word-break: break-word; }
+.review-opening-mainline small { display: block; margin-top: 5px; font-size: 11.5px; color: #b5bfbb; }
+
+/* Карточка дебюта под доской не шире самой доски. */
+.review-opening-chip { max-width: 620px; margin: 12px auto 0; }
+
+.review-theory-hint button:focus-visible,
+.review-coach-compose button:focus-visible {
+  outline: 2px solid #d6b977;
+  outline-offset: 2px;
+}
+
+@media (max-width: 560px) {
+  /* Мобильный список ходов - в одну колонку: в две колонки метка
+     «≠ Теория» и оценка не помещаются и обрезаются. */
+  .review-moves { grid-template-columns: 1fr; }
+  .review-move { flex-wrap: wrap; }
+  .review-tab,
+  .review-theory-hint button,
+  .review-coach-compose button { min-height: 44px; }
+  .review-opening-chip { width: 100%; }
+}

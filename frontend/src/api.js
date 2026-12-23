@@ -56,6 +56,24 @@ export async function fetchCurrentUser() {
   return user;
 }
 
+export async function uploadAvatar(file) {
+  const form = new FormData();
+  form.append("file", file);
+  const { data } = await api.post("/api/avatars/me", form);
+  if (data?.user) {
+    localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+  }
+  return data?.user;
+}
+
+export async function deleteAvatar() {
+  const { data } = await api.delete("/api/avatars/me");
+  if (data?.user) {
+    localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+  }
+  return data?.user;
+}
+
 function saveAuth(data, { newLogin = false } = {}) {
   localStorage.setItem(TOKEN_KEY, data.access_token);
   localStorage.setItem(REFRESH_KEY, data.refresh_token);
@@ -419,6 +437,15 @@ export async function unequipGigacoinCosmetic(cosmeticId) {
   return data;
 }
 
+// === Квесты дня ===
+
+export async function claimQuestReward(code) {
+  // Сервер начисляет награду идемпотентно: повторный клик не даст дубль.
+  const data = await requestPvpApi("POST", "/api/quests/claim", { code });
+  announceGigacoinReward(data);
+  return data;
+}
+
 // === Админ-панель: пользователи, профиль, статистика, роли ===
 
 export async function fetchAdminUsers() {
@@ -436,10 +463,70 @@ export async function fetchAdminUserStats(userId) {
   return data;
 }
 
+// === Админ: история общения пользователей с ИИ-ассистентом ===
+
+export async function fetchAdminChatUsers() {
+  const { data } = await api.get("/api/admin/chat/users");
+  return data;
+}
+
+export async function fetchAdminUserChat(userId, { limit = 50, offset = 0, search } = {}) {
+  const params = { limit, offset };
+  if (search) params.search = search;
+  const { data } = await api.get(`/api/admin/users/${encodeURIComponent(userId)}/chat`, { params });
+  return data;
+}
+
+export async function fetchAdminAnonymousChat({ limit = 50, offset = 0, search } = {}) {
+  const params = { limit, offset };
+  if (search) params.search = search;
+  const { data } = await api.get("/api/admin/chat/anonymous", { params });
+  return data;
+}
+
+export async function downloadAdminUserChat(userId, { search } = {}) {
+  const params = {};
+  if (search) params.search = search;
+  const { data } = await api.get(`/api/admin/users/${encodeURIComponent(userId)}/chat/export`, {
+    params,
+    responseType: "blob",
+  });
+  return data;
+}
+
+export async function downloadAdminAnonymousChat({ search } = {}) {
+  const params = {};
+  if (search) params.search = search;
+  const { data } = await api.get("/api/admin/chat/anonymous/export", {
+    params,
+    responseType: "blob",
+  });
+  return data;
+}
+
 export async function updateUserRole(userId, role) {
   const { data } = await api.patch(`/api/auth/admin/users/${userId}/role`, { role });
   return data;
 }
+
+// Турнир хранит ход партии и выбирает Elo на сервере. Номер соперника,
+// историю ходов и результат от клиента не принимаем.
+const tournamentPath = "/api/band-tournament";
+
+export const bandTournamentApi = {
+  async status() {
+    return (await api.get(tournamentPath)).data;
+  },
+  async start(version) {
+    return (await api.post(tournamentPath + "/start", { version })).data;
+  },
+  async move(version, uci) {
+    return (await api.post(tournamentPath + "/move", { version, uci }, { timeout: 120000 })).data;
+  },
+  async resign(version) {
+    return (await api.post(tournamentPath + "/resign", { version })).data;
+  },
+};
 
 export async function fetchMaiaMove(fen, elo, moves = []) {
   const { data } = await api.post("/api/maia-move", {
@@ -465,11 +552,14 @@ export async function fetchStockfishAnalysis(fen) {
   return data;
 }
 
-export async function fetchCompareMoves(fen, elo, moves = []) {
+export async function fetchCompareMoves(fen, elo, moves = [], gameUid = null) {
+  // gameUid связывает подсказки с конкретной партией на сервере:
+  // клиент не передаёт число подсказок, сервер считает их сам.
   const { data } = await api.post("/api/compare-moves", {
     fen,
     elo,
     moves,
+    game_uid: gameUid,
   });
   return data;
 }
@@ -503,7 +593,17 @@ export async function saveMoveToDataset(move, userId, gameId) {
   return data;
 }
 
-export async function finishGame({ moves, elo, engine, result, status, playerColor = "w" }) {
+export async function finishGame({
+  moves,
+  elo,
+  engine,
+  result,
+  status,
+  playerColor = "w",
+  gameUid = null,
+  clientGameId = null,
+  startFen = null,
+}) {
   const { data } = await api.post("/api/game/finish", {
     moves,
     elo: elo ?? null,
@@ -511,6 +611,9 @@ export async function finishGame({ moves, elo, engine, result, status, playerCol
     result: result || "*",
     status: status || "playing",
     player_color: playerColor,
+    game_uid: gameUid,
+    ...(startFen ? { start_fen: startFen } : {}),
+    client_game_id: clientGameId,
   });
   announceGigacoinReward(data);
   if (getAccessToken() && typeof window !== "undefined") {
@@ -534,8 +637,9 @@ export async function fetchLocalGameHistory() {
 
 /*
  * Разбор партии движком: точность ходов игрока и звёзды (3/2/1).
- * Запрос синхронный: на партию из 40 ходов сервер отвечает не дольше
- * 40 секунд, поэтому кнопку разбора показываем с индикатором.
+ * Запрос синхронный: сервер разбирает партию примерно за 24 секунды
+ * (длинные партии считаются с меньшим временем на ход, очень длинные -
+ * дольше), поэтому кнопку разбора показываем с индикатором.
  */
 export async function reviewGame(moves, playerColor = "w", startFen = null, bothSides = false) {
   const { data } = await api.post("/api/game/review", {
@@ -543,6 +647,23 @@ export async function reviewGame(moves, playerColor = "w", startFen = null, both
     player_color: playerColor,
     ...(startFen ? { start_fen: startFen } : {}),
     ...(bothSides ? { both_sides: true } : {}),
+  });
+  return data;
+}
+
+export async function reviewOpening(moves, startFen = null, online = true) {
+  // Дебютный слой разбора: теория, отклонение и статистика продолжений.
+  const { data } = await api.post("/api/review/opening", {
+    moves: Array.isArray(moves) ? moves : [],
+    ...(startFen ? { start_fen: startFen } : {}),
+    online,
+  });
+  return data;
+}
+
+export async function fetchReviewOpeningForGame(gameId, online = true) {
+  const { data } = await api.get(`/api/review/${encodeURIComponent(gameId)}/opening`, {
+    params: { online },
   });
   return data;
 }
@@ -766,9 +887,18 @@ export async function searchOpeningLines(query, limit = 20) {
   return data;
 }
 
+// Only the public opening book is reused. Keep the API no-store policy intact.
+let openingBook;
 export async function fetchOpenings() {
-  const { data } = await api.get("/api/knowledge/openings");
-  return data;
+  const cached = openingBook;
+  const response = await api.get("/api/knowledge/openings", {
+    headers: cached ? { "If-None-Match": cached.etag } : {},
+    validateStatus: status => status === 200 || (status === 304 && Boolean(cached)),
+  });
+  if (response.status === 304) return cached.data;
+  const etag = response.headers.etag;
+  openingBook = etag ? { etag, data: response.data } : undefined;
+  return response.data;
 }
 
 export async function checkOpeningMove(fen) {
@@ -870,13 +1000,157 @@ export async function downloadAdminInternalDocument(id) {
   return data;
 }
 
+export async function previewAdminInternalDocument(id, { binary = false } = {}) {
+  const { data } = await api.get(`/api/admin/internal-documents/${encodeURIComponent(id)}/preview`, {
+    responseType: binary ? "blob" : "json",
+  });
+  return data;
+}
+
 export async function deleteAdminInternalDocument(id) {
   const { data } = await api.delete(`/api/admin/internal-documents/${encodeURIComponent(id)}`);
+  return data;
+}
+
+export async function listAdminSiteDocuments() {
+  const { data } = await api.get("/api/admin/site-documents");
+  return data;
+}
+
+export async function uploadAdminSiteDocument(slot, file) {
+  const form = new FormData();
+  form.append("file", file);
+  const { data } = await api.post(`/api/admin/site-documents/${encodeURIComponent(slot)}`, form);
+  return data;
+}
+
+export async function resetAdminSiteDocument(slot) {
+  const { data } = await api.delete(`/api/admin/site-documents/${encodeURIComponent(slot)}`);
   return data;
 }
 
 // === Админ: статистика платформы ===
 export async function fetchAdminAnalytics(months = 12) {
   const { data } = await api.get("/api/admin/analytics", { params: { months } });
+  return data;
+}
+
+// Отдельный архив ошибок — данные всегда принадлежат токену текущего пользователя.
+export async function fetchGameMistakes(params = {}) {
+  const { data } = await api.get("/api/game/mistakes", { params });
+  return data;
+}
+export async function fetchGameMistake(id) {
+  const { data } = await api.get(`/api/game/mistakes/${encodeURIComponent(id)}`);
+  return data;
+}
+export async function submitGameMistakeAttempt(id, body) {
+  const { data } = await api.post(`/api/game/mistakes/${encodeURIComponent(id)}/attempt`, body);
+  return data;
+}
+export async function evaluateMistakeMove(fen_before, uci) {
+  const { data } = await api.post("/api/game/mistakes/evaluate", { fen_before, uci });
+  return data;
+}
+
+// Восстановление ошибок из исторических партий текущего аккаунта.
+// Выполняется в фоне: GET показывает состояние и реальные счётчики БД.
+export async function fetchMistakeRecoveryStatus() {
+  const { data } = await api.get('/api/game/mistakes/recovery');
+  return data;
+}
+export async function startMistakeRecovery() {
+  const { data } = await api.post('/api/game/mistakes/recovery');
+  return data;
+}
+export async function importLocalMistakeGames(games) {
+  const { data } = await api.post('/api/game/mistakes/import-local', { games });
+  return data;
+}
+
+// === Админ: обзор базы данных ===
+export async function fetchAdminDatabase(days = 30) {
+  const { data } = await api.get("/api/admin/database", { params: { days } });
+  return data;
+}
+
+// === Админ: журнал сервера и действия пользователей ===
+export async function fetchAdminAppLogs({
+  days = 7,
+  level,
+  q,
+  limit = 50,
+  offset = 0,
+} = {}) {
+  const params = { days, limit, offset };
+  if (level) params.level = level;
+  if (q) params.q = q;
+  const { data } = await api.get("/api/admin/logs/app", { params });
+  return data;
+}
+
+export async function fetchAdminAuditLogs({
+  days = 7,
+  category,
+  eventType,
+  q,
+  limit = 25,
+  offset = 0,
+} = {}) {
+  const params = { days, limit, offset };
+  if (category) params.category = category;
+  if (eventType) params.event_type = eventType;
+  if (q) params.q = q;
+  const { data } = await api.get("/api/admin/logs/audit", { params });
+  return data;
+}
+
+// === Админ: ошибки ИИ-модулей ===
+export async function fetchAdminAiOverview({
+  days = 7,
+  component,
+  provider,
+  category,
+  httpStatus,
+  limit = 25,
+  offset = 0,
+} = {}) {
+  const params = { days, limit, offset };
+  if (component) params.component = component;
+  if (provider) params.provider = provider;
+  if (category) params.category = category;
+  if (httpStatus != null) params.http_status = httpStatus;
+  const { data } = await api.get("/api/admin/ai", { params });
+  return data;
+}
+
+// === Админ: справочники паззлов и дебютов (JSON) ===
+export async function fetchAdminCatalogs() {
+  const { data } = await api.get("/api/admin/catalogs");
+  return data;
+}
+
+export async function validateAdminCatalog(kind, file) {
+  const form = new FormData();
+  form.append("file", file);
+  const { data } = await api.post(
+    `/api/admin/catalogs/${encodeURIComponent(kind)}/validate`,
+    form,
+  );
+  return data;
+}
+
+export async function uploadAdminCatalog(kind, file) {
+  const form = new FormData();
+  form.append("file", file);
+  const { data } = await api.post(`/api/admin/catalogs/${encodeURIComponent(kind)}`, form);
+  return data;
+}
+
+export async function downloadAdminCatalog(kind) {
+  const { data } = await api.get(
+    `/api/admin/catalogs/${encodeURIComponent(kind)}/download`,
+    { responseType: "blob" },
+  );
   return data;
 }

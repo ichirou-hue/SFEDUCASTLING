@@ -12,9 +12,13 @@ from backend.api_gateway.models import FinishGameRequest
 from backend.api_gateway.routes.game import _verified_maia_result, _verified_maia_loss
 from backend.db.base import Base
 from backend.models.gigacoin_event import GigacoinEvent
+from backend.models.puzzle_attempt import PuzzleAttempt
 from backend.models.user import User
 from backend.services.gigacoin_service import (
     DAILY_CAP,
+    DAILY_GOAL_PUZZLES,
+    DAILY_GOAL_REWARD,
+    MAIA_LEVEL_CLEAR_REWARD,
     MAIA_WIN_COINS,
     MAIA_DAILY_LOSS_CAP,
     MAIA_LOSS_COINS,
@@ -24,10 +28,15 @@ from backend.services.gigacoin_service import (
     award_gigacoins,
     charge_maia_loss,
     maia_loss_penalty,
+    MODULE_COMPLETE_REWARD,
+    award_daily_learning_goal,
+    daily_learning_goal_status,
+    maia_level_clear_reward,
     maia_win_reward,
     puzzle_reward,
     training_solve_reward,
 )
+from backend.services.quests import quest_reason
 
 
 @pytest_asyncio.fixture
@@ -77,6 +86,16 @@ def test_training_reward_is_paid_once_per_day():
     assert training_solve_reward([yesterday], today) == ("training_repeat", TRAINING_REPEAT)
     assert training_solve_reward([today], today) is None
     assert training_solve_reward([yesterday, today], today) is None
+
+    assert DAILY_GOAL_REWARD == 5
+    assert DAILY_GOAL_PUZZLES == 3
+    assert MODULE_COMPLETE_REWARD == 10
+    assert MAIA_LEVEL_CLEAR_REWARD == 5
+    assert maia_level_clear_reward(800) == 5
+    assert maia_level_clear_reward(1200) == 5
+    assert maia_level_clear_reward(2600) == 5
+    assert maia_level_clear_reward(2700) == 0
+    assert maia_level_clear_reward(850) == 0
 
 
 def test_game_reward_requires_a_replayed_terminal_result():
@@ -163,6 +182,25 @@ async def test_puzzles_keep_rewarding_after_other_daily_cap(db):
 
 
 @pytest.mark.asyncio
+async def test_quest_rewards_do_not_consume_daily_cap(db):
+    """Награды за квесты выдаются поверх дневного лимита.
+
+    Они не должны уменьшать остаток обычных наград за день: иначе
+    выполненный квест «съедал» бы лимит партий и заданий.
+    """
+    session, user = db
+    now = datetime(2026, 10, 21, 9, tzinfo=timezone.utc)
+
+    assert await award_gigacoins(
+        session, user, quest_reason("active_week"), "2026-W43", 10, now=now, exempt_daily_cap=True
+    ) == 10
+    assert await award_gigacoins(
+        session, user, "training_first", "task-1", DAILY_CAP, now=now
+    ) == DAILY_CAP
+    assert user.gigacoins == DAILY_CAP + 10
+
+
+@pytest.mark.asyncio
 async def test_each_seventh_active_day_adds_a_streak_bonus(db):
     session, user = db
     first_day = datetime(2026, 10, 15, 9, tzinfo=timezone.utc)
@@ -182,3 +220,97 @@ async def test_each_seventh_active_day_adds_a_streak_bonus(db):
     assert rewards[:6] == [2] * 6
     assert rewards[6] == 12  # 2 for the activity and 10 for the seven-day streak.
     assert user.gigacoins == 24
+
+
+@pytest.mark.asyncio
+async def test_daily_goal_requires_three_distinct_solved_puzzles_and_pays_once(db):
+    session, user = db
+    now = datetime(2026, 11, 5, 9, tzinfo=timezone.utc)
+
+    for puzzle_id in ("daily-a", "daily-b"):
+        session.add(PuzzleAttempt(
+            user_id=user.id,
+            puzzle_id=puzzle_id,
+            correct=True,
+            created_at=now,
+        ))
+    await session.flush()
+
+    status = await daily_learning_goal_status(session, user.id, now=now)
+    assert status["completed"] is False
+    assert status["solved_puzzles"] == 2
+    assert await award_daily_learning_goal(session, user, now=now) == 0
+
+    session.add(PuzzleAttempt(
+        user_id=user.id,
+        puzzle_id="daily-c",
+        correct=True,
+        created_at=now,
+    ))
+    await session.flush()
+
+    status = await daily_learning_goal_status(session, user.id, now=now)
+    assert status["completed"] is True
+    assert status["solved_puzzles"] == 3
+
+    assert await award_daily_learning_goal(session, user, now=now) == DAILY_GOAL_REWARD
+    assert await award_daily_learning_goal(session, user, now=now) == 0
+
+    status = await daily_learning_goal_status(session, user.id, now=now)
+    assert status["claimed"] is True
+    assert user.gigacoins == DAILY_GOAL_REWARD
+
+
+@pytest.mark.asyncio
+async def test_repeating_same_puzzle_does_not_complete_daily_goal(db):
+    session, user = db
+    now = datetime(2026, 11, 5, 9, tzinfo=timezone.utc)
+
+    for _ in range(3):
+        session.add(PuzzleAttempt(
+            user_id=user.id,
+            puzzle_id="same-puzzle",
+            correct=True,
+            created_at=now,
+        ))
+    await session.flush()
+
+    status = await daily_learning_goal_status(session, user.id, now=now)
+    assert status["solved_puzzles"] == 1
+    assert status["completed"] is False
+    assert await award_daily_learning_goal(session, user, now=now) == 0
+
+
+@pytest.mark.asyncio
+async def test_maia_level_completion_reward_is_once_per_level(db):
+    session, user = db
+    now = datetime(2026, 11, 5, 9, tzinfo=timezone.utc)
+
+    assert await award_gigacoins(
+        session,
+        user,
+        "maia_level_complete",
+        "1200",
+        maia_level_clear_reward(1200),
+        now=now,
+    ) == MAIA_LEVEL_CLEAR_REWARD
+
+    assert await award_gigacoins(
+        session,
+        user,
+        "maia_level_complete",
+        "1200",
+        maia_level_clear_reward(1200),
+        now=now,
+    ) == 0
+
+    assert await award_gigacoins(
+        session,
+        user,
+        "maia_level_complete",
+        "1300",
+        maia_level_clear_reward(1300),
+        now=now,
+    ) == MAIA_LEVEL_CLEAR_REWARD
+
+    assert user.gigacoins == MAIA_LEVEL_CLEAR_REWARD * 2

@@ -14,6 +14,7 @@
 }
 
 .gigacoin-shop-page > .gigacoin-shop,
+.gigacoin-shop-page > .gigacoin-history,
 .gigacoin-shop-page__back {
   width: min(1120px, calc(100% - 40px));
   flex-shrink: 0;
@@ -51,5 +52,6 @@
     gap: 12px;
   }
   .gigacoin-shop-page > .gigacoin-shop,
+  .gigacoin-shop-page > .gigacoin-history,
   .gigacoin-shop-page__back { width: calc(100% - 24px); }
 }

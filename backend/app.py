@@ -6,11 +6,16 @@
 
 import os
 from backend.api_gateway.upload_security import UploadBodyLimitMiddleware
+from backend.api_gateway.app_logging import configure_app_logging
 from backend.api_gateway.log_redaction import install_safe_log_redaction
 install_safe_log_redaction()  # Avoid leaking secrets during engine setup
+configure_app_logging()  # File journal for admin Logs tab; reattached on startup
 from backend.api_gateway.security_headers import SecurityHeadersMiddleware
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from backend.api_gateway.config_guard import validate_runtime_settings
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
@@ -37,8 +42,14 @@ from backend.api_gateway.state import (
     preload_maia3,
     shutdown_maia3,
 )
+from backend.services.ai_error_log import shutdown_ai_error_writer
+from backend.services.audit_log import shutdown_audit_writer
 
 from backend.api_gateway.routes.game import router as game_router
+from backend.api_gateway.routes.band_tournament import router as band_tournament_router
+from backend.api_gateway.routes.game_mistake_recovery import router as game_mistake_recovery_router
+from backend.api_gateway.routes.game_mistakes import router as game_mistakes_router
+from backend.api_gateway.routes.avatar import router as avatar_router
 from backend.api_gateway.routes.analysis import router as analysis_router
 from backend.api_gateway.routes.mate_in import router as mate_in_router
 from backend.api_gateway.routes.knowledge import router as knowledge_router
@@ -52,14 +63,40 @@ from backend.api_gateway.routes.auth import router as auth_router
 from backend.api_gateway.routes.chess_oauth import router as chess_oauth_router
 from backend.api_gateway.routes.learning import router as learning_router
 from backend.api_gateway.routes.training import router as training_router
-from backend.api_gateway.routes.admin_documents import router as admin_documents_router
+from backend.api_gateway.routes.admin_documents import (
+    public_router as legal_documents_router,
+    router as admin_documents_router,
+    site_router as admin_site_documents_router,
+)
 from backend.api_gateway.routes.admin_analytics import router as admin_analytics_router
+from backend.api_gateway.routes.admin_database import router as admin_database_router
+from backend.api_gateway.routes.admin_catalogs import router as admin_catalogs_router
+from backend.api_gateway.routes.admin_ai import router as admin_ai_router
+from backend.api_gateway.routes.admin_chat import router as admin_chat_router
+from backend.api_gateway.routes.admin_logs import router as admin_logs_router
 from backend.api_gateway.routes.admin import router as admin_router
 from backend.api_gateway.routes.health import router as health_router
 from backend.api_gateway.routes.gigacoins import router as gigacoins_router
+from backend.api_gateway.routes.leaderboard import router as leaderboard_router
+from backend.api_gateway.routes.arena import router as arena_router
+from backend.api_gateway.routes.progress import router as progress_router
+from backend.api_gateway.routes.profile_statistics import router as statistics_router
+from backend.api_gateway.routes.week_plan import router as week_plan_router
+from backend.api_gateway.routes.achievements import router as achievements_router
+from backend.api_gateway.routes.quests import router as quests_router
+from backend.api_gateway.routes.puzzle_review import router as puzzle_review_router
+from backend.api_gateway.routes.lichess_import import router as lichess_import_router
 from backend.api_gateway.routes.pvp import router as pvp_router
+from backend.api_gateway.routes.opening_review import router as opening_review_router
 
-app = FastAPI(title="SFEDUCASTLING API")
+if settings.is_production:
+    validate_runtime_settings(settings)
+app = FastAPI(
+    title="SFEDUCASTLING API",
+    docs_url=None if settings.is_production else "/docs",
+    redoc_url=None if settings.is_production else "/redoc",
+    openapi_url=None if settings.is_production else "/openapi.json",
+)
 # Early multipart body guard: before FastAPI parses UploadFile.
 app.add_middleware(UploadBodyLimitMiddleware)
 
@@ -101,11 +138,11 @@ async def _rate_limit_handler(request: Request, exc: RateLimitExceeded):
     )
 
 
-# CORS из настроек (по умолчанию "*" для разработки; в проде задайте
-# ALLOWED_ORIGINS списком конкретных доменов).
+# Разрешаем только настроенные источники интерфейса.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors.allowed_origins,
+    allow_credentials=settings.cors.allow_credentials,
     allow_methods=settings.cors.allow_methods,
     allow_headers=settings.cors.allow_headers,
     # Без этого браузер скрывает Retry-After от JS на другом origin,
@@ -114,10 +151,22 @@ app.add_middleware(
 )
 
 # Apply to every HTTP response (including CORS preflight and SPA files).
+if settings.security.trusted_hosts:
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.security.trusted_hosts)
 app.add_middleware(SecurityHeadersMiddleware)
+
+# Сжатие ответов. База дебютов отдаётся одним JSON на 3.5 МБ, а
+# разбор партии на 60 ходов легко переходит 100 КБ: без gzip страница
+# ждёт сеть, а не расчёт. Мелкие ответы (health, ошибки) не сжимаются
+# из-за порога, потоковые ответы (SSE) middleware пропускает.
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
 
 # Подключаем маршруты, разбитые по доменам
 app.include_router(game_router)
+app.include_router(band_tournament_router)
+app.include_router(game_mistake_recovery_router)
+app.include_router(game_mistakes_router)
+app.include_router(avatar_router)
 app.include_router(analysis_router)
 app.include_router(mate_in_router)
 app.include_router(knowledge_router)
@@ -133,10 +182,28 @@ app.include_router(learning_router)
 app.include_router(training_router)
 app.include_router(admin_router)
 app.include_router(admin_analytics_router)
+app.include_router(admin_database_router)
+app.include_router(admin_catalogs_router)
+app.include_router(admin_ai_router)
+app.include_router(admin_chat_router)
+app.include_router(admin_logs_router)
 app.include_router(admin_documents_router)
+app.include_router(admin_site_documents_router)
+app.include_router(legal_documents_router)
 app.include_router(health_router)
 app.include_router(gigacoins_router)
 app.include_router(pvp_router)
+app.include_router(arena_router)
+app.include_router(progress_router)
+app.include_router(statistics_router)
+app.include_router(week_plan_router)                       # /api/learning/week-plan
+app.include_router(leaderboard_router)                       # /api/leaderboard, /api/users/{id}/public
+app.include_router(achievements_router)                      # /api/achievements
+app.include_router(quests_router)                            # /api/quests
+app.include_router(puzzle_review_router)                     # /api/learning/puzzles/review-*
+app.include_router(lichess_import_router)                    # /api/integrations/lichess
+app.include_router(opening_review_router)                    # /api/analysis/opening-review
+
 
 class SPAStaticFiles(StaticFiles):
     """StaticFiles с SPA-fallback: при 404 отдаёт index.html.
@@ -165,7 +232,12 @@ class SPAStaticFiles(StaticFiles):
 
 
 # Раздаём статику фронтенда (собранный React в frontend/dist/)
-frontend_dist = os.path.join(os.path.dirname(__file__), "..", "frontend", "dist")
+frontend_dir = os.path.join(os.path.dirname(__file__), "..", "frontend")
+frontend_dist = (
+    os.path.join(frontend_dir, "node_modules", ".cache", "gigachess-dev")
+    if os.getenv("GIGACHESS_LOCAL_BUILD") == "1"
+    else os.path.join(frontend_dir, "dist")
+)
 app.mount(
     "/",
     SPAStaticFiles(directory=frontend_dist, html=True),
@@ -193,6 +265,9 @@ async def startup_event():
 
     # Глушим трейсбеки от оборванных клиентов (WinError 64 при accept).
     windows_accept.quiet_loop_noise()
+    # uvicorn.run пересоздаёт handler'ы своих логгеров, поэтому файловый
+    # журнал переподключаем уже после его настройки logging.
+    configure_app_logging()
 
     # Maia3 стартует долго (импорт torch + загрузка чекпоинта), поэтому
     # греем её заранее и в фоне: иначе эту задержку оплачивает первый ход
@@ -203,7 +278,11 @@ async def startup_event():
 
 @app.on_event("shutdown")
 async def shutdown_event():
+    from backend.api_gateway.state import engine_pool
+    engine_pool.close()
     shutdown_maia3()
+    shutdown_ai_error_writer()
+    shutdown_audit_writer()
 
 
 if __name__ == "__main__":

@@ -417,11 +417,10 @@ export default function LevelTestPage({ onCompleted = null, autoStart = false, o
       <main className="level-test-page level-test-page--centered">
         <div className="level-test-center-wrap">
         <section className="level-test-intro-card">
-          <div className="level-test-kicker">{onCompleted ? "Шаг 2 из 3 · персональный тест" : "SFEDUCASTLING"}</div>
-          <h1>Проверка шахматного уровня</h1>
+          {onCompleted && <div className="level-test-kicker">Шаг 2 из 3</div>}
+          <h1>Проверка тактики</h1>
           <p>
-            Тест состоит из 20 персонально подобранных тактических позиций.
-            Большая часть соответствует вашей предварительной оценке, а соседние уровни проверяют границы.
+            Подберём сложность тренировок по твоим решениям.
           </p>
           <div className="level-test-rules">
             <div><strong>20</strong><span>задач</span></div>
@@ -429,7 +428,7 @@ export default function LevelTestPage({ onCompleted = null, autoStart = false, o
             <div><strong>4</strong><span>рейтинговых диапазона</span></div>
           </div>
           <p className="level-test-note">
-            Во время теста рейтинг позиции, подсказки и решение скрыты, чтобы результат отражал ваш текущий уровень.
+            Во время теста подсказки недоступны
           </p>
           {personalization?.rating_group && (
             <div className="level-test-personalization">
@@ -441,7 +440,7 @@ export default function LevelTestPage({ onCompleted = null, autoStart = false, o
           )}
           {error && <div className="level-test-error">{error}</div>}
           <button className="level-test-primary-btn" onClick={beginTest} disabled={phase === "loading"}>
-            {phase === "loading" ? "Формируем новый набор..." : "Начать проверку уровня"}
+            {phase === "loading" ? "Формируем новый набор..." : "Начать тест"}
           </button>
         </section>
         </div>
@@ -453,7 +452,7 @@ export default function LevelTestPage({ onCompleted = null, autoStart = false, o
   if (phase === "finishing") {
     return (
       <main className="level-test-page level-test-page--centered">
-        <div className="level-test-loading-card">Рассчитываем ваш уровень...</div>
+        <div className="level-test-loading-card">Считаем результат...</div>
       </main>
     );
   }
@@ -476,11 +475,12 @@ export default function LevelTestPage({ onCompleted = null, autoStart = false, o
           <div className="level-test-result-icon">♕</div>
           <div className="level-test-kicker">Результат проверки</div>
           <h1>{name}</h1>
-          <div className="level-test-level-badge">Уровень {level} из 4</div>
+          <div className="level-test-level-badge">Уровень тактики {level} из 4</div>
           {finalRating != null && (
-            <div className="level-test-rating-value">Итоговый рейтинг: <strong>{finalRating}</strong></div>
+            <div className="level-test-rating-value">Оценка по задачам: <strong>{finalRating}</strong></div>
           )}
           <p>{LEVEL_DESCRIPTIONS[level]}</p>
+          <p>Оценка по задачам не меняет игровой рейтинг. Для повышения выиграй турнир.</p>
           <div className="level-test-total-score">
             <strong>{totalCorrect}</strong>
             <span>из {totalQuestions} задач решено точно</span>
@@ -506,6 +506,9 @@ export default function LevelTestPage({ onCompleted = null, autoStart = false, o
             </div>
           )}
           <div className="level-test-result-actions">
+            <button className="level-test-primary-btn" onClick={() => navigate("/play?mode=tournament")}>
+              Перейти в турнир
+            </button>
             <button
               className="level-test-primary-btn"
               onClick={() =>

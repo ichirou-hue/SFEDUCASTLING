@@ -21,6 +21,8 @@ from backend.models.training_lesson import TrainingLesson
 from backend.models.training_module import TrainingModule
 from backend.models.user import User
 from backend.services.gigacoin_service import (
+    MODULE_COMPLETE_REWARD,
+    award_daily_learning_goal,
     award_gigacoins,
     training_solve_reward,
 )
@@ -59,7 +61,7 @@ router = APIRouter(prefix="/api/training", tags=["training"])
 
 
 def _base_difficulty_for_user(user: User) -> int:
-    """Стартовая сложность тем из рейтинга пользователя (тест > анкета)."""
+    """Стартовая сложность тем из рейтинга пользователя (игровой рейтинг, затем анкета)."""
     rating, _ = rating_for_selection(user.elo, user.rating_estimate, user.prior_band)
     return difficulty_for_rating(rating)
 
@@ -68,7 +70,7 @@ def _ensure_module_unlocked(module: TrainingModule, user: User) -> None:
     """403, если модуль закрыт: сначала анкета, потом Elo.
 
     Правило то же, что в ``list_modules``: пока анкета не заполнена, закрыты
-    все модули - она задаёт стартовый уровень. После анкеты модуль
+    все модули. После анкеты модуль
     открывается с нижней границы своей метки уровня, а без рейтинга
     доступны только пороги 0.
     """
@@ -80,14 +82,11 @@ def _ensure_module_unlocked(module: TrainingModule, user: User) -> None:
         return
     required = module_required_elo(module.slug)
     if not user.onboarding_completed:
-        detail = (
-            "Обучение откроется после заполнения анкеты: она определяет "
-            "стартовый уровень и доступные модули."
-        )
+        detail = "Обучение откроется после заполнения анкеты."
     elif user.elo is None:
         detail = (
-            "Модуль откроется после теста уровня: "
-            f"нужен рейтинг Elo {required} и выше."
+            "Начните турнир. "
+            f"Для модуля нужен рейтинг Elo {required} и выше."
         )
     else:
         detail = (
@@ -124,6 +123,9 @@ def _task_public(
     payload = dict(task.payload or {})
     payload.pop("accepted_moves", None)
     correct_option = payload.pop("correct_option", None)
+    # collect_stars отдаётся как есть: apples, nb_moves и piece нужны клиенту,
+    # чтобы нарисовать звёзды. Эталоны (accepted_moves/correct_option) для всех
+    # типов вырезаны выше, ответ пользователя проверяет сервер.
 
     options = payload.get("options")
     if task.task_type == "choose_option" and isinstance(options, list) and options:
@@ -448,8 +450,15 @@ async def check_task(
             )).all())
             if module_task_ids and module_task_ids.issubset(solved_task_ids):
                 gigacoins_earned += await award_gigacoins(
-                    db, user, "module_complete", str(module.id), 10
+                    db,
+                    user,
+                    "module_complete",
+                    str(module.id),
+                    MODULE_COMPLETE_REWARD,
                 )
+
+        # Правильно выполненное задание курса закрывает учебный дейлик.
+        gigacoins_earned += await award_daily_learning_goal(db, user)
         await db.commit()
     else:
         gigacoins_earned += await award_gigacoins(

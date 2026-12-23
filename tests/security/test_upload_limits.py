@@ -180,3 +180,25 @@ async def test_http_small_multipart_body_replayed_exactly():
         r = await client.post('/api/parse-pgn', files={'file': ('game.pgn', b'1. e4 e5 *', 'text/plain')})
     assert r.status_code == 200
     assert r.json()['value'] == '1. e4 e5 *'
+
+
+@pytest.mark.asyncio
+async def test_site_document_upload_has_same_body_limit():
+    app = FastAPI()
+    app.add_middleware(UploadBodyLimitMiddleware)
+    invoked = False
+
+    @app.post('/api/admin/site-documents/{slot}')
+    async def endpoint(slot: str):
+        nonlocal invoked
+        invoked = True
+        return {'ok': True, 'slot': slot}
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        r = await client.post(
+            '/api/admin/site-documents/terms',
+            content=b'x',
+            headers={'Content-Length': str(100 * 1024 * 1024)},
+        )
+    assert r.status_code == 413
+    assert not invoked

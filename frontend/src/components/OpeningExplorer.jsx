@@ -70,6 +70,7 @@ function MoveStats({ move }) {
 
 export default function OpeningExplorer({
   open,
+  initialQuery = "",
   fen,
   orientation = "white",
   onClose,
@@ -132,20 +133,21 @@ export default function OpeningExplorer({
   useEffect(() => {
     if (!open) return;
     window.clearTimeout(rollbackTimerRef.current);
-    setBaseFen(fen || START_FEN);
+    const start = initialQuery ? START_FEN : fen || START_FEN;
+    setBaseFen(start);
     setPath([]);
     setData(null);
     setError("");
-    setQuery("");
+    setQuery(initialQuery);
     setResults(null);
     setSearching(false);
     setHoverMove(null);
     setFocusMove(null);
     shownPreviewRef.current = null;
-    setDisplayed({ fen: fen || START_FEN, animated: false, highlight: null });
+    setDisplayed({ fen: start, animated: false, highlight: null });
     const timer = window.setTimeout(() => closeRef.current?.focus(), 0);
     return () => window.clearTimeout(timer);
-  }, [open]); // позиция на доске берётся в момент открытия
+  }, [open, initialQuery]); // позиция на доске берётся в момент открытия
 
   /*
    * Переходы доски. Вся логика выбора кадра - в boardTransition; здесь только

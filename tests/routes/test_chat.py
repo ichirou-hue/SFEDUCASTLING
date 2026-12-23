@@ -65,6 +65,10 @@ CHAT_OPENINGS = {
 # --- extract_board_fen ---
 
 class TestExtractBoardFen:
+    def test_incomplete_markers_before_valid_position(self):
+        prefix = "[ДОСКА:" * 500
+        assert extract_board_fen(f"{prefix}[доска: {START_FEN}]") == (prefix, START_FEN)
+
     def test_no_marker(self):
         text, fen = extract_board_fen("Просто текстовый ответ без доски.")
         assert text == "Просто текстовый ответ без доски."
@@ -348,3 +352,24 @@ class TestChatAskOpeningTip:
         user_content = self._user_content(engine)
         assert "Топовое продолжение дебюта" not in user_content
 
+
+
+def test_qwen_board_and_general_questions():
+    engine = MagicMock(model="qwen3-1.7b-chess")
+    engine.chat.return_value = "Начните с коротких партий."
+    with (
+        patch("backend.api_gateway.routes.chat._chat_engines", return_value=[("fallback", engine)]),
+        patch("backend.api_gateway.routes.chat._best_move_arrow") as best,
+    ):
+        def ask(message):
+            return client.post("/api/chat/ask", json={"message": message, "fen": START_FEN}).json()
+
+        assert ask("Поле c5 свободно?")["arrow"] is None
+        assert "двойное нападение" in ask("Что такое вилка в шахматах?")["reply"]
+        best.assert_not_called()
+        best.return_value = {"uci": "e2e4", "san": "e4", "from": "e2", "to": "e4"}
+        response = ask("Какой ход за белых?")
+        assert response["arrow"]["san"] in response["reply"]
+        engine.chat.assert_not_called()
+        assert "партий" in ask("Как тренироваться?")["reply"]
+        engine.chat.assert_called_once()

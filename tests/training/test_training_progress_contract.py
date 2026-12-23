@@ -60,7 +60,7 @@ class _FakeDB:
                  puzzle_rows=()):
         self._modules = modules
         self._exec_results = [
-            list(task_rows),
+            [(tid, "collect_stars" if tid == 100 else "make_move", "Звёзды конём", "N", lesson, mod) for tid, lesson, mod in task_rows],
             list(lesson_rows),
             list(attempt_rows),
             list(puzzle_rows),
@@ -137,7 +137,7 @@ def test_progress_omits_topics():
     result = _progress(attempt_rows=[(100, True, None, 1)])
 
     assert "topics" not in result
-    assert set(result) == {"modules", "attempts", "streak"}
+    assert set(result) == {"modules", "attempts", "streak", "stars"}
     assert result["attempts"]["total"] == 1
     assert result["attempts"]["correct"] == 1
     assert result["attempts"]["accuracy"] == 100.0
@@ -345,3 +345,23 @@ def test_progress_counts_attempts_from_locked_modules():
     assert result["attempts"]["total"] == 1
     assert result["attempts"]["correct"] == 1
     assert result["attempts"]["accuracy"] == 100.0
+
+
+def test_star_record_counts_best_only_and_partial_does_not_unlock_module():
+    rows = [(100, False, None, 0.67), (100, False, None, 0.33)]
+    result = _progress(rows)
+    assert result["stars"]["by_task"] == {100: 2}
+    assert result["stars"]["possible"] == 3
+    assert result["stars"]["items"][0]["completed"] is False
+    assert result["modules"]["completed"] == 0
+    assert result["attempts"]["accuracy"] == 0
+    result = _progress([*rows, (100, True, None, 1.0), (100, False, None, 0.33)])
+    assert result["stars"]["earned"] == 3
+    assert result["modules"]["completed"] == 1
+    assert result["attempts"]["accuracy"] == 25.0
+
+
+def test_partial_star_run_does_not_extend_streak():
+    result = _progress([(100, False, _local_noon(), 0.67)])
+    assert result["streak"] == 0
+    assert result["stars"]["earned"] == 2

@@ -2,12 +2,16 @@ from fastapi import APIRouter, HTTPException
 
 from backend.api_gateway.models import ExplainMoveRequest
 from backend.llm.chess_explainer import explain_move
+from backend.services.ai_error_log import record_ai_error
 
 
 router = APIRouter(tags=["explanation"])
 
 
-@router.post("/api/explain-move")
+from backend.api_gateway.usage import quota
+from fastapi import Depends as UsageDepends
+
+@router.post("/api/explain-move", dependencies=[UsageDepends(quota("explain"))])
 def explain_move_endpoint(req: ExplainMoveRequest):
     """Объясняет последний ход игрока через hybrid-анализ."""
 
@@ -27,14 +31,20 @@ def explain_move_endpoint(req: ExplainMoveRequest):
             played_move=req.move,
         )
 
-    except ValueError as e:
+    except ValueError:
         raise HTTPException(
             status_code=400,
-            detail=str(e),
+            detail="Проверьте позицию и ход",
         )
 
     except Exception as e:
-        print(f"[Explanation] Ошибка: {e}")
+        record_ai_error(
+            component="explain",
+            provider="hybrid",
+            message=str(e),
+            exc=e,
+            endpoint="/api/explain-move",
+        )
 
         raise HTTPException(
             status_code=500,

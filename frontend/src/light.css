@@ -410,7 +410,7 @@
 }
 
 :root[data-theme="light"] .user-record-card__detail {
-  color: #748078;
+  color: #5f7067;
 }
 
 :root[data-theme="light"] .user-records__activity {
@@ -427,7 +427,7 @@
 :root[data-theme="light"] .user-record-chart__date,
 :root[data-theme="light"] .user-record-legend span,
 :root[data-theme="light"] .user-record-chart__footer > strong {
-  color: #7d8a81;
+  color: #5f7067;
 }
 
 :root[data-theme="light"] .user-record-chart__plot {
@@ -444,7 +444,7 @@
 }
 
 :root[data-theme="light"] .user-records__tabs button {
-  color: #6d786f;
+  color: #526b61;
 }
 
 :root[data-theme="light"] .user-records__tabs button.is-active {
@@ -464,7 +464,7 @@
 :root[data-theme="light"] .user-records--loading {
   border-color: rgba(160, 124, 54, 0.2);
   background: linear-gradient(145deg, rgba(255, 255, 255, 0.96), rgba(250, 247, 239, 0.94));
-  color: #63736a;
+  color: #526b61;
 }
 
 /* =========================================================================
@@ -502,8 +502,7 @@
 }
 
 :root[data-theme="light"] .user-profile-kicker,
-:root[data-theme="light"] .training-kicker,
-:root[data-theme="light"] .admin-kicker {
+:root[data-theme="light"] .training-kicker {
   color: var(--lt-gold-strong);
 }
 
@@ -694,6 +693,175 @@
 }
 
 /* =========================================================================
+   ИСТОРИЯ GIGACOIN
+   -------------------------------------------------------------------------
+   У истории не было переопределений светлой темы: панель оставалась
+   тёмной посреди бумажной страницы магазина. Приводим её к той же
+   карточной поверхности, что и магазин, включая цвета категорий.
+   ========================================================================= */
+
+:root[data-theme="light"] .gigacoin-history {
+  border-color: var(--lt-line-gold);
+  background: var(--lt-surface);
+  box-shadow: var(--lt-shadow);
+  color: var(--lt-ink);
+}
+
+:root[data-theme="light"] .gigacoin-history__header h2 {
+  color: var(--lt-ink-strong);
+}
+
+:root[data-theme="light"] .gigacoin-history__subtitle {
+  color: var(--lt-muted);
+}
+
+:root[data-theme="light"] .gigacoin-history__day {
+  color: var(--lt-ink);
+}
+
+:root[data-theme="light"] .gigacoin-history__day-date {
+  color: var(--lt-muted);
+}
+
+:root[data-theme="light"] .gigacoin-history__card {
+  border-color: var(--lt-line);
+  background: rgba(255, 255, 255, 0.72);
+}
+
+:root[data-theme="light"] .gigacoin-history__icon {
+  border-color: var(--lt-line-gold);
+  background: var(--lt-gold-soft);
+  color: var(--lt-gold-strong);
+}
+
+:root[data-theme="light"] .gigacoin-history__icon--learning {
+  border-color: rgba(63, 127, 168, 0.3);
+  background: rgba(63, 127, 168, 0.09);
+  color: #2f6b96;
+}
+
+:root[data-theme="light"] .gigacoin-history__icon--game {
+  border-color: rgba(63, 122, 81, 0.3);
+  background: rgba(63, 122, 81, 0.09);
+  color: #3f7a51;
+}
+
+:root[data-theme="light"] .gigacoin-history__icon--shop {
+  border-color: rgba(168, 60, 71, 0.26);
+  background: rgba(168, 60, 71, 0.08);
+  color: #97414c;
+}
+
+:root[data-theme="light"] .gigacoin-history__icon--profile {
+  border-color: rgba(106, 75, 176, 0.28);
+  background: rgba(106, 75, 176, 0.08);
+  color: #6a4bb0;
+}
+
+:root[data-theme="light"] .gigacoin-history__title {
+  color: var(--lt-ink-strong);
+}
+
+:root[data-theme="light"] .gigacoin-history__meta {
+  color: var(--lt-muted);
+}
+
+:root[data-theme="light"] .gigacoin-history__category {
+  color: var(--lt-ink);
+}
+
+:root[data-theme="light"] .gigacoin-history__dot {
+  color: var(--lt-muted-2);
+}
+
+:root[data-theme="light"] .gigacoin-history__amount.is-credit {
+  border-color: var(--lt-line-gold);
+  background: var(--lt-gold-soft);
+  color: var(--lt-gold-strong);
+}
+
+:root[data-theme="light"] .gigacoin-history__amount.is-debit {
+  border-color: rgba(168, 60, 71, 0.22);
+  background: rgba(168, 60, 71, 0.06);
+  color: #97414c;
+}
+
+:root[data-theme="light"] .gigacoin-history__amount.is-neutral {
+  border-color: var(--lt-line);
+  background: rgba(48, 82, 61, 0.05);
+  color: var(--lt-muted);
+}
+
+:root[data-theme="light"] .gigacoin-history__empty {
+  border-color: var(--lt-line-gold);
+  background: rgba(255, 255, 255, 0.5);
+}
+
+:root[data-theme="light"] .gigacoin-history__empty-icon {
+  border-color: var(--lt-line-gold);
+  background: var(--lt-gold-soft);
+  color: var(--lt-gold-strong);
+}
+
+:root[data-theme="light"] .gigacoin-history__empty-title {
+  color: var(--lt-ink-strong);
+}
+
+:root[data-theme="light"] .gigacoin-history__empty-hint {
+  color: var(--lt-muted);
+}
+
+:root[data-theme="light"] .gigacoin-history__skeleton-card {
+  border-color: var(--lt-line);
+  background: rgba(255, 255, 255, 0.55);
+}
+
+:root[data-theme="light"] .gigacoin-history__skeleton-icon,
+:root[data-theme="light"] .gigacoin-history__skeleton-line,
+:root[data-theme="light"] .gigacoin-history__skeleton-amount {
+  background: rgba(48, 82, 61, 0.1);
+}
+
+:root[data-theme="light"] .gigacoin-history__error-box {
+  border-color: rgba(138, 51, 36, 0.28);
+  background: rgba(255, 253, 248, 0.85);
+}
+
+:root[data-theme="light"] .gigacoin-history__error {
+  color: #8a3324;
+}
+
+:root[data-theme="light"] .gigacoin-history__retry,
+:root[data-theme="light"] .gigacoin-history__more {
+  border-color: var(--lt-line-gold);
+  background: var(--lt-gold-soft);
+  color: #6b4d1a;
+}
+
+:root[data-theme="light"] .gigacoin-history__retry:hover:not([aria-disabled="true"]),
+:root[data-theme="light"] .gigacoin-history__more:hover:not([aria-disabled="true"]) {
+  background: rgba(169, 133, 63, 0.2);
+}
+
+:root[data-theme="light"] .gigacoin-history__retry:focus-visible,
+:root[data-theme="light"] .gigacoin-history__more:focus-visible {
+  outline-color: var(--lt-gold-strong);
+}
+
+/* =========================================================================
+   ПЕРЕКЛЮЧАТЕЛЬ СОПЕРНИКА (ИГРА)
+   -------------------------------------------------------------------------
+   В тёмной теме подпись светлая и лежит на тёмном фоне. В светлой она
+   оказывается прямо на светлом фоне страницы и почти исчезала (~1.8:1) -
+   даём ей тёмные чернила. Сам блок кнопок остаётся тёмным «стаканом»,
+   как и на странице PvP.
+   ========================================================================= */
+
+:root[data-theme="light"] .play-mode-picker__label {
+  color: var(--lt-ink);
+}
+
+/* =========================================================================
    ЧАТ (ИГРА И ЗАДАЧИ)
    -------------------------------------------------------------------------
    Базовая панель чата полупрозрачная, и в светлой теме сквозь неё
@@ -842,7 +1010,7 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.8);
   --catalog-ink: var(--lt-ink);
   --catalog-ink-strong: var(--lt-ink-strong);
-  --catalog-muted: var(--lt-muted-2);
+  --catalog-muted: var(--lt-muted);
   --catalog-gold: var(--lt-gold-strong);
   --catalog-gold-soft: var(--lt-gold-soft);
   --catalog-line: var(--lt-line-gold);
@@ -850,10 +1018,47 @@
   --catalog-input: var(--lt-input);
   --catalog-hover: rgba(131, 183, 135, 0.18);
   --catalog-hover-border: rgba(63, 122, 81, 0.3);
+  --catalog-active: rgba(131, 183, 135, 0.3);
   --catalog-focus-border: var(--lt-green);
   --catalog-focus-ring: rgba(63, 122, 81, 0.16);
   --catalog-scroll: rgba(63, 122, 81, 0.45);
   --catalog-error: #9a3f38;
+  --catalog-sticky: #fbf7ee;
+  --catalog-group-line: rgba(160, 124, 54, 0.24);
+  --catalog-hit: rgba(214, 178, 104, 0.42);
+  --catalog-hit-ink: var(--lt-ink-strong);
+}
+
+/* Тома ECO в светлой теме: тёплые приглушённые чернила - зелёный,
+   синий, золото, слива, терракота. */
+:root[data-theme="light"] .chat-catalog [data-volume="A"] {
+  --catalog-volume-ink: #2f6440;
+  --catalog-volume-bg: rgba(63, 122, 81, 0.14);
+  --catalog-volume-border: rgba(63, 122, 81, 0.34);
+}
+
+:root[data-theme="light"] .chat-catalog [data-volume="B"] {
+  --catalog-volume-ink: #25597c;
+  --catalog-volume-bg: rgba(47, 108, 148, 0.12);
+  --catalog-volume-border: rgba(47, 108, 148, 0.32);
+}
+
+:root[data-theme="light"] .chat-catalog [data-volume="C"] {
+  --catalog-volume-ink: #76551b;
+  --catalog-volume-bg: rgba(169, 133, 63, 0.18);
+  --catalog-volume-border: rgba(169, 133, 63, 0.38);
+}
+
+:root[data-theme="light"] .chat-catalog [data-volume="D"] {
+  --catalog-volume-ink: #7a4a6b;
+  --catalog-volume-bg: rgba(122, 74, 107, 0.13);
+  --catalog-volume-border: rgba(122, 74, 107, 0.32);
+}
+
+:root[data-theme="light"] .chat-catalog [data-volume="E"] {
+  --catalog-volume-ink: #8a4a22;
+  --catalog-volume-bg: rgba(162, 89, 46, 0.13);
+  --catalog-volume-border: rgba(162, 89, 46, 0.32);
 }
 
 /* =========================================================================

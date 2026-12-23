@@ -4,6 +4,7 @@ import { Chess } from "chess.js";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   checkTrainingTask,
+  fetchRatingBandProgress,
   fetchTrainingDue,
   fetchTrainingLesson,
   fetchTrainingModule,
@@ -15,9 +16,11 @@ import SiteFooter from "./SiteFooter.jsx";
 import RatingBandProgress from "./RatingBandProgress.jsx";
 import useBoardAnnotations from "../useBoardAnnotations.js";
 import BoardAnnotationCircles from "./BoardAnnotationCircles.jsx";
+import BoardStars from "./BoardStars.jsx";
 import { getCheckState, getKingCheckStyle } from "../chessStatus.js";
 import { playMoveSound } from "../moveSound.js";
 import "./LearningCrossLinks.css";
+import "./StarCourse.css";
 
 const PIECE_IMAGES = {
   wK: "/pieces/white_king.svg",
@@ -45,6 +48,11 @@ const customPieces = Object.fromEntries(
 // ответа (мс): достаточно, чтобы прочитать разбор, но не скучно ждать.
 const AUTO_ADVANCE_DELAY_MS = 2500;
 
+const ROUTE_TITLES = {
+  N: "Маршрут коня", R: "Маршрут ладьи", B: "Маршрут слона",
+  Q: "Маршрут ферзя", K: "Маршрут короля", P: "Маршрут пешки",
+};
+
 const MODULE_ICONS = {
   pawn: "♙",
   knight: "♘",
@@ -66,6 +74,7 @@ const TASK_TYPE_LABELS = {
   select_squares: "Выбор клеток",
   make_move: "Ход на доске",
   choose_option: "Выбор ответа",
+
 };
 
 function getApiError(error, fallback) {
@@ -139,11 +148,100 @@ function getTaskHint(task) {
     return `Сначала проверьте самые естественные легальные ходы: шахи, взятия и прямые угрозы.${source}`;
   }
 
+  if (task.task_type === "collect_stars") {
+    return "Цели стоят на месте. Чтобы получить три звезды, выбирайте путь, на котором каждый ход берёт цель.";
+  }
+
   if (task.task_type === "choose_option") {
     return "Сверьтесь с теорией слева и исключите варианты, которые нарушают разобранное в уроке правило.";
   }
 
   return "Вернитесь к теории урока и разбейте задачу на один простой шаг.";
+}
+
+/*
+ * Клетки звёзд из payload.apples. Звёзды - неподвижные пешки соперника:
+ * сквозь них фигура не проходит, но их можно взять, поэтому на доске
+ * задания они стоят реальными фигурами.
+ */
+function getStarSquares(task) {
+  const apples = task?.payload?.apples;
+  if (!Array.isArray(apples)) return [];
+  const squares = apples.filter(
+    (square) => typeof square === "string" && square,
+  );
+  if (squares.length === 0) return squares;
+
+  // Клетку, уже занятую фигурой из FEN урока, звездой не считаем:
+  // иначе пешка перекрыла бы фигуру и позиция стала бы другой.
+  let game;
+  try {
+    game = new Chess(task.fen);
+  } catch {
+    return squares;
+  }
+  return squares.filter((square) => !game.get(square));
+}
+
+// FEN локальной доски задания: позиция урока плюс пешки соперника на
+// клетках звёзд. Клетка, которую движок не принял, просто пропускается
+// (put вернёт false) - задание должно остаться решаемым.
+function withStarPawns(fen, squares) {
+  let game;
+  try {
+    game = new Chess(fen);
+  } catch {
+    return fen;
+  }
+  const starColor = game.turn() === "w" ? "b" : "w";
+  for (const square of squares) {
+    game.put({ type: "p", color: starColor }, square);
+  }
+  return game.fen();
+}
+
+// Стартовый FEN задания collect_stars: позиция урока плюс звёзды-пешки.
+// У остальных заданий звёзд нет.
+function initialStarFen(task) {
+  if (task?.task_type !== "collect_stars") return null;
+  return withStarPawns(task.fen, getStarSquares(task));
+}
+
+// FEN для отображения: пешки-звёзды (цвета соперника) с доски
+// убираются, потому что на их клетках рисуется пометка BoardStars - как
+// кружочки, без фигуры. Собранные звёзды к этому моменту уже исчезли
+// вместе со взятием, а своя пешка игрока на клетке звезды остаётся.
+function withoutStarPawns(fen, squares) {
+  let game;
+  try {
+    game = new Chess(fen);
+  } catch {
+    return fen;
+  }
+  const starColor = game.turn() === "w" ? "b" : "w";
+  let removed = false;
+  for (const square of squares) {
+    const piece = game.get(square);
+    if (piece && piece.type === "p" && piece.color === starColor) {
+      game.remove(square);
+      removed = true;
+    }
+  }
+  return removed ? game.fen() : fen;
+}
+
+/*
+ * Очередь хода в collect_stars: соперник не отвечает, поэтому после
+ * хода игрока очередь возвращается ему. chess.js после хода отдаёт ход
+ * другой стороне - переключаем обратно и гасим поле взятия на проходе:
+ * оно относилось к уже сделанному ходу.
+ */
+function keepTurnForPlayer(fen, color) {
+  const tokens = fen.split(" ");
+  if (tokens.length < 6 || !color) return fen;
+  tokens[1] = color;
+  tokens[3] = "-";
+  return tokens.join(" ");
 }
 
 export default function TrainingPage({ user, onRegister }) {
@@ -194,6 +292,16 @@ export default function TrainingPage({ user, onRegister }) {
   const [boardWidth, setBoardWidth] = useState(500);
   const [hintsUsed, setHintsUsed] = useState(0);
   const [hintVisible, setHintVisible] = useState(false);
+  // Задание collect_stars: логическая доска со звёздами-пешками и уже
+  // сделанные ходы в UCI. Ответ уходит на сервер одним запросом.
+  const [starBoardFen, setStarBoardFen] = useState(null);
+  const [starMoves, setStarMoves] = useState([]);
+  // Подсказка после хода мимо звезды (см. STAR_MISS_HINT).
+  const [starMoveHint, setStarMoveHint] = useState(null);
+  // Зеркало starBoardFen для двух быстрых ходов подряд: состояние
+  // обновится только к следующему рендеру, а второй ход обязан
+  // считаться от уже изменённой позиции.
+  const starFenRef = useRef(null);
   const taskStartedAtRef = useRef(Date.now());
   const openingModuleRef = useRef(null);
   // Какое задание уже открыто по deep link: защищает от повторного запуска
@@ -243,13 +351,59 @@ export default function TrainingPage({ user, onRegister }) {
     commonTasks.every((task) => solvedTaskIds.has(task.id));
 
   const currentTask = visibleTasks[taskIndex] || null;
-  const boardPosition = boardFen || currentTask?.fen || null;
+  // Доска collect_stars: в starBoardFen лежат пешки-звёзды (по ним
+  // считаются законы ходов), а на доску отдаётся тот же FEN без них -
+  // звезду рисует слой пометок, а не фигура.
+  const starBoard = useMemo(() => {
+    if (currentTask?.task_type !== "collect_stars") {
+      return { fen: null, logicFen: null, squares: [] };
+    }
+    const apples = getStarSquares(currentTask);
+    // Запасной путь на первый рендер: starBoardFen выставляется эффектом
+    // при открытии задания, но доска не должна мигнуть позицией без звёзд.
+    const sourceFen = starBoardFen || withStarPawns(currentTask.fen, apples);
+    let game;
+    try {
+      game = new Chess(sourceFen);
+    } catch {
+      return {
+        fen: currentTask.fen,
+        logicFen: currentTask.fen,
+        squares: apples,
+      };
+    }
+    // Звезда - пешка соперника. Своя пешка игрока, вставшая на
+    // клетку собранной звезды, звездой не считается.
+    const starColor = game.turn() === "w" ? "b" : "w";
+    const squares = apples.filter((square) => {
+      const piece = game.get(square);
+      return Boolean(
+        piece && piece.type === "p" && piece.color === starColor,
+      );
+    });
+    return {
+      fen: withoutStarPawns(game.fen(), squares),
+      logicFen: game.fen(),
+      squares,
+    };
+  }, [currentTask, starBoardFen]);
+  const isStarTask = currentTask?.task_type === "collect_stars";
+  const starTotal = isStarTask ? getStarSquares(currentTask).length : 0;
+  const collected = starTotal - starBoard.squares.length;
+  const allCollected = isStarTask && collected === starTotal;
+  const bestStars = Math.max(progress?.stars?.by_task?.[currentTask?.id] ?? 0, taskResult?.details?.stars ?? 0);
+  const projectedStars = allCollected && starMoves.length === starTotal ? 3
+    : collected * 2 >= starTotal ? 2 : Number(collected > 0);
+  const boardPosition =
+    starBoard.fen || boardFen || currentTask?.fen || null;
+  // Позиция для расчёта законных ходов: у collect_stars со звёздами-пешками.
+  const logicFen = starBoard.logicFen || boardFen || currentTask?.fen || null;
   const { circles, toggleCircle, handleBoardMouseDown } = useBoardAnnotations({
     fen: boardPosition,
   });
   const checkState = useMemo(
-    () => getCheckState(boardPosition),
-    [boardPosition],
+    () => getCheckState(logicFen),
+    [logicFen],
   );
   // Следим за конкретным пользователем, а не за объектом целиком:
   // обновление профиля (идентичный id) не должно перезагружать курс.
@@ -263,6 +417,26 @@ export default function TrainingPage({ user, onRegister }) {
     }
     return map;
   }, [progress]);
+
+  const [finalInvite, setFinalInvite] = useState(null);
+  const moduleComplete = moduleProgressBySlug.get(selectedModule?.slug)?.completed;
+  useEffect(() => {
+    let cancelled = false;
+    setFinalInvite(null);
+    if (!userId || !moduleComplete) return;
+    fetchRatingBandProgress().then(({ final_access: access }) => {
+      if (!cancelled && access?.unlocked && access.modules.some(m => m.slug === selectedModule.slug)) {
+        setFinalInvite(access.elo);
+      }
+    }).catch(() => {}); // Доступ к урокам не зависит от загрузки турнира.
+    return () => { cancelled = true; };
+  }, [userId, selectedModule?.slug, moduleComplete]);
+
+  const finalButton = finalInvite && (
+    <button type="button" className="training-next-btn" onClick={() => navigate("/play?mode=tournament")}>
+      Финал открыт · Бот {finalInvite} Elo →
+    </button>
+  );
 
   // Просроченные повторения, разложенные по модулям: на карточке модуля
   // показываем красный «!» только там, где действительно есть что повторять.
@@ -591,6 +765,11 @@ export default function TrainingPage({ user, onRegister }) {
     setBoardFen(currentTask.fen);
     setHintsUsed(0);
     setHintVisible(false);
+    const starFen = initialStarFen(currentTask);
+    setStarMoves([]);
+    setStarBoardFen(starFen);
+    starFenRef.current = starFen;
+    setStarMoveHint(null);
     taskStartedAtRef.current = Date.now();
   }, [currentTask?.id]);
 
@@ -600,7 +779,7 @@ export default function TrainingPage({ user, onRegister }) {
   // «Следующее задание», дотсы) меняет taskIndex → таймер отменяется,
   // а новый урок сбрасывает taskResult в эффекте выше.
   useEffect(() => {
-    if (!taskResult?.correct) return undefined;
+    if (isStarTask || !taskResult?.correct) return undefined;
     if (taskIndex >= visibleTasks.length - 1) return undefined;
 
     const timer = setTimeout(() => {
@@ -608,18 +787,16 @@ export default function TrainingPage({ user, onRegister }) {
     }, AUTO_ADVANCE_DELAY_MS);
 
     return () => clearTimeout(timer);
-  }, [taskResult?.correct, taskIndex, visibleTasks.length]);
+  }, [isStarTask, taskResult?.correct, taskIndex, visibleTasks.length]);
 
-  // Подсказка для закрытого модуля. Сначала проверяем анкету: до неё
-  // закрыты все модули, и обещать «откроется при Elo N» неверно. Без
-  // пройденного теста уровня рейтинга тоже ещё нет - сначала тест.
+  // Сначала проверяем анкету, затем игровой рейтинг.
   const lockedModuleHint = useCallback(
     (module) => {
       if (user && user.onboarding_completed === false) {
         return "Модуль откроется после заполнения анкеты";
       }
       return user?.elo == null
-        ? `Модуль откроется после теста уровня: нужен Elo ${module.required_elo}+`
+        ? `Начните турнир. Для модуля нужен Elo ${module.required_elo}+`
         : `Откроется с Elo ${module.required_elo}+`;
     },
     [user?.elo, user?.onboarding_completed],
@@ -629,12 +806,12 @@ export default function TrainingPage({ user, onRegister }) {
     if (!module.enabled) return;
     if (module.locked) {
       if (user && user.onboarding_completed === false) {
-        setError("Обучение откроется после заполнения анкеты: она определяет стартовый уровень.");
+        setError("Обучение откроется после заполнения анкеты.");
         return;
       }
       setError(
         user?.elo == null
-          ? `Модуль откроется после теста уровня: нужен рейтинг Elo ${module.required_elo} и выше.`
+          ? `Начните турнир. Для модуля нужен рейтинг Elo ${module.required_elo} и выше.`
           : `Модуль откроется при рейтинге Elo ${module.required_elo} и выше.`,
       );
       return;
@@ -716,7 +893,7 @@ export default function TrainingPage({ user, onRegister }) {
         if (module.locked) {
           setError(
             user?.elo == null
-              ? `Модуль откроется после теста уровня: нужен рейтинг Elo ${module.required_elo} и выше.`
+              ? `Начните турнир. Для модуля нужен рейтинг Elo ${module.required_elo} и выше.`
               : `Модуль откроется при рейтинге Elo ${module.required_elo} и выше.`,
           );
           return;
@@ -1039,6 +1216,79 @@ export default function TrainingPage({ user, onRegister }) {
     submitAnswer({ option: selectedOption });
   };
 
+  const handleCheckStarMoves = () => {
+    if (starMoves.length === 0) return;
+    // На сервер уходят только UCI-ходы; SAN хранится лишь для показа.
+    submitAnswer({ moves: starMoves.map((move) => move.uci) });
+  };
+
+  const playStarMove = useCallback(
+    (from, to) => {
+      if (currentTask?.task_type !== "collect_stars") return false;
+      if (taskResult || checking || allCollected || starMoves.length >= 40) return false;
+
+      const sourceFen = starFenRef.current || initialStarFen(currentTask);
+
+      let game;
+      try {
+        game = new Chess(sourceFen);
+      } catch {
+        return false;
+      }
+      const playerColor = game.turn();
+      const required = currentTask.payload?.piece?.toLowerCase();
+      if (required && game.get(from)?.type !== required) {
+        setStarMoveHint("Используйте фигуру из названия задания.");
+        return false;
+      }
+      const targetPiece = game.get(to);
+      // Засчитывается только взятие звезды - пешки соперника.
+      const starAtTarget = Boolean(
+        targetPiece &&
+          targetPiece.type === "p" &&
+          targetPiece.color !== playerColor,
+      );
+
+      let move;
+      try {
+        move = game.move({ from, to, promotion: "q" });
+      } catch {
+        return false;
+      }
+      if (!move) return false;
+
+      playMoveSound();
+      setStarMoveHint(starAtTarget ? null : "Ход без взятия. Теперь максимум за этот маршрут 2 из 3.");
+      const nextFen = keepTurnForPlayer(game.fen(), playerColor);
+      starFenRef.current = nextFen;
+      setStarBoardFen(nextFen);
+      setStarMoves((previous) => [
+        ...previous,
+        {
+          uci: `${move.from}${move.to}${move.promotion || ""}`,
+          san: move.san,
+        },
+      ]);
+      return true;
+    },
+    [checking, currentTask, taskResult, allCollected, starMoves.length],
+  );
+
+  // Сброс задания: звёзды-пешки ставятся заново из FEN урока, список
+  // сделанных ходов очищается.
+  const resetStarTask = () => {
+    taskStartedAtRef.current = Date.now();
+    if (!currentTask) return;
+    const fen = initialStarFen(currentTask);
+    setStarMoves([]);
+    setStarBoardFen(fen);
+    starFenRef.current = fen;
+    setStarMoveHint(null);
+    setMoveSource(null);
+    setLegalMovesForSelected([]);
+    setTaskResult(null);
+  };
+
   const handleShowTaskHint = () => {
     if (!currentTask || taskResult?.correct) return;
     if (!hintVisible) {
@@ -1064,17 +1314,26 @@ export default function TrainingPage({ user, onRegister }) {
 
   const handlePieceDrop = useCallback(
     (sourceSquare, targetSquare) => {
+      if (currentTask?.task_type === "collect_stars") {
+        // Ход применяется локально сразу: позицию задания двигает
+        // собственное состояние доски, а не ответ сервера.
+        playStarMove(sourceSquare, targetSquare);
+        setMoveSource(null);
+        setLegalMovesForSelected([]);
+        return false;
+      }
       if (currentTask?.task_type !== "make_move") return false;
       submitMove(sourceSquare, targetSquare);
       // Возвращаем false: доску меняем только после подтверждения backend.
       return false;
     },
-    [currentTask?.task_type, submitMove],
+    [currentTask?.task_type, playStarMove, submitMove],
   );
 
   const handleSquareClick = useCallback(
     (square) => {
       if (!currentTask || taskResult?.correct || checking) return;
+      if (currentTask.task_type === "collect_stars" && (taskResult || allCollected)) return;
 
       if (currentTask.task_type === "select_squares") {
         if (square === currentTask.source_square) return;
@@ -1086,14 +1345,22 @@ export default function TrainingPage({ user, onRegister }) {
         return;
       }
 
-      if (currentTask.task_type === "make_move") {
+      if (
+        currentTask.task_type === "make_move" ||
+        currentTask.task_type === "collect_stars"
+      ) {
         let game;
         try {
-          game = new Chess(boardFen || currentTask.fen);
+          game = new Chess(logicFen);
         } catch {
           return;
         }
         const piece = game.get(square);
+        const required = currentTask.task_type === "collect_stars" && currentTask.payload?.piece?.toLowerCase();
+        if (required && piece?.color === game.turn() && piece.type !== required) {
+          setStarMoveHint("Используйте фигуру из названия задания.");
+          return;
+        }
         const isOwnPiece = Boolean(piece && piece.color === game.turn());
 
         if (!moveSource) {
@@ -1119,14 +1386,24 @@ export default function TrainingPage({ user, onRegister }) {
           return;
         }
 
+        if (currentTask.task_type === "collect_stars") {
+          playStarMove(moveSource, square);
+          setMoveSource(null);
+          setLegalMovesForSelected([]);
+          return;
+        }
+
         submitMove(moveSource, square);
       }
     },
     [
-      boardFen,
       checking,
       currentTask,
+      logicFen,
       moveSource,
+      playStarMove,
+      allCollected,
+      taskResult,
       submitMove,
       taskResult?.correct,
     ],
@@ -1158,7 +1435,9 @@ export default function TrainingPage({ user, onRegister }) {
     if (legalMovesForSelected.length > 0 && currentTask) {
       let game = null;
       try {
-        game = new Chess(boardFen || currentTask.fen);
+        // Позиция со звёздами-пешками: на занятую клетку рисуется
+        // кольцо взятия, а не точка хода.
+        game = new Chess(logicFen);
       } catch {
         game = null;
       }
@@ -1198,11 +1477,10 @@ export default function TrainingPage({ user, onRegister }) {
 
     return styles;
   }, [
-    boardFen,
     checkState,
-    currentTask?.fen,
     currentTask?.source_square,
     legalMovesForSelected,
+    logicFen,
     moveSource,
     selectedSquares,
   ]);
@@ -1354,12 +1632,12 @@ export default function TrainingPage({ user, onRegister }) {
                         if (!module.enabled) return;
                         if (module.locked) {
                           if (user && user.onboarding_completed === false) {
-                            setError("Обучение откроется после заполнения анкеты: она определяет стартовый уровень.");
+                            setError("Обучение откроется после заполнения анкеты.");
                             return;
                           }
                           setError(
                             user?.elo == null
-                              ? `Модуль откроется после теста уровня: нужен рейтинг Elo ${module.required_elo} и выше.`
+                              ? `Начните турнир. Для модуля нужен рейтинг Elo ${module.required_elo} и выше.`
                               : `Модуль откроется при рейтинге Elo ${module.required_elo} и выше.`,
                           );
                           return;
@@ -1551,6 +1829,7 @@ export default function TrainingPage({ user, onRegister }) {
               </div>
             )}
             <p>{selectedModule.description}</p>
+            {finalButton}
           </div>
         </section>
 
@@ -1885,6 +2164,10 @@ export default function TrainingPage({ user, onRegister }) {
                   squares={circles}
                   boardWidth={boardWidth}
                 />
+                <BoardStars
+                  squares={starBoard.squares}
+                  boardWidth={boardWidth}
+                />
               </div>
             </div>
           ) : (
@@ -1895,11 +2178,11 @@ export default function TrainingPage({ user, onRegister }) {
         <aside className="training-task-panel">
           {currentTask && (
             <>
-              <div className="training-task-type">
+              {!isStarTask && <div className="training-task-type">
                 {TASK_TYPE_LABELS[currentTask.task_type] || "Учебное задание"}
-              </div>
-              <h2>{currentTask.title}</h2>
-              <p className="training-task-instruction">{currentTask.instruction}</p>
+              </div>}
+              <h2>{isStarTask ? ROUTE_TITLES[currentTask.payload?.piece] || currentTask.title : currentTask.title}</h2>
+              {!isStarTask && <p className="training-task-instruction">{currentTask.instruction}</p>}
 
               {currentTask.task_type === "select_squares" && (
                 <div className="training-selected-summary">
@@ -1916,6 +2199,34 @@ export default function TrainingPage({ user, onRegister }) {
                 <div className="training-help-text">
                   Перетащите фигуру с выделенного поля или выберите начальную и
                   конечную клетки двумя кликами.
+                </div>
+              )}
+
+              {isStarTask && (
+                <div className="star-round" aria-live="polite">
+                  <div className="star-medals" aria-label={`Звёзд: ${projectedStars} из 3`}>
+                    {[1,2,3].map(n => <span key={n} className={n <= projectedStars ? "lit" : ""}>★</span>)}
+                  </div>
+                  <div className="star-facts">
+                    <span>Цели <b>{collected}/{starTotal}</b></span>
+                    <span>Ходы <b>{starMoves.length}</b></span>
+                    <span>Рекорд <b>{bestStars}/3</b></span>
+                  </div>
+                  <div className="star-slots" aria-hidden="true">
+                    {getStarSquares(currentTask).map(sq =>
+                      <span key={sq} className={starBoard.squares.includes(sq) ? "" : "taken"}>{sq}</span>)}
+                  </div>
+                  <p>{taskResult?.feedback || (allCollected ? "Все цели собраны. Сохраните результат."
+                    : starMoves.length >= 40 ? "Лимит ходов исчерпан. Завершите попытку."
+                    : starMoveHint || `Соберите все цели за ${starTotal} ${starTotal >= 5 ? "ходов" : "хода"}.`)}</p>
+
+                  <details>
+                    <summary>Как считается результат</summary>
+                    <p>★★★ Все цели без лишних ходов.</p>
+                    <p>★★ Хотя бы половина целей или все с лишними ходами.</p>
+                    <p>★ Меньше половины, но хотя бы одна цель.</p>
+                    <p>Сохраняем лучший результат. Для зачёта соберите всё. В попытке до 40 ходов.</p>
+                  </details>
                 </div>
               )}
 
@@ -1966,6 +2277,19 @@ export default function TrainingPage({ user, onRegister }) {
                 </div>
               )}
 
+              {isStarTask && (
+                <div className="training-actions">
+                  {!taskResult && <button type="button" className="training-primary-btn"
+                    onClick={handleCheckStarMoves} disabled={checking || !starMoves.length}>
+                    {checking ? "Проверяем…" : allCollected ? "Сохранить результат" : "Завершить попытку"}
+                  </button>}
+                  <button type="button" className="training-secondary-btn" onClick={resetStarTask}
+                    disabled={checking || !starMoves.length}>
+                    {taskResult ? "Сыграть ещё раз" : "Начать заново"}
+                  </button>
+                </div>
+              )}
+
               {currentTask.task_type === "choose_option" && !taskResult?.correct && (
                 <div className="training-actions">
                   <button
@@ -2001,7 +2325,7 @@ export default function TrainingPage({ user, onRegister }) {
                 <div className="training-checking">Проверяем ход...</div>
               )}
 
-              {taskResult && (
+              {taskResult && !isStarTask && (
                 <div
                   className={`training-result ${
                     taskResult.correct
@@ -2025,6 +2349,7 @@ export default function TrainingPage({ user, onRegister }) {
                 </div>
               )}
 
+              {taskResult?.correct && finalButton}
               {taskResult?.correct && taskIndex < visibleTasks.length - 1 && (
                 <button type="button" className="training-next-btn" onClick={nextTask}>
                   Следующее задание →

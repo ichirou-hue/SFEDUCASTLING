@@ -91,6 +91,52 @@ def test_validate_training_task_rejects_wrong_target_piece():
     assert validate_training_task(task)
 
 
+def test_validate_training_task_accepts_collect_stars():
+    task = {
+        "task_type": "collect_stars",
+        "fen": "7k/8/8/8/8/2N5/8/K7 w - - 0 1",
+        "source_square": None,
+        "payload": {"apples": ["e4", "d6"], "nb_moves": 2, "piece": "N"},
+    }
+    assert validate_training_task(task) == []
+
+
+def test_validate_training_task_rejects_broken_collect_stars():
+    broken = {
+        "task_type": "collect_stars",
+        "fen": "7k/8/8/8/8/2N5/8/K7 w - - 0 1",
+        "source_square": "c3",
+        "payload": {"apples": ["c3", "zz"], "nb_moves": 0, "piece": "N"},
+    }
+    errors = validate_training_task(broken)
+    assert any("source_square" in error for error in errors)
+    assert any("занятой" in error for error in errors)
+    assert any("некорректная клетка" in error for error in errors)
+    assert any("nb_moves" in error for error in errors)
+
+
+def test_validate_training_task_rejects_star_on_edge_rank():
+    bad = {
+        "task_type": "collect_stars",
+        "fen": "7k/8/8/8/8/2N5/8/K7 w - - 0 1",
+        "source_square": None,
+        "payload": {"apples": ["a8"], "nb_moves": 1, "piece": "N"},
+    }
+    errors = validate_training_task(bad)
+    assert any("крайней горизонтали" in error for error in errors), errors
+
+
+def test_validate_training_task_rejects_nb_moves_less_than_apples():
+    bad = {
+        "task_type": "collect_stars",
+        "fen": "7k/8/8/8/8/2N5/8/K7 w - - 0 1",
+        "source_square": None,
+        "payload": {"apples": ["f6", "g4", "h2"], "nb_moves": 2, "piece": "N"},
+    }
+    errors = validate_training_task(bad)
+    assert any("nb_moves" in error for error in errors), errors
+
+
 def test_all_course_tasks_are_chess_correct():
     for module_slug, lessons in LESSONS_BY_MODULE.items():
         for lesson in lessons:

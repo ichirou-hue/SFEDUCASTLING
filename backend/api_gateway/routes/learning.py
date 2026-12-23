@@ -12,12 +12,16 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from backend.api_gateway import state
 from backend.api_gateway.dependecies import get_current_user
 from backend.api_gateway.models import PuzzleAnswerRequest
 from backend.db.session import get_db
 from backend.models.game import Game
+from backend.models.band_tournament import BandTournament
+from backend.services.band_tournament import CUPS, MAX_BAND, START_RATING, band_index
+from backend.services.tournament_training import final_access
 from backend.models.gigacoin_event import GigacoinEvent
 from backend.models.level_test import LevelTest
 from backend.models.puzzle_attempt import PuzzleAttempt
@@ -60,15 +64,19 @@ from backend.services.dynamic_difficulty import (
     public_difficulty_profile,
     update_theme_difficulty_after_attempt,
 )
+from backend.services.game_insights import load_user_game_insights
 from backend.services.gigacoin_service import (
     LEVEL_TEST_REWARD,
     PUZZLE_STREAK_REWARDS,
+    award_daily_learning_goal,
     award_gigacoins,
     puzzle_reward,
 )
 from backend.services.local_time import LOCAL_TZ, local_today
 from backend.services.phase_accuracy import load_user_phase_accuracy
+from backend.services.skill_metrics import player_history, save_topics
 from backend.services.user_records import build_user_records
+from backend.services.opening_stats import build_opening_stats
 
 router = APIRouter(tags=["learning"])
 
@@ -555,11 +563,9 @@ async def level_test_submit(
     if locked_user is None:
         raise HTTPException(status_code=401, detail="Пользователь не найден")
 
-    locked_user.elo = final_rating
-    locked_user.skill_band = int(group["id"])
+    # Результат диагностики хранится в LevelTest. Только финал турнира открывает корзину.
     locked_user.assessment_completed_at = datetime.now(UTC)
-    # Реальный тест заменяет автоматически назначенный новичку минимум:
-    # при повторном прохождении анкеты это не даст сбросить результат.
+    # Повторная анкета не должна повторно открывать пройденную диагностику.
     if isinstance(locked_user.onboarding, dict):
         locked_user.onboarding = {
             **locked_user.onboarding,
@@ -631,11 +637,11 @@ async def record_puzzle_attempt(
         player_rating=effective_player_rating(user),
     )
 
-    already_solved = await db.scalar(select(PuzzleAttempt.id).where(
-        PuzzleAttempt.user_id == user.id,
-        PuzzleAttempt.puzzle_id == req.puzzle_id,
+    solved_count = await db.scalar(select(func.count(PuzzleAttempt.id)).where(
+        PuzzleAttempt.user_id == user.id, PuzzleAttempt.puzzle_id == req.puzzle_id,
         PuzzleAttempt.correct.is_(True),
-    ).limit(1)) is not None
+    )) or 0
+    already_solved = solved_count > 0
     # Пазл, на котором уже была ошибка, больше не может расти серию:
     # его последующее верное решение не даёт прибавку к стрику.
     already_failed = await db.scalar(select(PuzzleAttempt.id).where(
@@ -644,7 +650,9 @@ async def record_puzzle_attempt(
         PuzzleAttempt.correct.is_(False),
     ).limit(1)) is not None
 
+    from backend.services.puzzle_review import schedule_next
     attempt = PuzzleAttempt(
+        next_review_at=schedule_next(req.correct, req.used_hint, solved_count + 1),
         user_id=user.id,
         puzzle_id=req.puzzle_id,
         correct=req.correct,
@@ -669,7 +677,9 @@ async def record_puzzle_attempt(
     if not already_solved and not already_failed:
         if not req.correct or req.used_hint:
             # Первая ошибка или решение с подсказкой обрывает серию.
-            user.puzzle_streak = 0
+            from backend.services.consumables import spend
+            if not user.puzzle_streak or not await spend(db, user.id, "streak_freeze"):
+                user.puzzle_streak = 0
         else:
             user.puzzle_streak = int(user.puzzle_streak or 0) + 1
             streak_incremented = True
@@ -694,6 +704,11 @@ async def record_puzzle_attempt(
             db, user, "puzzle_streak", str(attempt.id), streak_reward
         )
         coins_earned += streak_bonus
+
+    # Третий РАЗНЫЙ правильно решённый пазл дня закрывает дейлик.
+    if req.correct:
+        coins_earned += await award_daily_learning_goal(db, user)
+
     await db.commit()
     await db.refresh(attempt)
 
@@ -739,6 +754,7 @@ async def learning_user_records(
     """Возвращает личные рекорды и активность за последние 14 дней."""
     games = await db.scalars(
         select(Game)
+        .options(selectinload(Game.moves))
         .where(Game.user_id == user.id, Game.engine != "pvp")
         .order_by(Game.created_at, Game.id)
     )
@@ -759,12 +775,38 @@ async def learning_phase_accuracy(
     return await load_user_phase_accuracy(db, user_id=user.id)
 
 
+@router.get("/api/learning/opening-stats")
+async def learning_opening_stats(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Возвращает статистику дебютов игрока по завершённым партиям."""
+    games = await db.scalars(
+        select(Game)
+        .where(
+            Game.user_id == user.id,
+            Game.result.in_({"1-0", "0-1", "1/2-1/2"}),
+            Game.engine != "pvp",
+        )
+        .order_by(Game.created_at, Game.id)
+    )
+    return build_opening_stats(games.all())
+
+
 @router.get("/api/learning/level-progress")
-async def learning_level_progress(user: User = Depends(get_current_user)):
-    """Положение пользователя внутри текущей рейтинговой группы."""
+async def learning_level_progress(
+    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+):
+    """Турнирный прогресс считается в победах, рейтинг доступен отдельно."""
+    row = await db.get(BandTournament, user.id)
+    band = band_index(user.elo)
+    total = len(CUPS[band]) if band < MAX_BAND else 0
+    wins = row.stage if row and total else 0
     return {
-        **rating_band_progress(effective_player_rating(user)),
-        "provisional": user.assessment_completed_at is None,
+        **rating_band_progress(user.elo or START_RATING),
+        "provisional": user.elo is None,
+        "tournament": {"wins": wins, "total": total, "active": bool(row and row.active)},
+        "final_access": await final_access(db, user.id, band, wins),
     }
 
 
@@ -803,11 +845,11 @@ async def learning_weaknesses(
     """Профиль сильных/слабых тем по объединённым учебным попыткам."""
     if not state.puzzle_base:
         raise HTTPException(status_code=503, detail="База паззлов не загружена")
-    return await build_weakness_profile(
-        db,
-        user_id=user.id,
-        puzzle_base=state.puzzle_base,
-    )
+    await player_history(db, user.id)
+    profile = await build_weakness_profile(db, user_id=user.id, puzzle_base=state.puzzle_base)
+    await save_topics(db, user.id, profile["topics"])
+    profile["maia"] = await load_user_game_insights(db, user_id=user.id)
+    return profile
 
 
 @router.get("/api/learning/puzzles/adaptive")
@@ -841,6 +883,7 @@ async def get_adaptive_puzzles(
         payload["allocation"] = None
         return payload
 
+    phase_profile = await load_user_phase_accuracy(db, user_id=user.id)
     profile, topic_difficulties = await get_user_theme_difficulties(
         db,
         user_id=user.id,
@@ -861,7 +904,8 @@ async def get_adaptive_puzzles(
             valid_puzzles = capped_pool
         elif own_pool:
             valid_puzzles = own_pool
-    phase_profile = await load_user_phase_accuracy(db, user_id=user.id)
+    await save_topics(db, user.id, profile["topics"])
+    game_profile = await load_user_game_insights(db, user_id=user.id)
     picked, allocation = select_adaptive_puzzles(
         valid_puzzles,
         weak_topics=profile["weak_topics"],
@@ -869,6 +913,7 @@ async def get_adaptive_puzzles(
         count=count,
         topic_difficulties=topic_difficulties,
         phase_stats=phase_profile["phases"],
+        piece_stats=game_profile["weak_pieces"],
     )
 
     result = [
@@ -881,6 +926,7 @@ async def get_adaptive_puzzles(
             "adaptive_group": p.get("adaptive_group"),
             "adaptive_topic": p.get("adaptive_topic"),
             "adaptive_phase": p.get("adaptive_phase"),
+            "adaptive_piece": p.get("adaptive_piece"),
             "adaptive_difficulty": p.get("adaptive_difficulty"),
             "difficulty_match": p.get("difficulty_match"),
         }
@@ -897,13 +943,14 @@ async def get_adaptive_puzzles(
         "player_level": {
             "title": rating_group["title"] if rating_group else "Стартовый",
             "rating_group": rating_group["key"] if rating_group else None,
-            "provisional": user.assessment_completed_at is None,
+            "provisional": user.elo is None,
         },
         "weak_topics": profile["weak_topics"],
         "strong_topics": profile["strong_topics"],
         "difficulty_profile": public_difficulty_profile(profile, topic_difficulties),
         "allocation": allocation,
         "phase_adjustment": allocation["phase_adjustment"],
+        "piece_adjustment": allocation["piece_adjustment"],
         "selection_rule": profile["selection_rule"],
         "max_puzzle_rating": max_puzzle_rating,
     }
@@ -914,7 +961,7 @@ def puzzle_check(
     req: PuzzleAnswerRequest,
     _user: User = Depends(get_current_user),
 ):
-    """Проверка отдельного тренировочного паззла с показом решения."""
+    """Проверка отдельного тренировочного паззла без выдачи решения."""
     puzzle = _puzzle_lookup().get(req.puzzle_id)
     if puzzle is None:
         raise HTTPException(status_code=404, detail="Задача не найдена")
@@ -932,7 +979,6 @@ def puzzle_check(
     correct = user_move == solution
     return {
         "correct": bool(correct),
-        "solution": solution,
         "puzzle_rating": puzzle.get("rating", 0),
         "themes": puzzle.get("themes", []),
     }

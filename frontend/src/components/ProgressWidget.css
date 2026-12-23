@@ -16,7 +16,27 @@
 }
 
 .progress-widget--error {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
   color: #9a3f38;
+}
+
+.progress-widget--error button {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid currentColor;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.progress-widget--error button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
 .progress-widget__header,
@@ -67,7 +87,8 @@
 
 .progress-widget__streak small {
   margin-top: 3px;
-  opacity: 0.65;
+  color: #526b61;
+  opacity: 1;
 }
 
 .progress-widget__tracks {
@@ -104,8 +125,9 @@
 
 .progress-track-card__caption {
   margin-top: 2px;
+  color: #526b61;
   font-size: 13px;
-  opacity: 0.7;
+  opacity: 1;
 }
 
 .progress-meter,
@@ -192,17 +214,24 @@
   white-space: nowrap;
 }
 
+:root[data-theme="dark"] .progress-topic__difficulty {
+  background: rgba(102, 180, 128, 0.16);
+  color: #9bd0a6;
+}
+
 .progress-widget__difficulty-rule {
   margin: 10px 0 0;
+  color: #526b61;
   font-size: 12px;
   line-height: 1.4;
-  opacity: 0.65;
+  opacity: 1;
 }
 
 .progress-widget__empty {
   margin-top: 8px;
+  color: #526b61;
   font-size: 13px;
-  opacity: 0.65;
+  opacity: 1;
 }
 
 @media (max-width: 760px) {
@@ -248,8 +277,9 @@
 }
 
 .progress-widget__adaptive span {
+  color: #526b61;
   font-size: 12px;
-  opacity: 0.68;
+  opacity: 1;
 }
 
 .progress-widget__adaptive button {
@@ -278,4 +308,21 @@
   .progress-widget__adaptive button {
     width: 100%;
   }
+}
+
+.progress-widget__game-mistakes{border:1px solid #ad986b88;border-radius:14px;padding:12px 16px;margin:12px 0;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.progress-widget__game-mistakes>div{display:grid;gap:5px}.progress-widget__game-mistakes span{font-size:13px;color:#526b61;opacity:1}
+.progress-widget__game-mistakes button{background:#d1b477;color:#102022;border:0;border-radius:10px;padding:9px 14px;cursor:pointer}
+.progress-topic > small{color:#526b61;font-size:11px;opacity:1}
+
+.progress-widget__topics h3 { margin: 16px 0 4px; font-size: 17px; }
+.progress-topic-list .progress-topic { flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--skill-line); }
+.progress-topic-list .progress-topic__name { flex: 1 1 125px; width: auto; white-space: normal; }
+.progress-topic-list .progress-topic__bar { flex: 0 1 70px; }
+.progress-topic-list .skill-tag { margin-top: 3px; opacity: 1; }
+.progress-topic-list .progress-topic > small { flex-basis: 100%; }
+@media (max-width: 520px) {
+  .progress-topic-list .progress-topic__bar { display: none; }
+  .progress-topic-list .progress-topic__icon { display: none; }
+  .progress-topic-list .progress-topic__name { flex-basis: 95px; }
 }

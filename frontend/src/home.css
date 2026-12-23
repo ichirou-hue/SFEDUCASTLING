@@ -117,7 +117,7 @@
 .home-hero h1 {
   margin-top:0;
   color:#fbfaf6;
-  font:400 clamp(48px,4.5vw,72px)/.98 var(--font-display);
+  font:400 clamp(36px,3.5vw,50px)/.98 var(--font-display);
   letter-spacing:-.02em
 }
 .home-title-line {
@@ -322,6 +322,44 @@
 }
 
 }
+@media (min-width: 641px) and (max-width: 820px) {
+  .top-bar {
+    gap: 8px;
+    padding: 4px 12px;
+  }
+  .gigachess-logo {
+    height: 32px;
+    width: auto;
+    max-width: 130px;
+    object-fit: contain;
+    object-position: left center;
+  }
+  .top-nav {
+    gap: 8px;
+  }
+  .top-nav-link {
+    font-size: 9px;
+    letter-spacing: 0.03em;
+  }
+  .topbar-gigacoins {
+    padding: 5px 7px;
+    font-size: 11px;
+  }
+  .topbar-gigacoins small {
+    display: none;
+  }
+  .top-bar .user-name {
+    max-width: 72px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .top-bar .theme-toggle {
+    width: 34px;
+    height: 34px;
+    flex: 0 0 34px;
+  }
+}
 @media(max-width:640px) {
   .top-bar {
   min-height:60px;
@@ -368,7 +406,7 @@
   background-color:#18343d
 }
 .home-hero h1 {
-  font-size:clamp(38px,10.5vw,52px)
+  font-size:clamp(26px,8vw,34px)
 }
 .home-lead {
   font-size:14px

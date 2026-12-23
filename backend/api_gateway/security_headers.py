@@ -31,6 +31,7 @@ CONTENT_SECURITY_POLICY = "; ".join(
         "font-src 'self' data:",
         "connect-src 'self'",
         "media-src 'self' blob:",
+        "frame-src 'self' blob:",
         "worker-src 'self' blob:",
         "object-src 'none'",
         "base-uri 'self'",
@@ -42,6 +43,8 @@ CONTENT_SECURITY_POLICY = "; ".join(
 
 def apply_security_headers(path: str, headers: MutableHeaders) -> None:
     """Set headers without wiping unrelated headers such as CORS / Retry-After."""
+    headers["X-Frame-Options"] = "DENY"
+    headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     headers["Referrer-Policy"] = "no-referrer"
     headers["X-Content-Type-Options"] = "nosniff"
     headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
@@ -87,7 +90,10 @@ class SecurityHeadersMiddleware:
             nonlocal started
             if message["type"] == "http.response.start":
                 started = True
-                apply_security_headers(path, MutableHeaders(scope=message))
+                headers = MutableHeaders(scope=message)
+                apply_security_headers(path, headers)
+                if scope.get("scheme") == "https":
+                    headers["Strict-Transport-Security"] = "max-age=31536000"
             await send(message)
 
         try:

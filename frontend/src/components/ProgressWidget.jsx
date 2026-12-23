@@ -7,7 +7,9 @@ import {
   fetchWeaknessProfile,
   getAccessToken,
 } from "../api.js";
+import { levelLabel } from "../skillLevels.js";
 import "./ProgressWidget.css";
+import StarJourney from "./StarJourney.jsx";
 
 const TOPIC_ICONS = {
   pieces: "♟",
@@ -18,8 +20,8 @@ const TOPIC_ICONS = {
 };
 
 function percent(value) {
-  if (value === null || value === undefined) return "0%";
-  return `${Math.round(value)}%`;
+  if (value === null || value === undefined) return "Нет данных";
+  return `${Number(value).toLocaleString("ru-RU", { maximumFractionDigits: 1 })}%`;
 }
 
 function barWidth(value) {
@@ -79,7 +81,11 @@ export default function ProgressWidget() {
     load();
     const refresh = () => load();
     window.addEventListener("sfedu-progress-updated", refresh);
-    return () => window.removeEventListener("sfedu-progress-updated", refresh);
+    window.addEventListener("sfedu-reviews-updated", refresh);
+    return () => {
+      window.removeEventListener("sfedu-progress-updated", refresh);
+      window.removeEventListener("sfedu-reviews-updated", refresh);
+    };
   }, [load]);
 
   const activeTopics = useMemo(
@@ -96,27 +102,15 @@ export default function ProgressWidget() {
     return map;
   }, [difficulty]);
 
-  // Блок «Персональная тренировка» показываем, только когда профиль
-  // настоящий с обеих сторон: есть подтверждённые попытками слабые темы
-  // И сильные («70% слабые · 30% сильные» иначе не из чего собирать).
-  // Без истории бэкенд присылает фабрикат: нижние 3 темы с нейтральными
-  // 50% и attempts=0 (см. rank_topic_profile).
-  const hasRealProfile = useMemo(() => {
-    const observed = (topic) => topic.observed || (topic.attempts || 0) > 0;
-    const hasWeak = (weakness?.weak_topics || []).some(observed);
-    const hasStrong = (weakness?.strong_topics || []).some(observed);
-    return hasWeak && hasStrong;
-  }, [weakness]);
-
-  const selectionRule = weakness?.selection_rule;
-  const weakShare = Number(selectionRule?.weak_share ?? 0) * 100;
-  const strongShare = Number(selectionRule?.strong_share ?? 0) * 100;
+  const weakPieces = weakness?.maia?.weak_pieces || [];
+  const weak = weakness?.weak_topics || [];
+  const strong = weakness?.strong_topics || [];
 
   if (!getAccessToken()) return null;
 
   if (loading && !training && !learning && !weakness) {
     return (
-      <section className="progress-widget progress-widget--loading">
+      <section className="progress-widget progress-widget--loading" role="status" aria-busy="true">
         Загружаем прогресс…
       </section>
     );
@@ -124,29 +118,29 @@ export default function ProgressWidget() {
 
   if (error && !training && !learning && !weakness) {
     return (
-      <section className="progress-widget progress-widget--error">
-        Не удалось загрузить прогресс. Обновите страницу или попробуйте позже.
+      <section className="progress-widget progress-widget--error" role="alert">
+        <span>Не удалось загрузить прогресс. Обновите страницу или попробуйте позже.</span>
+        <button type="button" onClick={load}>Повторить</button>
       </section>
     );
   }
 
   const modules = training?.modules;
   const trainingAttempts = training?.attempts;
-  const hasLearningAttempts =
-    Number(trainingAttempts?.total || 0) > 0 || Number(learning?.attempts || 0) > 0;
 
   return (
     <section className="progress-widget" aria-label="Общий прогресс обучения">
       <div className="progress-widget__header">
-        <div className="progress-widget__streak" title="Серия дней занятий: 3+ разных решённых пазла или задание курса в день">
+        <div className="progress-widget__streak" title="Для зачёта дня решите задание курса или три разные задачи">
           <span className="progress-widget__streak-icon">🔥</span>
           <span>
             <strong>{training?.streak ?? 0}</strong>
-            <small>дн. подряд</small>
+            <small>Серия занятий, дней</small>
           </span>
         </div>
       </div>
 
+      <StarJourney stars={training?.stars} />
       <div className="progress-widget__tracks">
         <article className="progress-track-card">
           <div className="progress-track-card__title">
@@ -163,7 +157,7 @@ export default function ProgressWidget() {
             <span style={{ width: barWidth(modules?.percent) ?? "0%" }} />
           </div>
           <div className="progress-track-card__footer">
-            <span>Точность курса</span>
+            <span>Верных ответов</span>
             <strong>{percent(trainingAttempts?.accuracy)}</strong>
           </div>
         </article>
@@ -171,44 +165,55 @@ export default function ProgressWidget() {
         <article className="progress-track-card">
           <div className="progress-track-card__title">
             <span>♜</span>
-            <strong>Пазлы</strong>
+            <strong>Задачи</strong>
           </div>
           <div className="progress-track-card__value">
             {learning?.solved ?? 0}
           </div>
           <div className="progress-track-card__caption">
-            решено · {learning?.attempted ?? 0} попробовано
+            решено из {learning?.attempted ?? 0} начатых
           </div>
           <div className="progress-meter" aria-hidden="true">
             <span style={{ width: barWidth(learning?.accuracy) ?? "0%" }} />
           </div>
           <div className="progress-track-card__footer">
-            <span>Точность пазлов</span>
+            <span>Доля решённых</span>
             <strong>{percent(learning?.accuracy)}</strong>
           </div>
         </article>
       </div>
 
-      {hasRealProfile && (
+      {(weak.length > 0 || strong.length > 0 || weakPieces.length > 0) && (
         <div className="progress-widget__adaptive">
           <div>
             <strong>Персональная тренировка</strong>
-            <span>
-              {Number.isFinite(weakShare) && Number.isFinite(strongShare)
-                ? `${Math.round(weakShare)}% задач по слабым темам, ${Math.round(
-                    strongShare,
-                  )}% - закрепление сильных.`
-                : "Тренируем слабые темы, закрепляем сильные."}
-            </span>
+            {weakPieces.length > 0 && (
+              <span>Точность ходов против Maia — {weakPieces.map(
+                piece => `${piece.label.toLowerCase()} ${percent(piece.accuracy_percent)}`
+              ).join(", ")}</span>
+            )}
+            {weak.length > 0 && <span>Стоит подтянуть — {weak.map(item => item.title).join(", ")}</span>}
+            {strong.length > 0 && <span>На закрепление — {strong.map(item => item.title).join(", ")}</span>}
           </div>
           <button type="button" onClick={() => navigate("/puzzles?adaptive=1")}>
-            Потренировать слабые места →
+            Начать тренировку →
           </button>
         </div>
       )}
 
+      {weakness?.games?.total > 0 && (
+        <div className="progress-widget__game-mistakes">
+          <div><strong>Ошибки для переигрывания</strong>
+            <span>Зевков: {weakness.games.blunders} · Всего ошибок: {weakness.games.total} ·
+              Не исправлено: {weakness.games.remaining} · Исправлено: {weakness.games.solved}</span>
+          </div>
+          <button type="button" onClick={() => navigate("/mistakes")}>Разобрать позиции</button>
+        </div>
+      )}
       {activeTopics.length > 0 && (
         <div className="progress-widget__topics">
+          <h3>Навыки по темам</h3>
+          <p className="progress-widget__difficulty-rule">Для оценки нужно пять наблюдений. Учитываем задания курса, задачи, распознанные игровые ошибки и их исправления.</p>
           <div className="progress-topic-list">
             {activeTopics.map((topic) => {
               const info = difficultyBySlug.get(topic.slug);
@@ -217,7 +222,9 @@ export default function ProgressWidget() {
                   <span className="progress-topic__icon">
                     {TOPIC_ICONS[topic.slug] || "♟"}
                   </span>
-                  <span className="progress-topic__name">{topic.title}</span>
+                  <span className="progress-topic__name">{topic.title}
+                    <small className="skill-tag" data-level={topic.strength_level}>{levelLabel(topic.strength_level)} · {topic.attempts}</small>
+                  </span>
                   {info && (
                     <span
                       className="progress-topic__difficulty"
@@ -232,6 +239,10 @@ export default function ProgressWidget() {
                     </span>
                   )}
                   <strong>{percent(topic.accuracy)}</strong>
+                  {(topic.games?.mistakes > 0 || topic.review_mistakes > 0) &&
+                    <small title="Ошибки из ваших партий и успешные исправления">
+                      Ошибок в партиях {topic.games.mistakes + (topic.review_mistakes || 0)} · Исправлено {topic.games.solved}
+                    </small>}
                 </div>
               );
             })}

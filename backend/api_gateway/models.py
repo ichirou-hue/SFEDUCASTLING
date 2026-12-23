@@ -4,8 +4,12 @@
 попадали только корректные позиции на доске.
 """
 
+import re
+
 import chess
 from pydantic import BaseModel, Field, field_validator, model_validator
+
+_GAME_UID_RE = re.compile(r"[A-Za-z0-9_-]+")
 
 
 def validate_fen(fen: str) -> str:
@@ -25,6 +29,20 @@ def validate_fen(fen: str) -> str:
     except ValueError as e:
         raise ValueError(f"Некорректный FEN: {e}")
     return fen
+
+
+def validate_game_uid(value: str | None) -> str | None:
+    """Проверяет клиентский идентификатор партии для учёта подсказок.
+
+    Разрешены только латиница, цифры, '_' и '-' (до 64 символов): строка
+    попадает в ключ поиска подсказок, поэтому мусорные значения отсекаются
+    сразу, ещё на валидации запроса.
+    """
+    if value is None:
+        return None
+    if not value or len(value) > 64 or _GAME_UID_RE.fullmatch(value) is None:
+        raise ValueError("game_uid: до 64 символов из [A-Za-z0-9_-]")
+    return value
 
 
 def normalize_player_color(value: str) -> str:
@@ -158,11 +176,21 @@ class FenRequest(BaseModel):
 
 
 class CompareMovesRequest(BaseModel):
-    """Запрос для сравнения Stockfish и Maia3."""
+    """Запрос для сравнения Stockfish и Maia3.
+
+    ``game_uid`` - необязательный клиентский идентификатор партии: по нему
+    сервер считает уникальные позиции, на которых запрашивалась подсказка.
+    """
 
     fen: str
     elo: int = 1500
-    moves: list[str] = []
+    moves: list[str] = Field(default_factory=list, max_length=600)
+    game_uid: str | None = None
+
+    @field_validator("game_uid")
+    @classmethod
+    def game_uid_must_be_valid(cls, v: str | None) -> str | None:
+        return validate_game_uid(v)
 
     @field_validator("fen")
     @classmethod
@@ -189,15 +217,40 @@ class FinishGameRequest(BaseModel):
         status: Статус окончания ("checkmate", "stalemate", "draw", ...).
         player_color: Сторона игрока ("w" или "b"). Нужна, чтобы сохранить
             партию с корректными именами белых/чёрных (игрок vs AI).
+        start_fen: Позиция, с которой начата партия, если это не
+            стандартная расстановка. По ней фоновая запись проигрывает
+            ходы, иначе партия из FEN не разбирается.
+        game_uid: Клиентский идентификатор партии. Подсказки по нему
+            засчитываются этой партии; при смене идентификатора они всё
+            равно находятся по незасчитанным позициям игрока.
+        time_control: Базовое время партии в секундах (0 - без часов).
+        client_game_id: ID партии в локальном архиве для восстановления ошибок.
     """
 
     moves: list[str] = Field(default_factory=list, max_length=600)
+    time_control: int = 0
     user_id: int | None = None
     elo: int | None = None
     engine: str = "maia3"
     result: str = "*"
     status: str = "playing"
     player_color: str = "w"
+    game_uid: str | None = None
+    start_fen: str | None = None
+    # Stable ID for one particular played game; an identical NEW game gets a new ID.
+    client_game_id: str | None = Field(default=None, min_length=8, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
+
+    @field_validator("start_fen")
+    @classmethod
+    def start_fen_must_be_valid(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        return validate_fen(v)
+
+    @field_validator("game_uid")
+    @classmethod
+    def game_uid_must_be_valid(cls, v: str | None) -> str | None:
+        return validate_game_uid(v)
 
     @field_validator("engine")
     @classmethod
@@ -210,6 +263,15 @@ class FinishGameRequest(BaseModel):
     @classmethod
     def player_color_must_be_valid(cls, v: str) -> str:
         return normalize_player_color(v)
+
+    @field_validator("time_control")
+    @classmethod
+    def time_control_must_be_in_range(cls, v: int) -> int:
+        if v < 0 or v > 10800:
+            raise ValueError(
+                f"Базовое время должно быть от 0 до 10800 секунд, получено {v}"
+            )
+        return v
 
 
 class GameReviewRequest(BaseModel):
@@ -255,14 +317,43 @@ class NewGameRequest(BaseModel):
     Attributes:
         player_color: Сторона игрока ("w" или "b"). Противник (AI) играет
             за другую сторону.
+        time_control: Базовое время в секундах (0 - без часов). Диапазон 0..10800.
+        increment: Инкремент в секундах на ход, допустим только при
+            time_control > 0. Диапазон 0..60.
     """
 
     player_color: str = "w"
+    time_control: int = 0
+    increment: int = 0
 
     @field_validator("player_color")
     @classmethod
     def player_color_must_be_valid(cls, v: str) -> str:
         return normalize_player_color(v)
+
+    @field_validator("time_control")
+    @classmethod
+    def time_control_must_be_in_range(cls, v: int) -> int:
+        if v < 0 or v > 10800:
+            raise ValueError(
+                f"Базовое время должно быть от 0 до 10800 секунд, получено {v}"
+            )
+        return v
+
+    @field_validator("increment")
+    @classmethod
+    def increment_must_be_in_range(cls, v: int) -> int:
+        if v < 0 or v > 60:
+            raise ValueError(
+                f"Инкремент должен быть от 0 до 60 секунд, получено {v}"
+            )
+        return v
+
+    @model_validator(mode="after")
+    def increment_only_with_clock(self) -> "NewGameRequest":
+        if self.increment > 0 and self.time_control <= 0:
+            raise ValueError("Инкремент допустим только при time_control > 0")
+        return self
 
 
 class CapturedMaterialRequest(BaseModel):
@@ -356,7 +447,7 @@ class PGNTextRequest(BaseModel):
     Attributes:
         pgn: PGN-текст партии.
     """
-    pgn: str
+    pgn: str = Field(..., max_length=5_000_000)
 
     @field_validator("pgn")
     @classmethod

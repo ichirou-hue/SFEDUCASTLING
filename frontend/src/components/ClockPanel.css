@@ -1,0 +1,42 @@
+/* Time control is chosen for the next game. Live clocks stay with their players. */
+.time-control {
+  display:grid;
+  grid-template-columns:1.55fr repeat(3,1fr);
+  width:100%;
+  gap:4px;
+  padding:4px;
+  margin:12px 0;
+  background:color-mix(in srgb,var(--desk-ink) 8%,transparent);
+  border-radius:12px;
+}
+.time-control button {
+  background:transparent;
+  border:0;
+  color:var(--desk-ink);
+  font:600 14px/1.2 var(--font-ui);
+  border-radius:9px;
+  min-height:40px;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.time-control button[aria-pressed=true] {background:#e2c283;color:#1c261f}
+.time-control button:hover:not([aria-pressed=true]) {background:color-mix(in srgb,var(--desk-ink) 10%,transparent)}
+.player-clock {
+  flex:none;
+  margin-left:auto;
+  font:700 21px/1 var(--font-ui);
+  font-variant-numeric:tabular-nums;
+  text-align:center;
+  letter-spacing:.02em;
+  color:var(--desk-ink);
+  background:color-mix(in srgb,var(--desk-ink) 9%,transparent);
+  border-radius:8px;
+  min-width:5.2em;
+  padding:6px 9px;
+}
+.player-clock.is-active {background:#b4dfbc;color:#0b3127}
+.player-clock.is-low {background:#ffb5a4;color:#571908}
+@media(max-width:760px) {
+  .player-clock {font-size:16px; min-width:4.3em; padding:6px}
+  .time-control button {font-size:12px; min-height:36px}
+}

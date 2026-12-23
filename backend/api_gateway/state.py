@@ -13,6 +13,8 @@
 
 import json
 import os
+from contextlib import contextmanager
+from queue import LifoQueue, Empty
 import shutil
 import subprocess
 import sys
@@ -272,16 +274,29 @@ class ModelManager:
             # Параметры
             # -------------------------------------------------
 
+            # Потоки и хэш: при поиске по времени (go movetime) они не
+            # меняют длительность, но за те же миллисекунды дают большую
+            # глубину и точнее оценку. Это компенсирует более короткие
+            # поиски на длинных партиях (см. search_time_for_game).
+            threads, hash_mb = 4, 256
+            try:
+                from backend.config.settings import settings
+
+                threads = int(settings.models.stockfish_threads)
+                hash_mb = int(settings.models.stockfish_hash)
+            except Exception:
+                pass
+
+            # Потоков не больше, чем ядер: остальное движку не помогает.
+            threads = min(max(1, threads), os.cpu_count() or 1)
+
             parameters = {
                 "UCI_LimitStrength": False,
                 "Skill Level": 20,
 
-                # Для API лучше начинать с 1 потока.
-                # Это сильно уменьшает вероятность падения
-                # нескольких параллельных процессов.
-                "Threads": 1,
+                "Threads": max(1, threads),
 
-                "Hash": 128,
+                "Hash": max(16, hash_mb),
 
                 # MultiPV = 1: get_evaluation() читает ПОСЛЕДНЮЮ строку
                 # info, а при MultiPV > 1 последняя строка - это худший
@@ -423,6 +438,16 @@ def ensure_stockfish():
     """Возвращает живой Stockfish или None."""
 
     return manager.get_stockfish()
+
+
+def is_stockfish_loaded() -> bool:
+    """Загружен ли процесс Stockfish (без попытки запуска)."""
+    return manager._stockfish is not None
+
+
+def stockfish_binary_exists() -> bool:
+    """Существует ли файл движка Stockfish по найденному пути."""
+    return os.path.exists(ModelManager._stockfish_path())
 
 
 def reset_stockfish():
@@ -721,6 +746,11 @@ def maia3_lock():
     """Возвращает mutex Maia3."""
 
     return _maia3_lock
+
+
+def is_maia3_loaded() -> bool:
+    """Запущен ли процесс Maia3 (без попытки загрузки)."""
+    return _maia3_engine is not None
 
 
 # Границы шкалы температуры: до WEAK_ELO включительно играем «шумно»,
@@ -1205,3 +1235,46 @@ rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1
         return (
             f"ERROR: {str(e)}"
         )
+
+
+
+
+class EnginePool:
+    """Lazy bounded pool. A failed operation retires its engine."""
+    def __init__(self, factory=ModelManager, size=None):
+        self._max_workers = min(4, max(1, size or (os.cpu_count() or 1) // 2))
+        self._queue = LifoQueue(self._max_workers)
+        self.factory = factory
+        for _ in range(self._max_workers):
+            self._queue.put(None)
+
+    @contextmanager
+    def acquire(self):
+        try:
+            manager = self._queue.get(timeout=12)
+        except Empty as exc:
+            raise RuntimeError("Все движки заняты") from exc
+        try:
+            manager = manager or self.factory()
+            engine = manager.get_stockfish()
+            if engine is None:
+                raise RuntimeError("Stockfish недоступен")
+            yield engine
+        except BaseException:
+            failed, manager = manager, None
+            if failed:
+                failed.reset_stockfish()
+            raise
+        finally:
+            self._queue.put(manager)
+
+    def close(self):
+        for _ in range(self._queue.qsize()):
+            manager = self._queue.get_nowait()
+            if manager:
+                manager.reset_stockfish()
+        for _ in range(self._max_workers - self._queue.qsize()):
+            self._queue.put_nowait(None)
+
+
+engine_pool = EnginePool()

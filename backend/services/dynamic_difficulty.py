@@ -34,19 +34,19 @@ from backend.services.difficulty_logic import (
 
 def _accuracy_by_slug(profile: dict) -> dict[str, float | None]:
     return {
-        str(topic.get("slug")): topic.get("accuracy")
+        str(topic.get("slug")): topic.get("learning_accuracy", topic.get("accuracy"))
         for topic in profile.get("topics", [])
         if topic.get("slug")
     }
 
 
 def effective_player_rating(user: User) -> int | None:
-    """После теста верим итоговому Elo, до него - предварительной оценке."""
-    if user.assessment_completed_at is not None and user.elo is not None:
+    """Оценка анкеты нужна только старым аккаунтам без игрового рейтинга."""
+    if user.elo is not None:
         return int(user.elo)
     if user.rating_estimate is not None:
         return int(user.rating_estimate)
-    return int(user.elo) if user.elo is not None else None
+    return None
 
 
 async def ensure_user_theme_difficulties(
@@ -74,7 +74,7 @@ async def ensure_user_theme_difficulties(
     existing_slugs = {row.theme_slug for row in existing}
     accuracy_by_slug = _accuracy_by_slug(profile)
     attempts_by_slug = {
-        str(topic.get("slug")): int(topic.get("attempts") or 0)
+        str(topic.get("slug")): int(topic.get("learning_attempts", topic.get("attempts")) or 0)
         for topic in profile.get("topics", []) if topic.get("slug")
     }
     starting_difficulty = (
@@ -104,7 +104,7 @@ async def ensure_user_theme_difficulties(
                 theme_slug=slug,
                 current_difficulty=initial,
             )
-            .on_conflict_do_nothing(constraint="uq_user_theme_difficulty")
+            .on_conflict_do_nothing(index_elements=["user_id", "theme_slug"])
         )
         await db.execute(stmt)
         inserted = True
@@ -178,7 +178,7 @@ async def update_theme_difficulty_after_attempt(
             theme_slug=theme_slug,
             current_difficulty=initial_difficulty_for_rating(player_rating),
         )
-        .on_conflict_do_nothing(constraint="uq_user_theme_difficulty")
+        .on_conflict_do_nothing(index_elements=["user_id", "theme_slug"])
     )
     await db.execute(stmt)
     await db.flush()
@@ -203,7 +203,7 @@ async def update_theme_difficulty_after_attempt(
         (item for item in profile.get("topics", []) if item.get("slug") == theme_slug),
         None,
     )
-    accuracy = topic.get("accuracy") if topic else None
+    accuracy = topic.get("learning_accuracy", topic.get("accuracy")) if topic else None
 
     previous = int(row.current_difficulty)
     current = next_difficulty(previous, accuracy)

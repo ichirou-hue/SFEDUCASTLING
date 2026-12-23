@@ -172,3 +172,6 @@ frontend/dist/version.json
 # Upload security patch (local installer)
 /upload_security_installer/
 /GigaChess_Upload_Security_*.zip
+
+# Пользовательские аватары (runtime data, не коммитим)
+data/avatars/

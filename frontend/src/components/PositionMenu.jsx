@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import copyText from "../clipboard.js";
+import { buildPgn } from "../pgn.js";
 import "./PositionMenu.css";
 
 const NOTICE_TIMEOUT = 2600;
@@ -32,6 +33,58 @@ const isValidFen = (fen) => {
   } catch {
     return false;
   }
+};
+
+// Дата PGN в формате YYYY.MM.DD по местному времени.
+const pgnDate = () => {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}.${month}.${day}`;
+};
+
+// Заголовки от chess.js приходят с заглушками "?" и "????.??.??":
+// такие значения считаем отсутствующими.
+const headerText = (value) => {
+  const text = String(value ?? "").trim();
+  return text === "?" || text === "????.??.??" ? "" : text;
+};
+
+/*
+ * Партия из доски приходит строкой chess.js pgn() без осмысленных
+ * заголовков, поэтому собираем PGN заново: свои Event и Date, имена и
+ * результат переносим из исходных заголовков.
+ */
+const composePgn = (raw) => {
+  const source = String(raw || "").trim();
+  if (!source) return "";
+
+  const game = new Chess();
+  try {
+    game.loadPgn(source, { strict: false });
+  } catch {
+    return source;
+  }
+
+  const sanMoves = game.history();
+  if (!sanMoves.length) return source;
+
+  const headers = game.header();
+  const result = headerText(headers.Result);
+  const build = {
+    Event: "SFEDUCASTLING",
+    Date: pgnDate(),
+    White: headerText(headers.White),
+    Black: headerText(headers.Black),
+    Result: result,
+  };
+  // Партия из нестандартной позиции без FEN не восстановится: ходы
+  // считались бы от начальной расстановки.
+  if (headerText(headers.FEN)) {
+    build.SetUp = "1";
+    build.FEN = headers.FEN;
+  }
+  return buildPgn({ headers: build, sanMoves, result });
 };
 
 const downloadFile = (name, text, type) => {
@@ -197,7 +250,7 @@ export default function PositionMenu({ fen, onLoadFen, getPgn }) {
     reader.readAsText(file);
   };
 
-  const getPgnText = () => String(getPgn?.() || "").trim();
+  const getPgnText = () => composePgn(getPgn?.());
 
   const copyFen = async () => {
     const copied = await copyText(fen || "");

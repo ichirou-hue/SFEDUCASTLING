@@ -40,6 +40,7 @@ from backend.api_gateway.routes.chess_profile import (
 from backend.api_gateway.security import hash_password
 from backend.config.settings import settings
 from backend.db.session import get_db
+from backend.services.assessment import RATING_FLOOR, rating_group_for
 from backend.models.user import ROLE_LEARNER, User
 from backend.models.user_chess_account import (
     ChessAccountVerification,
@@ -104,7 +105,7 @@ def _cookie_secret() -> str:
     Предпочтителен отдельный OAUTH_COOKIE_SECRET: изолирует OAuth-канал от
     подделки access-токенов. Если он не задан, используется JWT_SECRET_KEY.
     """
-    return settings.chess_oauth.oauth_cookie_secret or settings.auth.jwt_secret
+    return settings.chess_oauth.cookie_secret or settings.auth.jwt_secret
 
 
 def _request_origin(request: Request) -> str:
@@ -531,7 +532,8 @@ async def _login_or_create_from_oauth(
         login=login,
         nickname=login,
         email=None,
-        elo=None,
+        elo=RATING_FLOOR,
+        skill_band=rating_group_for(RATING_FLOOR)["id"],
         password_hash=hash_password(secrets.token_urlsafe(32)),
         role=ROLE_LEARNER,
     )
