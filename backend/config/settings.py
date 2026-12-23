@@ -116,6 +116,7 @@ class ChatFallbackSettings(BaseModel):
     api_key: SecretStr = SecretStr("")
     model: str = "gpt-6-luna"
     prefer: bool = True
+    use_for_explanations: bool = False
     connect_timeout: float = 15.0
     read_timeout: float = 60.0
     temperature: float = 0.2

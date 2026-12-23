@@ -5,7 +5,8 @@ import chess
 
 from backend.api_gateway.models import ExplainMoveRequest
 from backend.api_gateway.routes.game import _maia3_move_strict
-from backend.api_gateway.state import get_gigachess
+from backend.api_gateway.state import get_gigachess, get_chat_fallback
+from backend.llm.openai_compat import OpenAICompatError
 from backend.llm.gigachess import GigachessError
 from backend.llm.explainer.constants import (
     GIGACHESS_INPUT_TYPE,
@@ -267,11 +268,15 @@ def explain_move(
     # ========================================================
     # GIGACHESS + ITERATIVE REPAIR LOOP
     # ========================================================
-    client = get_gigachess()
+    from backend.config.settings import settings
+
+    use_chat = settings.chat_fallback.use_for_explanations
+    client = get_chat_fallback() if use_chat else get_gigachess()
+    provider = "chat_fallback" if use_chat else "gigachess"
     if client is None:
         record_ai_error(
             component="explain",
-            provider="gigachess",
+            provider=provider,
             category="not_configured",
             message="Gigachess не настроен: объяснение построено детерминированно.",
             endpoint="/api/explain-move",
@@ -289,13 +294,13 @@ def explain_move(
 
     explain_request_id = new_ai_request_id()
 
-    from backend.config.settings import settings
 
     attempts_debug: list[dict] = []
     previous_answer: str | None = None
     validation_errors: list[str] = []
 
-    for attempt in range(1, MAX_GIGACHESS_ATTEMPTS + 1):
+    max_attempts = 1 if use_chat else MAX_GIGACHESS_ATTEMPTS
+    for attempt in range(1, max_attempts + 1):
         if attempt == 1:
             generation_mode = "initial_compact"
             messages = _build_prompt(
@@ -309,7 +314,7 @@ def explain_move(
             temperature = 0.0
             top_p = 1.0
             max_tokens = min(
-                int(settings.gigachess.max_tokens),
+                int((settings.chat_fallback if use_chat else settings.gigachess).max_tokens),
                 280,
             )
         else:
@@ -358,7 +363,7 @@ def explain_move(
 
         print(
             "[ChessExplainer] === GIGACHESS SEMANTIC ATTEMPT "
-            f"{attempt}/{MAX_GIGACHESS_ATTEMPTS} ==="
+            f"{attempt}/{max_attempts} ==="
         )
 
         answer = None
@@ -405,9 +410,9 @@ def explain_move(
                 })
                 break
 
-            except GigachessError as e:
+            except (GigachessError, OpenAICompatError) as e:
                 error_message = (
-                    f"Gigachess request error: {e}"
+                    f"{provider} request error: {e}"
                 )
                 print(
                     "[ChessExplainer] "
@@ -415,7 +420,7 @@ def explain_move(
                 )
                 record_ai_error(
                     component="explain",
-                    provider="gigachess",
+                    provider=provider,
                     message=str(e),
                     exc=e,
                     endpoint="/api/explain-move",
@@ -432,6 +437,10 @@ def explain_move(
                     "ok": False,
                     "error": error_message,
                 })
+
+                if use_chat:
+                    # The GPU serves one request at a time. Avoid replaying failed calls.
+                    break
 
         if answer is None:
             validation_errors = transport_errors or [
@@ -461,8 +470,7 @@ def explain_move(
             # или температуру. Сразу используем deterministic fallback.
             break
 
-        print("[ChessExplainer] GIGACHESS RESPONSE:")
-        print(repr(answer))
+        print("[ChessExplainer] response received:", provider)
 
         raw_answer = answer
         protected_errors: list[str] = []
@@ -539,6 +547,12 @@ def explain_move(
                 derived_facts,
             )
 
+        if use_chat and valid and not any(
+            square in answer.lower() for square in (explained_move.uci()[:2], explained_move.uci()[2:4])
+        ):
+            valid = False
+            validation_errors = ["Нет связи с полями объясняемого хода"]
+
         attempt_debug = {
             "attempt": attempt,
             "mode": generation_mode,
@@ -573,9 +587,9 @@ def explain_move(
                 "attempts": attempts_debug,
             }
             base_result["explanation_source"] = (
-                "gigachess"
+                provider
                 if attempt == 1
-                else f"gigachess_repair_{attempt - 1}"
+                else f"{provider}_repair_{attempt - 1}"
             )
             base_result["explanation"] = answer.strip()
             return base_result
@@ -597,7 +611,7 @@ def explain_move(
     base_result["gigachess"] = {
         "available": True,
         "used": False,
-        "retry": True,
+        "retry": len(attempts_debug) > 1 or len(transport_debug) > 1,
         "attempt_count": len(attempts_debug),
         "input_type": GIGACHESS_INPUT_TYPE,
         "attempts": attempts_debug,

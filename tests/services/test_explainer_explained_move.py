@@ -41,6 +41,7 @@ def _stub_engine(monkeypatch, best_uci: str):
     monkeypatch.setattr(service, "_stockfish_analysis", fake_analysis)
     monkeypatch.setattr(service, "_maia3_move_strict", lambda req, board: None)
     monkeypatch.setattr(service, "get_gigachess", lambda: None)
+    monkeypatch.setattr(service, "get_chat_fallback", lambda: None)
 
 
 def test_explains_passed_move_not_own_best_move(monkeypatch):

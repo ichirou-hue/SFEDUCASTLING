@@ -80,6 +80,7 @@ class OpenAICompatClient:
                 url,
                 json=payload,
                 headers=headers,
+                allow_redirects=False,
                 timeout=self.timeout,
             )
         except requests.RequestException as exc:
@@ -88,11 +89,11 @@ class OpenAICompatClient:
             print(
                 "[LLMFallback] REQUEST ERROR after:",
                 f"{elapsed:.2f}s",
-                repr(exc),
+                type(exc).__name__,
             )
 
             raise OpenAICompatError(
-                f"Ошибка запроса к резервной LLM: {exc}"
+                f"Ошибка запроса к резервной LLM: {type(exc).__name__}"
             ) from exc
 
         elapsed = time.perf_counter() - started_at
@@ -103,11 +104,10 @@ class OpenAICompatClient:
             f"({elapsed:.2f}s)",
         )
 
-        if response.status_code >= 400:
+        if not 200 <= response.status_code < 300:
             raise OpenAICompatError(
                 "Резервная LLM вернула ошибку "
-                f"{response.status_code}: "
-                f"{response.text[:2000]}",
+                f"{response.status_code}",
                 status_code=response.status_code,
             )
 
@@ -115,7 +115,10 @@ class OpenAICompatClient:
             # content декодируем как UTF-8: сервер может не указывать
             # charset, и тогда response.text рискует испортить кириллицу.
             data = json.loads(response.content.decode("utf-8"))
-            content = data["choices"][0]["message"]["content"]
+            choice = data["choices"][0]
+            content = choice["message"]["content"]
+            if choice.get("finish_reason") == "length":
+                raise OpenAICompatError("Ответ модели обрезан по лимиту токенов", status_code=response.status_code)
         except (
                 ValueError,
                 KeyError,
@@ -123,8 +126,7 @@ class OpenAICompatClient:
                 TypeError,
         ) as exc:
             raise OpenAICompatError(
-                "Некорректный ответ резервной LLM: "
-                f"{response.text[:2000]}",
+                "Некорректный ответ резервной LLM",
                 status_code=response.status_code,
             ) from exc
 

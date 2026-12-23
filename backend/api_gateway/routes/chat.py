@@ -31,6 +31,8 @@ from backend.models.user import User
 from backend.services.ai_error_log import new_ai_request_id, record_ai_error
 from backend.services.opening_explorer import explore, resolve_opening
 
+from backend.llm.board_reply import LEGAL, MOVE_REQUEST, SQUARE, TURN, board_reply, definition
+
 router = APIRouter(tags=["chat"])
 
 
@@ -66,6 +68,8 @@ def _mentions_position(message: str) -> bool:
     Если обе группы не совпали — считаем, что вопрос не про позицию,
     чтобы доска не «прилипала» к не-шахматным репликам.
     """
+    if MOVE_REQUEST.search(message) or SQUARE.fullmatch(message.strip()):
+        return True
     text = message.lower()
 
     if any(k in text for k in _POSITION_KEYWORDS):
@@ -331,7 +335,11 @@ async def chat_ask(
     # свой ход, а стрелка показывала ход Stockfish - «подсказка в чате» и
     # «подсказка под доской» расходились.
     position_arrow = None
-    if not req.is_greeting and req.fen.strip() and _mentions_position(req.message):
+    glossary = definition(req.message)
+    fact_request = any(pattern.fullmatch(req.message.strip()) for pattern in (SQUARE, TURN, LEGAL))
+    opening_request = re.fullmatch(r"(?:как называется|какой (?:это|сейчас)|что за) дебют[?!. ]*", req.message.strip(), re.I)
+    show_arrow = not (glossary or fact_request or opening_request)
+    if show_arrow and not req.is_greeting and req.fen.strip() and _mentions_position(req.message):
         try:
             chess.Board(req.fen)
         except ValueError:
@@ -396,13 +404,25 @@ async def chat_ask(
         reply_text = None
 
         for attempt_index, (name, engine) in enumerate(engines, start=1):
+            model_messages = messages
+            if getattr(engine, "model", None) == "qwen3-1.7b-chess" and not req.is_greeting:
+                verified = glossary or board_reply(req.message, req.fen, position_arrow)
+                if opening_request and opening:
+                    verified = opening
+                if verified:
+                    reply_text = verified
+                    break
+                model_messages = [
+                    {"role": "system", "content": "Ты шахматный тренер. Ответь кратко по-русски. Не выдумывай ходы."},
+                    {"role": "user", "content": user_content if _mentions_position(req.message) else req.message},
+                ]
             started_at = time.perf_counter()
             try:
                 # engine.chat - блокирующий HTTP-вызов; в async-эндпоинте
                 # его нельзя звать напрямую, иначе он замораживает event loop.
                 candidate = await run_in_threadpool(
                     lambda e=engine: e.chat(
-                        messages,
+                        model_messages,
                         temperature=0.3 if req.is_greeting else 0.2,
                         max_tokens=300 if req.is_greeting else 700,
                     )
@@ -441,9 +461,10 @@ async def chat_ask(
     # Это убирает «прилипание» доски к не-шахматным репликам (погода, привет).
     if (
         board_fen is None
+        and not glossary
         and not req.is_greeting
         and req.fen.strip()
-        and _mentions_position(req.message)
+        and (fact_request or _mentions_position(req.message))
     ):
         try:
             board_fen = chess.Board(req.fen).fen()
@@ -454,7 +475,7 @@ async def chat_ask(
     await db.commit()
 
     arrow = None
-    if board_fen is not None:
+    if show_arrow and board_fen is not None:
         # Позиция из маркера модели может отличаться от доски игрока:
         # стрелку считаем заново только для неё, иначе переиспользуем
         # ход, который уже назвали модели в контексте.

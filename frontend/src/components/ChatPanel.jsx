@@ -636,10 +636,18 @@ export default function ChatPanel({
           ? [{ ...data.arrow, color: STOCKFISH_GREEN }]
           : null,
       );
-    } catch {
-      addMessage("ai", "Ошибка соединения с сервером.");
+    } catch (error) {
+      const { status, data } = error.response || {};
+      const message = status === 429
+        ? (data?.detail === "Дневной лимит исчерпан" ? "Дневной лимит исчерпан" : "Слишком много вопросов. Попробуй через минуту")
+        : status === 403 && data?.detail === "Нужно согласие родителя"
+          ? "Для чата нужно согласие родителя"
+          : "Не удалось получить ответ. Попробуй ещё раз";
+      addMessage("ai", message);
+      setInput((draft) => draft || text);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   /*
@@ -959,7 +967,7 @@ export default function ChatPanel({
         {loading && (
           <div className="chat-msg">
             <div className="msg-avatar msg-avatar--ai">♞</div>
-            <div className="msg-body">Думаю...</div>
+            <div className="msg-body coach-pending" role="status">Тренер готовит ответ…</div>
           </div>
         )}
       </div>
@@ -970,9 +978,10 @@ export default function ChatPanel({
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && handleSend()}
+          aria-label="Вопрос тренеру"
           placeholder="Задайте вопрос по позиции..."
         />
-        <button onClick={handleSend} disabled={loading}>
+        <button onClick={handleSend} disabled={loading || !input.trim()}>
           Отправить
         </button>
       </div>

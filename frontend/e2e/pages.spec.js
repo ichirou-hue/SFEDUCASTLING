@@ -11,3 +11,28 @@ for (const path of ['/', '/play', '/puzzles', '/training', '/review', '/pvp']) {
   expect(errors).toEqual([]);
  });
 }
+
+test('coach shows pending state and keeps the draft on rate limit', async ({ page }) => {
+  await page.route('**/api/**', route => route.fulfill({ status: 200, json: {} }));
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/chat/ask', async route => {
+    await pending;
+    await route.fulfill({ status: 429, json: { detail: 'Попробуйте через минуту' } });
+  });
+  await page.goto('/play');
+  await page.getByRole('button', { name: 'Белые', exact: true }).click();
+  await expect(page.getByText('За кого играем?')).toBeHidden();
+  const question = page.getByRole('textbox', { name: 'Вопрос тренеру' });
+  if (!await question.isVisible()) await page.getByRole('button', { name: 'Чат', exact: true }).click();
+  await question.fill('Как ходит конь?');
+  await question.press('Enter');
+  try {
+    await expect(page.getByText('Тренер готовит ответ…')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Отправить', exact: true })).toBeDisabled();
+  } finally {
+    release();
+  }
+  await expect(page.getByText(/Попробуй через минуту/)).toBeVisible();
+  await expect(question).toHaveValue('Как ходит конь?');
+});
