@@ -57,7 +57,10 @@
 .daily-quests__heading h2 {
   margin: 0;
   color: var(--dq-title);
+  font-family: var(--font-ui);
   font-size: 23px;
+  font-weight: 700;
+  line-height: 1.2;
 }
 
 .daily-quests__subtitle {

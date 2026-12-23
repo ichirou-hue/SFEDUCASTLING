@@ -30,12 +30,15 @@
 .achievements__heading h2 {
   margin: 0;
   color: #21372d;
+  font-family: var(--font-ui);
   font-size: 23px;
+  font-weight: 700;
+  line-height: 1.2;
 }
 
 .achievements__summary {
   margin: 0;
-  color: #748279;
+  color: #5f7067;
   font-size: 13px;
 }
 
@@ -67,7 +70,7 @@
 
 .achievements__empty {
   margin: 0;
-  color: #748279;
+  color: #5f7067;
   font-size: 13px;
 }
 
@@ -78,7 +81,7 @@
 
 .achievements__group-title {
   margin: 0;
-  color: #6b7a71;
+  color: #5f7067;
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
@@ -174,7 +177,7 @@
   border-radius: 50%;
   border: 1px solid rgba(42, 101, 81, 0.22);
   background: #fff;
-  color: #748279;
+  color: #5f7067;
 }
 
 .achievement-card__lock .achievement-icon {
@@ -198,7 +201,7 @@
 
 .achievement-card__desc {
   margin: 0;
-  color: #6b7a71;
+  color: #5f7067;
   font-size: 12px;
   line-height: 1.4;
 }
@@ -208,7 +211,7 @@
 }
 
 .achievement-card.is-locked .achievement-card__desc {
-  color: #8a968e;
+  color: #5f7067;
 }
 
 .achievement-card__date {
@@ -224,7 +227,7 @@
 }
 
 .achievement-card__progress-text {
-  color: #6b7a71;
+  color: #5f7067;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }

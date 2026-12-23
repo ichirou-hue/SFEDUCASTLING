@@ -1,6 +1,5 @@
 /* Shared game controls and account panels */
-.club,
-.rewards-page {
+.club {
   --g: #f3cd85;
   --ink: #f6f3e7;
   --mint: #99d6b8;
@@ -19,7 +18,6 @@
 }
 .club section,
 .club-grid > section,
-.rewards-page > section,
 .archive-tools {
   padding: clamp(16px, 2vw, 28px);
   border: 1px solid #bf9b566b;
@@ -30,8 +28,7 @@
   min-width: 0;
 }
 .club h1,
-.club h2,
-.rewards-page h2 {
+.club h2 {
   color: var(--ink);
   font-family: var(--font-display, Georgia, serif);
   font-weight: 500;
@@ -42,21 +39,17 @@
   font-size: clamp(34px, 5vw, 58px);
   margin-top: 24px;
 }
-.club h2,
-.rewards-page h2 {
+.club h2 {
   font-size: clamp(23px, 2vw, 31px);
 }
 .club p,
-.club small,
-.rewards-page p {
+.club small {
   color: #c3d6d3;
   line-height: 1.5;
   margin: 12px 0;
 }
 .club button,
-.club input:not([type="range"]),
-.rewards-page button,
-.rewards-page select {
+.club input:not([type="range"]) {
   border: 1px solid #bd9e616b;
   border-radius: 11px;
   padding: 10px 15px;
@@ -70,9 +63,7 @@
   cursor: pointer;
 }
 .club button:hover,
-.club button[aria-pressed="true"],
-.rewards-page button:hover,
-.rewards-page button[aria-pressed="true"] {
+.club button[aria-pressed="true"] {
   border-color: var(--g);
   background: #f2ca791c;
   color: var(--g);
@@ -136,8 +127,7 @@
   width: 100%;
   display: block;
 }
-.club.arena,
-.rewards-page {
+.club.arena {
   width: min(1060px, 94%);
   margin: 0 auto;
   padding: 32px 0 90px;
@@ -177,29 +167,6 @@
   max-width: 1350px;
   margin: 0 auto 18px;
   justify-content: space-between;
-}
-.rewards-page > section {
-  margin-bottom: 20px;
-}
-.rewards-page table {
-  width: 100%;
-  border-collapse: collapse;
-}
-.rewards-page td,
-.rewards-page th {
-  padding: 10px 5px;
-  text-align: left;
-  border-bottom: 1px solid #ffffff15;
-}
-.rewards-page td button {
-  border: 0;
-  background: transparent;
-  padding: 4px;
-  overflow-wrap: anywhere;
-}
-.rewards-page .leaderboard-row--me {
-  color: var(--g);
-  background: #ffd68113;
 }
 .club [role="alert"] {
   color: #ffb5a2;
@@ -293,27 +260,6 @@
 }
 .arena .club-grid input {
   box-sizing: border-box;
-}
-.rewards-page .leaderboard-filters {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.rewards-page .leaderboard-filter-btn.active {
-  background: #efc77826;
-  color: var(--g);
-  border-color: var(--g);
-}
-.rewards-page .week-plan ul {
-  padding: 0;
-  list-style: none;
-}
-.rewards-page .week-plan li {
-  border-top: 1px solid #ffffff24;
-  padding: 12px 0;
-}
-.rewards-page .week-plan a {
-  color: var(--g);
 }
 @media (max-width: 720px) {
   .arena:has(.arena-board) .arena-layout {

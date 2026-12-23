@@ -2707,13 +2707,14 @@ body::-webkit-scrollbar {
 }
 
 /* =========================================================================
-   /rewards: ДОСТИЖЕНИЯ, КВЕСТЫ ДНЯ, ЛИДЕРБОРД
+   /rewards: ДОСТИЖЕНИЯ, КВЕСТЫ ДНЯ, ЛИДЕРБОРД, НЕДЕЛЬНЫЙ ПЛАН
    ========================================================================= */
 
-/* Общие карточки-поверхности (Achievements.jsx, DailyQuests.jsx, Leaderboard.jsx) */
+/* Общие карточки-поверхности (Achievements.jsx, DailyQuests.jsx, Leaderboard.jsx, WeekPlan.jsx) */
 :root[data-theme="dark"] .achievements,
 :root[data-theme="dark"] .daily-quests,
-:root[data-theme="dark"] .leaderboard {
+:root[data-theme="dark"] .leaderboard,
+:root[data-theme="dark"] .week-plan {
   border-color: var(--sf-line-strong);
   background: var(--sf-surface);
   color: var(--sf-ink);
@@ -2722,7 +2723,8 @@ body::-webkit-scrollbar {
 
 :root[data-theme="dark"] .achievements__heading h2,
 :root[data-theme="dark"] .daily-quests__heading h2,
-:root[data-theme="dark"] .leaderboard h2 {
+:root[data-theme="dark"] .leaderboard h2,
+:root[data-theme="dark"] .week-plan__heading h2 {
   color: var(--sf-ink-strong);
 }
 
@@ -2900,6 +2902,30 @@ body::-webkit-scrollbar {
   box-shadow: 0 2px 10px rgba(155, 208, 166, 0.22);
 }
 
+/* --- Недельный план обучения --- */
+
+/* Карточки задач берут цвета из локальных переменных WeekPlan.css. */
+:root[data-theme="dark"] .week-plan {
+  --wp-card-bg: var(--sf-soft);
+  --wp-card-border: var(--sf-line);
+  --wp-card-border-strong: var(--sf-line-strong);
+  --wp-icon-bg: var(--sf-green-soft);
+  --wp-icon-fg: var(--sf-green);
+  --wp-title: var(--sf-ink-strong);
+  --wp-why: var(--sf-muted);
+  --wp-muted: var(--sf-muted);
+  --wp-target-bg: var(--sf-green-soft);
+  --wp-target-border: rgba(155, 208, 166, 0.35);
+  --wp-target-fg: var(--sf-green);
+  --wp-action-bg: var(--sf-gold-soft);
+  --wp-action-border: var(--sf-line);
+  --wp-action-fg: var(--sf-gold-bright);
+  --wp-action-bg-hover: rgba(213, 180, 118, 0.18);
+  --wp-action-border-hover: var(--sf-gold);
+  --wp-card-shadow-hover: 0 6px 18px rgba(0, 0, 0, 0.3);
+  --wp-error: var(--sf-error);
+}
+
 /* --- Лидерборд --- */
 
 /* Цвета аватаров переопределяются переменными из Leaderboard.css. */
@@ -2950,19 +2976,30 @@ body::-webkit-scrollbar {
   box-shadow: inset 0 0 0 1px var(--sf-line-strong);
 }
 
-:root[data-theme="dark"] .leaderboard-select {
-  border-color: var(--sf-line);
-  background-color: var(--sf-soft);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23d5b476' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  color: var(--sf-ink);
+/* --- Кастомный выпадающий список --- */
+
+:root[data-theme="dark"] .select-menu {
+  --sm-trigger-bg: var(--sf-soft);
+  --sm-trigger-border: var(--sf-line);
+  --sm-trigger-color: var(--sf-ink);
+  --sm-trigger-hover-border: var(--sf-gold);
+  --sm-trigger-open-bg: rgba(213, 180, 118, 0.14);
+  --sm-trigger-open-border: var(--sf-gold);
+  --sm-trigger-open-color: var(--sf-gold-bright);
+  --sm-chevron: var(--sf-muted);
+  --sm-panel-bg: linear-gradient(145deg, rgba(12, 28, 32, 0.98), rgba(8, 20, 23, 0.98));
+  --sm-panel-border: var(--sf-line-strong);
+  --sm-panel-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
+  --sm-option-color: var(--sf-ink);
+  --sm-option-hover-bg: var(--sf-soft-2);
+  --sm-option-active-bg: rgba(213, 180, 118, 0.1);
+  --sm-option-selected-bg: rgba(213, 180, 118, 0.16);
+  --sm-option-selected-color: var(--sf-gold-bright);
+  --sm-check: var(--sf-gold);
+  --sm-focus: var(--sf-gold);
 }
 
-:root[data-theme="dark"] .leaderboard-select:hover {
-  border-color: var(--sf-gold);
-}
-
-:root[data-theme="dark"] .leaderboard-segment__btn:focus-visible,
-:root[data-theme="dark"] .leaderboard-select:focus-visible {
+:root[data-theme="dark"] .leaderboard-segment__btn:focus-visible {
   outline-color: var(--sf-gold);
 }
 

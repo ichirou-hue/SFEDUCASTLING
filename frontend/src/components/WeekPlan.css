@@ -1,0 +1,290 @@
+/* Недельный план обучения на странице /rewards.
+   Светлая тема — в палитре «Достижений» и «Квестов дня», тёмная — в theme.css.
+   Все цвета вынесены в переменные, чтобы тёмная тема переопределяла
+   только палитру. */
+
+.week-plan {
+  --wp-card-bg: #fff;
+  --wp-card-border: rgba(42, 101, 81, 0.15);
+  --wp-card-border-strong: rgba(42, 101, 81, 0.32);
+  --wp-icon-bg: rgba(85, 151, 115, 0.12);
+  --wp-icon-fg: #2e5541;
+  --wp-title: #21372d;
+  --wp-why: #56655c;
+  --wp-muted: #5c6b62;
+  --wp-target-bg: rgba(85, 151, 115, 0.12);
+  --wp-target-border: rgba(42, 101, 81, 0.18);
+  --wp-target-fg: #2e5541;
+  --wp-action-bg: rgba(213, 180, 118, 0.16);
+  --wp-action-border: rgba(176, 137, 60, 0.35);
+  --wp-action-fg: #7a5a1f;
+  --wp-action-bg-hover: rgba(213, 180, 118, 0.28);
+  --wp-action-border-hover: #b0893c;
+  --wp-card-shadow-hover: 0 6px 18px rgba(25, 52, 43, 0.08);
+  --wp-error: #a85f3a;
+
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+  border: 1px solid rgba(42, 101, 81, 0.15);
+  border-radius: 22px;
+  color: var(--wp-title);
+  background:
+    radial-gradient(ellipse at 88% 8%, rgba(196, 224, 212, 0.28), transparent 35%),
+    linear-gradient(145deg, #fff 0%, #fbfdfb 65%, #f5f9f6 100%);
+  box-shadow: 0 12px 34px rgba(25, 52, 43, 0.065);
+}
+
+.week-plan__header {
+  display: grid;
+  gap: 4px;
+}
+
+.week-plan__heading {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.week-plan__heading h2 {
+  margin: 0;
+  color: var(--wp-title);
+  font-family: var(--font-ui);
+  font-size: 23px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.week-plan__subtitle,
+.week-plan__status {
+  margin: 0;
+  color: var(--wp-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.week-plan__error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: var(--wp-error);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.week-plan__retry {
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 1px solid var(--wp-target-border);
+  border-radius: 999px;
+  background: var(--wp-card-bg);
+  color: var(--wp-title);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background 160ms ease;
+}
+
+.week-plan__retry:hover {
+  border-color: var(--wp-action-border-hover);
+  background: var(--wp-action-bg-hover);
+}
+
+.week-plan__retry:focus-visible {
+  outline: 2px solid var(--wp-action-border-hover);
+  outline-offset: 2px;
+}
+
+.week-plan__list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* --- Карточка задачи --- */
+
+.week-plan-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--wp-card-border);
+  border-radius: 14px;
+  background: var(--wp-card-bg);
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.week-plan-card:hover {
+  border-color: var(--wp-card-border-strong);
+  box-shadow: var(--wp-card-shadow-hover);
+}
+
+.week-plan-card__icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--wp-icon-bg);
+  color: var(--wp-icon-fg);
+}
+
+.week-plan-card__icon .quest-icon {
+  width: 22px;
+  height: 22px;
+}
+
+.week-plan-card__body {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  min-width: 0;
+}
+
+.week-plan-card__title {
+  margin: 0;
+  color: var(--wp-title);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.week-plan-card__why {
+  margin: 0;
+  color: var(--wp-why);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.week-plan-card__target {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  margin-top: 2px;
+  padding: 3px 9px;
+  border: 1px solid var(--wp-target-border);
+  border-radius: 999px;
+  background: var(--wp-target-bg);
+  color: var(--wp-target-fg);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.week-plan-card__action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  max-width: min(250px, 100%);
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--wp-action-border);
+  border-radius: 12px;
+  background: var(--wp-action-bg);
+  color: var(--wp-action-fg);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: left;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  transition:
+    background 160ms ease,
+    border-color 160ms ease;
+}
+
+.week-plan-card__action:hover {
+  border-color: var(--wp-action-border-hover);
+  background: var(--wp-action-bg-hover);
+}
+
+.week-plan-card__action:focus-visible {
+  outline: 2px solid var(--wp-action-border-hover);
+  outline-offset: 2px;
+}
+
+.week-plan-card__arrow {
+  flex: none;
+  font-size: 14px;
+  line-height: 1;
+}
+
+@media (max-width: 760px) {
+  .week-plan {
+    gap: 14px;
+    padding: 16px;
+  }
+
+  .week-plan__heading h2 {
+    font-size: 20px;
+  }
+
+  .week-plan-card {
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .week-plan-card__icon {
+    width: 36px;
+    height: 36px;
+  }
+
+  .week-plan-card__icon .quest-icon {
+    width: 19px;
+    height: 19px;
+  }
+
+  .week-plan-card__title {
+    font-size: 13px;
+  }
+
+  .week-plan-card__why {
+    font-size: 11px;
+  }
+
+  .week-plan-card__action {
+    max-width: min(210px, 100%);
+  }
+}
+
+@media (max-width: 640px) {
+  .week-plan-card {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .week-plan-card__action {
+    grid-column: 1 / -1;
+    justify-self: stretch;
+    max-width: 100%;
+    min-height: 42px;
+  }
+}
+
+@media (max-width: 560px) {
+  .week-plan {
+    padding: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .week-plan-card,
+  .week-plan-card__action,
+  .week-plan__retry {
+    transition: none;
+  }
+}
