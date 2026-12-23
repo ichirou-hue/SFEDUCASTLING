@@ -396,6 +396,8 @@ test('loading next mistakes page keeps content mounted and does not jump to top'
   await expect(page.locator('.game-mistakes-card')).toHaveCount(18);
 
   const pager = page.locator('.game-mistakes-pagination');
+  // Measure pagination independently of the initial Manrope font swap.
+  await page.evaluate(async () => { await document.fonts.ready; });
   await scrollPageToBottom(page);
   const before = await getScrollPosition(page);
   expect(before).toBeGreaterThan(400);
