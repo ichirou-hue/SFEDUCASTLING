@@ -77,39 +77,29 @@ export default function PuzzleDuelGame({
   const secondsLeft = Math.max(0, timerBase - elapsed);
 
   const hostRef = useRef(null);
-  const [boardWidth, setBoardWidth] = useState(320);
+  const [boardWidth, setBoardWidth] = useState(240);
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return undefined;
     const update = () => {
-      if (host.clientWidth <= 0) return;
-      let width = Math.min(560, Math.floor(host.clientWidth));
-      const page = host.closest(".pvp-page");
-      if (page && !window.matchMedia("(max-width: 760px)").matches) {
-        const pageRect = page.getBoundingClientRect();
-        const hostRect = host.getBoundingClientRect();
-        const hostOffset = hostRect.top - pageRect.top + page.scrollTop;
-        const reserve = isSeries ? 240 : 230;
-        const availableHeight = page.clientHeight - hostOffset - reserve;
-        width = Math.min(width, Math.floor(availableHeight));
-      }
-      setBoardWidth(Math.max(200, width));
+      const width = host.clientWidth;
+      const height = host.clientHeight;
+      if (width <= 0 || height <= 0) return;
+      setBoardWidth(Math.max(1, Math.min(560, width, height) - 2));
     };
     update();
-    const page = host.closest(".pvp-page");
     if (typeof ResizeObserver === "undefined") {
       window.addEventListener("resize", update);
       return () => window.removeEventListener("resize", update);
     }
     const observer = new ResizeObserver(update);
     observer.observe(host);
-    if (page) observer.observe(page);
     window.addEventListener("resize", update);
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", update);
     };
-  }, [isSeries]);
+  }, []);
 
   const position = puzzle?.fen;
   const chess = useMemo(() => {
@@ -214,7 +204,7 @@ export default function PuzzleDuelGame({
     );
   };
 
-  const roundRows = !isSeries && round ? penaltyRoundRows(round) : [];
+  const roundRows = !isSeries && round ? penaltyRoundRows(round).slice(-5) : [];
   const orientation = chess?.turn() === "b" ? "black" : "white";
   const lockedTitle = isSeries && series?.finished ? "Серия пройдена" : "Ход соперника";
   const lockedText = isSeries && series?.finished
@@ -238,6 +228,17 @@ export default function PuzzleDuelGame({
         </div>
       )}
 
+      {puzzle && (
+        <div className="duel-board-meta duel-puzzle-meta">
+          {isSeries ? (
+            <span>Задача <b>{(series?.puzzle_index ?? 0) + 1}</b> из {series?.length ?? 10}</span>
+          ) : (
+            <span>{round?.sudden_death ? `Sudden death · раунд ${round?.number}` : `Раунд ${round?.number} из ${round?.regular_rounds ?? 5}`}</span>
+          )}
+          <span>Сложность <b>{puzzle.rating}</b></span>
+        </div>
+      )}
+
       <div
         className="duel-board-host"
         ref={hostRef}
@@ -249,79 +250,75 @@ export default function PuzzleDuelGame({
           }
         }}
       >
-        <div className="duel-board-column">
-          {puzzle && (
-            <div className="duel-puzzle-meta">
-              {isSeries ? (
-                <span>Задача <b>{(series?.puzzle_index ?? 0) + 1}</b> из {series?.length ?? 10}</span>
-              ) : (
-                <span>{round?.sudden_death ? `Sudden death · раунд ${round?.number}` : `Раунд ${round?.number} из ${round?.regular_rounds ?? 5}`}</span>
-              )}
-              <span>Сложность <b>{puzzle.rating}</b></span>
-            </div>
-          )}
-          {puzzle && chess ? (
-            <div className="duel-board-wrap" style={{ width: boardWidth, height: boardWidth }}>
-              <Chessboard
-                id={boardId}
-                position={puzzle.fen}
-                boardWidth={boardWidth}
-                boardOrientation={orientation}
-                onPieceDrop={onPieceDrop}
-                onSquareClick={onSquareClick}
-                onPieceDragBegin={(_, square) => setSelected(square)}
-                arePiecesDraggable={canPlay}
-                isDraggablePiece={({ piece }) => canPlay && piece[0] === chess.turn()}
-                customSquareStyles={highlights}
-                animationDuration={movePending ? 0 : 140}
-                autoPromoteToQueen
-                showPromotionDialog={false}
-                showBoardNotation
-                customPieces={CUSTOM_PIECES}
-                customBoardStyle={BOARD_EDGE_STYLE}
-                customDarkSquareStyle={DARK_SQUARE_STYLE}
-                customLightSquareStyle={LIGHT_SQUARE_STYLE}
-                customNotationStyle={{
-                  color: "#18382b",
-                  fontFamily: "var(--font-ui)",
-                  fontWeight: 700,
-                  textShadow: "0 1px 2px rgba(255, 255, 255, 0.82)",
-                }}
-              />
-              {pendingPromotion && (
-                <div
-                  className="duel-promotion"
-                  role="group"
-                  aria-label="Выберите фигуру для превращения"
-                  ref={promotionRef}
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape") {
-                      event.preventDefault();
-                      closePromotion();
-                    }
-                  }}
-                >
-                  <span>Превращение пешки</span>
-                  <div>
-                    {PROMOTION_OPTIONS.map(([piece, label]) => (
-                      <button key={piece} type="button" className="duel-secondary" onClick={() => choosePromotion(piece)}>
-                        {label}
-                      </button>
-                    ))}
-                    <button type="button" className="duel-text-button" onClick={closePromotion}>Отмена</button>
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="duel-board-locked" style={{ width: boardWidth, height: boardWidth }} aria-label="Позиция соперника скрыта">
-              <span aria-hidden="true">♟</span>
-              <strong>{lockedTitle}</strong>
-              <small>{lockedText}</small>
-            </div>
-          )}
-        </div>
+        {puzzle && chess ? (
+          <div className="duel-board-wrap" style={{ width: boardWidth, height: boardWidth }}>
+            <Chessboard
+              id={boardId}
+              position={puzzle.fen}
+              boardWidth={boardWidth}
+              boardOrientation={orientation}
+              onPieceDrop={onPieceDrop}
+              onSquareClick={onSquareClick}
+              onPieceDragBegin={(_, square) => setSelected(square)}
+              arePiecesDraggable={canPlay}
+              isDraggablePiece={({ piece }) => canPlay && piece[0] === chess.turn()}
+              customSquareStyles={highlights}
+              animationDuration={movePending ? 0 : 140}
+              autoPromoteToQueen
+              showPromotionDialog={false}
+              showBoardNotation
+              customPieces={CUSTOM_PIECES}
+              customBoardStyle={BOARD_EDGE_STYLE}
+              customDarkSquareStyle={DARK_SQUARE_STYLE}
+              customLightSquareStyle={LIGHT_SQUARE_STYLE}
+              customNotationStyle={{
+                color: "#18382b",
+                fontFamily: "var(--font-ui)",
+                fontWeight: 700,
+                textShadow: "0 1px 2px rgba(255, 255, 255, 0.82)",
+              }}
+            />
+          </div>
+        ) : (
+          <div className="duel-board-locked" style={{ width: boardWidth, height: boardWidth }} aria-label="Позиция соперника скрыта">
+            <span aria-hidden="true">♟</span>
+            <strong>{lockedTitle}</strong>
+            <small>{lockedText}</small>
+          </div>
+        )}
       </div>
+
+      {pendingPromotion && (
+        <div
+          className="duel-promotion-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closePromotion();
+          }}
+        >
+          <div
+            className="duel-promotion"
+            role="group"
+            aria-label="Выберите фигуру для превращения"
+            ref={promotionRef}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                closePromotion();
+              }
+            }}
+          >
+            <span>Превращение пешки</span>
+            <div>
+              {PROMOTION_OPTIONS.map(([piece, label]) => (
+                <button key={piece} type="button" className="duel-secondary" onClick={() => choosePromotion(piece)}>
+                  {label}
+                </button>
+              ))}
+              <button type="button" className="duel-text-button" onClick={closePromotion}>Отмена</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {isSeries && series && (
         <div className="duel-tracks" role="group" aria-label="Прогресс серии">

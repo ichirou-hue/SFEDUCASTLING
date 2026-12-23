@@ -23,6 +23,11 @@ export default function PvpPage({ user, onRegister, active = true }) {
   const lastDuelFormatRef = useRef(duelFormat);
 
   useEffect(() => {
+    document.documentElement.classList.toggle("pvp-static", Boolean(active));
+    return () => document.documentElement.classList.remove("pvp-static");
+  }, [active]);
+
+  useEffect(() => {
     if (!duelActive) {
       const partyCode = location.hash.match(/^#pvp\/([A-Z0-9]{5})$/i);
       partyHashRef.current = partyCode ? `#pvp/${partyCode[1].toUpperCase()}` : "";
@@ -81,86 +86,95 @@ export default function PvpPage({ user, onRegister, active = true }) {
     <main className="pvp-page pvp-page--unified">
       <div className="pvp-topline">
         <header className="pvp-heading">
-          <div className="pvp-heading-row">
-            <span className="pvp-heading-slot" aria-hidden="true" />
-            <h1>{duelActive ? <>Дуэль <em>задач</em></> : <>Партия с <em>другом</em></>}</h1>
-            <div
-              className="pvp-mode-tabs"
-              role="tablist"
-              aria-label="Режим игры вдвоём"
-              aria-orientation="horizontal"
-              ref={tabsRef}
-            >
-              <button
-                type="button"
-                id="pvp-tab-party"
-                role="tab"
-                aria-selected={!duelActive}
-                aria-controls="pvp-panel-party"
-                tabIndex={!duelActive ? 0 : -1}
-                className={`pvp-mode-tab${!duelActive ? " is-active" : ""}`}
-                onClick={() => switchTab("party")}
-                onKeyDown={(event) => onTabKeyDown(event, 0)}
-              >
-                Партия
-              </button>
-              <button
-                type="button"
-                id="pvp-tab-duel"
-                role="tab"
-                aria-selected={duelActive}
-                aria-controls="pvp-panel-duel"
-                tabIndex={duelActive ? 0 : -1}
-                className={`pvp-mode-tab${duelActive ? " is-active" : ""}`}
-                onClick={() => switchTab("duel")}
-                onKeyDown={(event) => onTabKeyDown(event, 1)}
-              >
-                Дуэль задач
-              </button>
-            </div>
-          </div>
+          <h1>{duelActive ? <>Дуэль <em>задач</em></> : <>Партия с <em>другом</em></>}</h1>
         </header>
         <PlayModeSwitcher />
+        <div
+          className="pvp-mode-tabs"
+          role="tablist"
+          aria-label="Режим игры вдвоём"
+          aria-orientation="horizontal"
+          ref={tabsRef}
+        >
+          <button
+            type="button"
+            id="pvp-tab-party"
+            role="tab"
+            aria-selected={!duelActive}
+            aria-controls="pvp-panel-party"
+            tabIndex={!duelActive ? 0 : -1}
+            className={`pvp-mode-tab${!duelActive ? " is-active" : ""}`}
+            onClick={() => switchTab("party")}
+            onKeyDown={(event) => onTabKeyDown(event, 0)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7 20h10M9 20v-2.5c-1.7-.8-2.8-2.4-2.8-4.4 0-3.2 2.5-5.6 5.8-5.6 1.7 0 3.2.6 4.3 1.6l-1.9 2.9h2c.8 1.5.7 3.3-.4 4.8-.7.9-1.6 1.6-2.6 2.1V20" />
+            </svg>
+            <span>Партия</span>
+          </button>
+          <button
+            type="button"
+            id="pvp-tab-duel"
+            role="tab"
+            aria-selected={duelActive}
+            aria-controls="pvp-panel-duel"
+            tabIndex={duelActive ? 0 : -1}
+            className={`pvp-mode-tab${duelActive ? " is-active" : ""}`}
+            onClick={() => switchTab("duel")}
+            onKeyDown={(event) => onTabKeyDown(event, 1)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="7.5" />
+              <circle cx="12" cy="12" r="2.6" />
+              <path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22" />
+            </svg>
+            <span>Дуэль задач</span>
+          </button>
+        </div>
       </div>
-      <div
-        id="pvp-panel-party"
-        role="tabpanel"
-        aria-labelledby="pvp-tab-party"
-        aria-hidden={duelActive}
-        inert={duelActive}
-        style={{ display: duelActive ? "none" : "contents" }}
-      >
-        <PvpParty
-          user={user}
-          onRegister={onRegister}
-          active={active && !duelActive}
-          onRoomCodeChange={onRoomCodeChange}
-        />
-      </div>
-      <div
-        id="pvp-panel-duel"
-        role="tabpanel"
-        aria-labelledby="pvp-tab-duel"
-        aria-hidden={!duelActive}
-        inert={!duelActive}
-        style={{ display: duelActive ? "contents" : "none" }}
-      >
-        <PuzzleDuelPage
-          user={user}
-          onRegister={onRegister}
-          active={active && duelActive}
-          format={duelFormat}
-          onFormatChange={(next) => {
-            lastDuelFormatRef.current = next;
-            navigate({
-              pathname: "/play",
-              search: searchWithDuel(location.search, next),
-              hash: duelHashRef.current,
-            }, { replace: true });
-          }}
-          onRoomCodeChange={onDuelRoomChange}
-          onExit={() => switchTab("party")}
-        />
+      <div className="pvp-body">
+        <div
+          id="pvp-panel-party"
+          role="tabpanel"
+          aria-labelledby="pvp-tab-party"
+          aria-hidden={duelActive}
+          inert={duelActive}
+          className="pvp-panel-slot"
+          style={{ display: duelActive ? "none" : "flex" }}
+        >
+          <PvpParty
+            user={user}
+            onRegister={onRegister}
+            active={active && !duelActive}
+            onRoomCodeChange={onRoomCodeChange}
+          />
+        </div>
+        <div
+          id="pvp-panel-duel"
+          role="tabpanel"
+          aria-labelledby="pvp-tab-duel"
+          aria-hidden={!duelActive}
+          inert={!duelActive}
+          className="pvp-panel-slot"
+          style={{ display: duelActive ? "flex" : "none" }}
+        >
+          <PuzzleDuelPage
+            user={user}
+            onRegister={onRegister}
+            active={active && duelActive}
+            format={duelFormat}
+            onFormatChange={(next) => {
+              lastDuelFormatRef.current = next;
+              navigate({
+                pathname: "/play",
+                search: searchWithDuel(location.search, next),
+                hash: duelHashRef.current,
+              }, { replace: true });
+            }}
+            onRoomCodeChange={onDuelRoomChange}
+            onExit={() => switchTab("party")}
+          />
+        </div>
       </div>
     </main>
   );

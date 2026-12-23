@@ -75,6 +75,13 @@ function clockLabel(seconds) {
   return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, "0")}`;
 }
 
+function boardAvailableSize(host) {
+  const width = host ? host.clientWidth : 0;
+  const height = host ? host.clientHeight : 0;
+  if (width <= 0 || height <= 0) return null;
+  return Math.max(1, Math.min(1100, width, height) - 2);
+}
+
 export default function PvpParty({ user, onRegister, active = true, onRoomCodeChange }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -99,13 +106,16 @@ export default function PvpParty({ user, onRegister, active = true, onRoomCodeCh
   const [socketConnected, setSocketConnected] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [lobbyView, setLobbyView] = useState("play");
+  const [movesPage, setMovesPage] = useState(0);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia("(max-width: 760px)").matches);
   const [, setTick] = useState(0);
   const socketRef = useRef(null);
   const boardHostRef = useRef(null);
   const inviteAttemptRef = useRef("");
   const connectedRoom = useRef("");
   const requestId = useRef(0);
-  const movesRef = useRef(null);
   const snapshotAtRef = useRef(performance.now());
   const fenRef = useRef("start");
   const serverFenRef = useRef("start");
@@ -143,6 +153,9 @@ export default function PvpParty({ user, onRegister, active = true, onRoomCodeCh
     setCode("");
     setError("");
     setNotice(message);
+    setLobbyView("play");
+    setMovesPage(0);
+    setHistoryOpen(false);
     onRoomCodeChange?.("");
     if (activeRef.current) navigate("/play?mode=human", { replace: true });
   }, [navigate, onRoomCodeChange]);
@@ -159,6 +172,8 @@ export default function PvpParty({ user, onRegister, active = true, onRoomCodeCh
     if (request !== requestId.current || snapshot.game_id !== roomCode) return;
     setView(null);
     setSelected(null);
+    setMovesPage(0);
+    setHistoryOpen(false);
     applySnapshot(snapshot);
     socketRef.current?.close();
     setSocketConnected(false);
@@ -229,37 +244,17 @@ export default function PvpParty({ user, onRegister, active = true, onRoomCodeCh
     const host = boardHostRef.current;
     if (!host) return undefined;
     const updateBoardSize = () => {
-      const page = host.closest(".pvp-page");
-      const layout = host.closest(".pvp-layout");
-      const card = host.closest(".pvp-board-card");
-      if (!page || !layout || !card) return;
-
-      const pageStyle = window.getComputedStyle(page);
-      const cardStyle = window.getComputedStyle(card);
-      const mobile = window.matchMedia("(max-width: 760px)").matches;
-      const verticalPadding = Number.parseFloat(cardStyle.paddingTop) * 2 + 2;
-      const clockBars = [...card.querySelectorAll(".pvp-player-bar")].reduce((total, bar) => {
-        const style = window.getComputedStyle(bar);
-        return total + bar.getBoundingClientRect().height + Number.parseFloat(style.marginTop) + Number.parseFloat(style.marginBottom);
-      }, 0);
-
-      let availableWidth = host.clientWidth;
-      let availableHeight = Number.POSITIVE_INFINITY;
-      if (!mobile) {
-        const pageWidth = page.clientWidth - Number.parseFloat(pageStyle.paddingLeft) - Number.parseFloat(pageStyle.paddingRight);
-        const panelWidth = layout.querySelector(".pvp-panel").getBoundingClientRect().width;
-        const gap = Math.min(24, Math.max(12, window.innerWidth * 0.012));
-        availableWidth = pageWidth - panelWidth - gap - verticalPadding;
-        availableHeight = window.innerHeight - layout.getBoundingClientRect().top - window.scrollY
-          - Number.parseFloat(pageStyle.paddingBottom) - verticalPadding - clockBars;
-      }
-
-      setBoardWidth(Math.max(260, Math.floor(Math.min(1100, availableWidth, availableHeight))));
+      const size = boardAvailableSize(host);
+      if (size != null) setBoardWidth(size);
     };
+    updateBoardSize();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", updateBoardSize);
+      return () => window.removeEventListener("resize", updateBoardSize);
+    }
     const observer = new ResizeObserver(updateBoardSize);
     observer.observe(host);
-    observer.observe(host.closest(".pvp-page").querySelector(".pvp-topline"));
-    updateBoardSize();
+    observer.observe(host.closest(".pvp-layout"));
     window.addEventListener("resize", updateBoardSize);
     return () => {
       observer.disconnect();
@@ -277,12 +272,12 @@ export default function PvpParty({ user, onRegister, active = true, onRoomCodeCh
   }, []);
 
   useEffect(() => {
-    const list = movesRef.current;
-    if (!list) return;
-    const item = list.querySelector('[aria-current="step"]')?.closest("li");
-    if (!item || view === null) list.scrollTop = view === 0 ? 0 : list.scrollHeight;
-    else list.scrollTop += item.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientHeight / 2;
-  }, [room?.moves?.length, active, view]);
+    const media = window.matchMedia("(max-width: 760px)");
+    const update = () => setIsMobile(media.matches);
+    update();
+    media.addEventListener?.("change", update);
+    return () => media.removeEventListener?.("change", update);
+  }, []);
 
   useEffect(() => {
     if (!inviteCode) {
@@ -407,6 +402,16 @@ export default function PvpParty({ user, onRegister, active = true, onRoomCodeCh
     const moves = room?.moves || [];
     return Array.from({ length: Math.ceil(moves.length / 2) }, (_, index) => [index + 1, moves[index * 2], moves[index * 2 + 1]]);
   }, [room?.moves]);
+  const MOVES_PAGE_SIZE = 4;
+  const movePageCount = Math.max(1, Math.ceil(movePairs.length / MOVES_PAGE_SIZE));
+  const currentMovesPage = Math.min(movesPage, movePageCount - 1);
+  const visibleMovePairs = movePairs.slice(
+    currentMovesPage * MOVES_PAGE_SIZE,
+    (currentMovesPage + 1) * MOVES_PAGE_SIZE,
+  );
+  useEffect(() => {
+    setMovesPage(Math.max(0, movePageCount - 1));
+  }, [movePageCount]);
   const secondsFor = (color) => {
     if (!room) return 0;
     const seconds = color === "white" ? room.white_time : room.black_time;
@@ -457,14 +462,59 @@ export default function PvpParty({ user, onRegister, active = true, onRoomCodeCh
     : room.is_check ? "Шах" : "";
 
   const inviteUrl = room?.open_seat ? `${window.location.origin}/play?mode=human#pvp/${room.game_id}` : "";
-  return <div className={`pvp-layout${room ? " has-room" : ""}`} style={{ "--pvp-board-size": `${boardWidth}px` }}>
+  const movesPanel = (onPick) => (
+    <>
+      <div className="pvp-steps">
+        <button aria-label="Начальная позиция" disabled={!cursor} onClick={() => { seek(0); onPick?.(); }}>«</button>
+        <button aria-label="Предыдущий ход" disabled={!cursor} onClick={() => { seek(cursor - 1); onPick?.(); }}>‹</button>
+        <span>{reviewing ? `${cursor} / ${count}` : "Ходы"}</span>
+        <button aria-label="Следующий ход" disabled={!reviewing} onClick={() => { seek(cursor + 1); onPick?.(); }}>›</button>
+        <button aria-label="Последняя позиция" disabled={!reviewing} onClick={() => { seek(count); onPick?.(); }}>»</button>
+      </div>
+      <ol>{visibleMovePairs.map(([number, white, black]) => <li key={number}>
+        <small>{number}.</small>
+        {[white, black].map((san, i) => {
+          const index = number * 2 - 1 + i;
+          return san && <button key={index} aria-current={cursor === index ? "step" : undefined}
+            onClick={() => { seek(index); onPick?.(); }}>{san}</button>;
+        })}
+      </li>)}</ol>
+      {movePageCount > 1 && (
+        <div className="pvp-moves-pager" aria-label="Страницы ходов">
+          <button
+            type="button"
+            className="pvp-secondary"
+            aria-label="Предыдущая страница ходов"
+            disabled={currentMovesPage === 0}
+            onClick={() => setMovesPage((value) => Math.max(0, value - 1))}
+          >
+            ‹
+          </button>
+          <span>{currentMovesPage + 1} / {movePageCount}</span>
+          <button
+            type="button"
+            className="pvp-secondary"
+            aria-label="Следующая страница ходов"
+            disabled={currentMovesPage >= movePageCount - 1}
+            onClick={() => setMovesPage((value) => Math.min(movePageCount - 1, value + 1))}
+          >
+            ›
+          </button>
+        </div>
+      )}
+    </>
+  );
+  const layoutClass = `pvp-layout${room ? " has-room" : ""}${room?.waiting_opponent ? " is-waiting" : ""}${room?.game_over ? " is-over" : ""}`;
+  return <div className={layoutClass} style={{ "--pvp-board-size": `${boardWidth}px` }}>
       <section className="pvp-board-card" aria-label="Шахматная доска PvP">
         {room && <div className={`pvp-player-bar ${room.turn === topColor && room.clock_running ? "is-ticking" : ""}`}>
           <span className={`pvp-player-avatar is-${topColor}`} aria-hidden="true">♟</span><span className="pvp-player-copy"><b>{room[`${topColor}_player`].display_name || "Соперник"}</b><small>{room[`${topColor}_player`].user_id == null ? "Свободное место" : room[`${topColor}_player`].elo == null ? "Рейтинг не указан" : `${room[`${topColor}_player`].elo} ELO`}</small></span><span className="pvp-material">{(topColor === "white" ? balance : -balance) > 0 &&
             <b title="Материальный перевес" aria-label={`Материальный перевес +${Math.abs(balance)}`}>+{Math.abs(balance)}</b>}</span>
           <strong className="pvp-clock">{clockLabel(secondsFor(topColor))}</strong>
         </div>}
-        <div className="pvp-board-host" ref={boardHostRef}><Chessboard id="gigachess-pvp-board" position={shownFen || "start"} boardWidth={boardWidth}
+        <div className="pvp-board-host" ref={boardHostRef}>
+          <div className="pvp-board-frame" style={{ width: boardWidth, height: boardWidth }}>
+          <Chessboard id="gigachess-pvp-board" position={shownFen || "start"} boardWidth={boardWidth}
           boardOrientation={myColor || (!room && side === "black" ? "black" : "white")} onPieceDrop={onPieceDrop}
           key={room?.game_id || "lobby"}
           arePiecesDraggable={canPlay} isDraggablePiece={({ piece }) => canPlay && piece[0] === myColor[0]}
@@ -479,12 +529,10 @@ export default function PvpParty({ user, onRegister, active = true, onRoomCodeCh
             fontWeight: 700,
             textShadow: "0 1px 2px rgba(255, 255, 255, 0.82)",
           }} />
+          </div>
           {active && result && myColor && !reviewing && dismissedRoom !== room.game_id &&
             <PvpResult outcome={result} reason={room.reason} onClose={dismiss}
               score={score} />}
-          {reviewing && <button className="pvp-live" onClick={() => seek(count)}>
-            {room.game_over ? "К финалу" : "К партии"} ({cursor}/{count})
-          </button>}
         </div>
         {room && <div className={`pvp-player-bar ${room.turn === bottomColor && room.clock_running ? "is-ticking" : ""}`}>
           <span className={`pvp-player-avatar is-${bottomColor}`} aria-hidden="true">♟</span><span className="pvp-player-copy"><b>{room[`${bottomColor}_player`].user_id == null ? "Ожидаем соперника" : `${myColor ? "Вы, " : ""}${room[`${bottomColor}_player`].display_name}`}</b><small>{room[`${bottomColor}_player`].user_id == null ? "Свободное место" : room[`${bottomColor}_player`].elo == null ? "Рейтинг не указан" : `${room[`${bottomColor}_player`].elo} ELO`}</small></span><span className="pvp-material">{(bottomColor === "white" ? balance : -balance) > 0 &&
@@ -494,14 +542,37 @@ export default function PvpParty({ user, onRegister, active = true, onRoomCodeCh
       </section>
       <aside className="pvp-panel" data-connected={socketConnected}>
         {!room ? <>
-          <PvpLobby modes={MODES} mode={activeMode} onMode={id => { setModeId(id); setPresetIndex(0); }}
-            preset={presetIndex} onPreset={setPresetIndex} side={side} onSide={setSide}
-            pending={pending} create={create} code={code} setCode={setCode} join={join} />
-          <PvpRooms
-            user={user}
-            onRegister={onRegister}
-            onJoined={(roomCode) => void openRoom(roomCode)}
-          />
+          <div className="pvp-lobby-views" role="tablist" aria-label="Разделы PvP-лобби">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={lobbyView === "play"}
+              className={`pvp-lobby-view${lobbyView === "play" ? " is-active" : ""}`}
+              onClick={() => setLobbyView("play")}
+            >
+              Игра
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={lobbyView === "rooms"}
+              className={`pvp-lobby-view${lobbyView === "rooms" ? " is-active" : ""}`}
+              onClick={() => setLobbyView("rooms")}
+            >
+              Комнаты
+            </button>
+          </div>
+          {lobbyView === "play" ? (
+            <PvpLobby modes={MODES} mode={activeMode} onMode={id => { setModeId(id); setPresetIndex(0); }}
+              preset={presetIndex} onPreset={setPresetIndex} side={side} onSide={setSide}
+              pending={pending} create={create} code={code} setCode={setCode} join={join} />
+          ) : (
+            <PvpRooms
+              user={user}
+              onRegister={onRegister}
+              onJoined={(roomCode) => void openRoom(roomCode)}
+            />
+          )}
           {!user && <p className="pvp-login-note">Чтобы создать комнату или подключиться к другу, <button type="button" onClick={onRegister}>войдите в аккаунт</button>.</p>}
         </> : <>
           {room.waiting_opponent && room.open_seat ? <div className="pvp-room-heading">
@@ -514,6 +585,9 @@ export default function PvpParty({ user, onRegister, active = true, onRoomCodeCh
             <strong>{turnStatus}</strong>{statusText && <span>{statusText}</span>}
             {!socketConnected && !error && !room.game_over && <span>Подключаемся…</span>}
           </div>
+          {reviewing && <button className="pvp-live" onClick={() => seek(count)}>
+            {room.game_over ? "К финалу" : "К партии"} ({cursor}/{count})
+          </button>}
           {room.waiting_opponent && room.open_seat && <div className="pvp-invite">
             <figure>
               <QRCodeSVG value={inviteUrl} marginSize={4} size={184} fgColor="#09181b" title="QR-код для входа в партию" />
@@ -524,23 +598,14 @@ export default function PvpParty({ user, onRegister, active = true, onRoomCodeCh
             <button type="button" className="pvp-secondary" onClick={() => void copy(inviteUrl, "Ссылка скопирована.")}>Скопировать ссылку</button>
             </div>
           </div>}
-          {count > 0 && <div className="pvp-moves">
-            <div className="pvp-steps">
-              <button aria-label="Начальная позиция" disabled={!cursor} onClick={() => seek(0)}>«</button>
-              <button aria-label="Предыдущий ход" disabled={!cursor} onClick={() => seek(cursor - 1)}>‹</button>
-              <span>{reviewing ? `${cursor} / ${count}` : "Ходы"}</span>
-              <button aria-label="Следующий ход" disabled={!reviewing} onClick={() => seek(cursor + 1)}>›</button>
-              <button aria-label="Последняя позиция" disabled={!reviewing} onClick={() => seek(count)}>»</button>
-            </div>
-            <ol ref={movesRef}>{movePairs.map(([number, white, black]) => <li key={number}>
-              <small>{number}.</small>
-              {[white, black].map((san, i) => {
-                const index = number * 2 - 1 + i;
-                return san && <button key={index} aria-current={cursor === index ? "step" : undefined}
-                  onClick={() => seek(index)}>{san}</button>;
-              })}
-            </li>)}</ol>
+          {count > 0 && !isMobile && <div className="pvp-moves">
+            {movesPanel()}
           </div>}
+          {isMobile && !room.waiting_opponent && (
+            <button type="button" className="pvp-history-toggle" onClick={() => setHistoryOpen(true)}>
+              {count > 0 ? `Ходы (${count})` : "Ходы"}
+            </button>
+          )}
           {undoIncoming && <div className="pvp-draw-offer">
             <b>Разрешить отменить {room.moves.at(-1)}?</b>
             <div><button className="pvp-primary" disabled={!socketConnected} onClick={() => send("takeback_accept")}>Разрешить</button>
@@ -571,5 +636,23 @@ export default function PvpParty({ user, onRegister, active = true, onRoomCodeCh
         {error && <div className="pvp-error" role="alert"><span>{error}</span>{room && !socketConnected && <button type="button" onClick={() => void openRoom(room.game_id).catch((reason) => setError(reason.message || "Не удалось подключиться к комнате"))}>Подключиться снова</button>}</div>}
         {notice && <p className="pvp-notice" role="status">{notice}</p>}
       </aside>
+      {historyOpen && room && (
+        <div
+          className="duel-modal-backdrop pvp-history-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setHistoryOpen(false);
+          }}
+        >
+          <section className="duel-modal-card pvp-history-modal" role="dialog" aria-modal="true" aria-label="Ходы партии">
+            <h2>Ходы партии</h2>
+            {count === 0 ? (
+              <p className="pvp-history-empty">Ходов пока нет.</p>
+            ) : (
+              <div className="pvp-moves">{movesPanel(() => setHistoryOpen(false))}</div>
+            )}
+            <button type="button" className="duel-primary" onClick={() => setHistoryOpen(false)}>Закрыть</button>
+          </section>
+        </div>
+      )}
     </div>;
 }

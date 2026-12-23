@@ -202,7 +202,7 @@ test('play page has party and duel tabs; duel subtree keeps format in the URL', 
   await expect(page.getByRole('heading', { name: /Дуэль задач/ })).toBeVisible();
   await expect(duelTab).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('button', { name: 'С роботом' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'С человеком' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'PvP' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('radiogroup', { name: 'Формат дуэли' }).getByRole('radio')).toHaveCount(2);
   await expect(page.getByRole('radio', { name: /Серия по нарастающей/ })).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByRole('radio', { name: /Пенальти по очереди/ })).toHaveAttribute('aria-checked', 'false');
@@ -284,7 +284,7 @@ test('switching to the duel tab keeps the chess room and its socket', async ({ p
   expect(errors).toEqual([]);
 });
 
-test('duel lobby creates rooms, shows invite controls and cancels', async ({ page }) => {
+test('duel lobby creates rooms, shows invite controls and cancels', async ({ page }, testInfo) => {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await setUpPage(page);
@@ -303,7 +303,16 @@ test('duel lobby creates rooms, shows invite controls and cancels', async ({ pag
   expect(api.calls.join).toContain('D7K2M');
   await expect(page.getByLabel('Код комнаты D7K2M')).toBeVisible();
   await expect(page.locator('.duel-code-cell')).toHaveCount(5);
-  await expect(page.locator('.duel-invite svg')).toBeVisible();
+  if (testInfo.project.name === 'desktop') {
+    await expect(page.locator('.duel-invite svg')).toBeVisible();
+  } else {
+    await expect(page.locator('.duel-waiting')).toBeVisible();
+    await page.getByRole('button', { name: 'Показать QR-код' }).click();
+    const qrDialog = page.getByRole('dialog', { name: 'QR-код для входа в дуэль' });
+    await expect(qrDialog).toBeVisible();
+    await expect(qrDialog.locator('svg')).toBeVisible();
+    await qrDialog.getByRole('button', { name: 'Закрыть' }).click();
+  }
   await expect(page.locator('#duel-invite-link')).toHaveValue(/\/play\?mode=human&duel=series#duel\/D7K2M$/);
   await expect(page.getByRole('button', { name: 'Скопировать код' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Скопировать ссылку' })).toBeVisible();

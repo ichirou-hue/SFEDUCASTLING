@@ -407,6 +407,7 @@ test('qa: open duel rooms list follows the selected format and joins by button',
   });
 
   await page.goto('/play?mode=human&duel=series');
+  await page.locator('.duel-lobby-views').getByRole('tab', { name: /Комнаты/ }).click();
   const seriesRow = page.locator('.duel-room-row').filter({ hasText: 'D7K2M' });
   await expect(seriesRow).toBeVisible();
   await expect(seriesRow).toContainText('Мария');

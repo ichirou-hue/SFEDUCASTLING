@@ -5,6 +5,8 @@ import {
   seriesTrack,
 } from "../duelRoute.js";
 
+const REGULAR_ROUNDS = 5;
+
 export default function PuzzleDuelResult({
   room,
   user,
@@ -26,6 +28,20 @@ export default function PuzzleDuelResult({
   const rematchFromMe = Boolean(room.rematch_offered_by) && room.rematch_offered_by === user?.id;
   const rematchIncoming = Boolean(room.rematch_offered_by) && !rematchFromMe;
   const rows = !isSeries && room.round ? penaltyRoundRows(room.round) : [];
+  const suddenDeathRows = rows.filter((row) => row.sudden_death);
+
+  const penaltyCell = (row, role, roundNumber) => {
+    const value = row ? row[role] : null;
+    return (
+      <li
+        key={roundNumber}
+        className={value === true ? "is-solved" : value === false ? "is-missed" : ""}
+        aria-label={`Раунд ${roundNumber}: ${value === true ? "решено" : value === false ? "промах" : "не сыгран"}`}
+      >
+        {roundNumber}: {value === true ? "✓" : value === false ? "✕" : "·"}
+      </li>
+    );
+  };
 
   return (
     <section className={`duel-card duel-result is-${model.outcome}`} role="status" aria-label="Итог дуэли">
@@ -55,7 +71,7 @@ export default function PuzzleDuelResult({
             {[myRole, oppRole].map((role) => {
               const cells = seriesTrack(room.players[role], room.series?.length || 10);
               return (
-                <div className="duel-result-row" key={role}>
+                <div className="duel-result-row duel-result-row--series" key={role}>
                   <span>{role === myRole ? "Вы" : "Соперник"}</span>
                   <ol>
                     {cells.map((value, index) => (
@@ -75,21 +91,25 @@ export default function PuzzleDuelResult({
         ) : (
           <div className="duel-result-rows">
             {[myRole, oppRole].map((role) => (
-              <div className="duel-result-row" key={role}>
+              <div className="duel-result-row duel-result-row--penalty" key={role}>
                 <span>{role === myRole ? "Вы" : "Соперник"}</span>
                 <ol>
-                  {rows.map((row) => {
-                    const value = row[role];
-                    return (
-                      <li
-                        key={row.round}
-                        className={value === true ? "is-solved" : value === false ? "is-missed" : ""}
-                        aria-label={`Раунд ${row.round}${row.sudden_death ? " (sudden death)" : ""}: ${value === true ? "решено" : value === false ? "промах" : "не сыгран"}`}
-                      >
-                        {row.sudden_death ? `SD ${row.round}` : row.round}: {value === true ? "✓" : value === false ? "✕" : "·"}
-                      </li>
-                    );
+                  {Array.from({ length: REGULAR_ROUNDS }, (_, index) => {
+                    const roundNumber = index + 1;
+                    const row = rows.find((item) => item.round === roundNumber);
+                    return penaltyCell(row, role, roundNumber);
                   })}
+                  {suddenDeathRows.length > 0 && (
+                    <li
+                      className="is-sd"
+                      aria-label={suddenDeathRows.map((row) => {
+                        const value = row[role];
+                        return `SD ${row.round}: ${value === true ? "решено" : value === false ? "промах" : "ожидание"}`;
+                      }).join(", ")}
+                    >
+                      SD ×{suddenDeathRows.length}
+                    </li>
+                  )}
                 </ol>
               </div>
             ))}
