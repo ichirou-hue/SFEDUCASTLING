@@ -94,3 +94,52 @@ def test_lessons_and_notation(question, expected):
 
 def test_lesson_does_not_replace_position_analysis():
     assert definition("Зачем делать рокировку в этой позиции?") is None
+
+
+@pytest.mark.parametrize("question", [
+    "Почему в дебюте опасно рано выводить ферзя?",
+    "Почему нельзя выводить ферзя слишком рано?",
+    "Стоит ли ходить ферзём в начале партии?",
+    "Чем опасен ранний выход ферзя?",
+])
+def test_early_queen_explanation(question):
+    answer = definition(question)
+    assert "с темпом" in answer
+    board = chess.Board()
+    for san in ("e4", "d5", "exd5", "Qxd5", "Nc3"):
+        assert san in answer
+        board.push_san(san)
+    assert chess.D5 in board.attacks(chess.C3)
+    assert board.piece_at(chess.D5) == chess.Piece(chess.QUEEN, chess.BLACK)
+
+
+def test_theory_and_position_are_separate():
+    assert definition("Что такое неизвестный термин?") is None
+    assert definition("Стоит ли выводить ферзя на h5 сейчас?") is None
+    assert definition("Можно ли ходить ферзем?") is None
+    assert "ферзя" in definition("Какие фигуры доступны при превращении пешки?")
+    assert "задач" in definition("Как тренировать тактику?")
+    assert "защиты" in definition("Как не зевать фигуры?")
+    for fen in ("invalid", "8/8/8/8/8/8/8/8 w - - 0 1"):
+        assert board_reply("Какой ход?", fen, None) is None
+    assert "движком" in board_reply("Какой ход?", chess.STARTING_FEN, None)
+
+
+@pytest.mark.parametrize(("moves", "uci", "expected"), [
+    (["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5"], "e1g1", "Рокировка"),
+    (["e4", "d5"], "e4d5", "пешка соперника"),
+    (["e4", "a6", "e5", "d5"], "e5d6", "пешка соперника"),
+    (["f3", "e5", "g4"], "d8h4", "Это мат"),
+    (["e4", "d5", "exd5", "Qxd5", "Nc3"], "d5e5", "отвечать на шах"),
+    ([], "g1f3", "контролирует"),
+])
+def test_arrow_explanation(moves, uci, expected):
+    board = chess.Board()
+    for san in moves:
+        board.push_san(san)
+    assert expected in board_reply("Лучший ход?", board.fen(), {"uci": uci})
+
+
+def test_arrow_leads_to_stalemate():
+    reply = board_reply("Лучший ход?", "7k/5K2/8/6Q1/8/8/8/8 w - - 0 1", {"uci": "g5g6"})
+    assert "Это ничья" in reply
