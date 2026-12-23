@@ -36,12 +36,15 @@
 .leaderboard h2 {
   margin: 0;
   color: #21372d;
+  font-family: var(--font-ui);
   font-size: 23px;
+  font-weight: 700;
+  line-height: 1.2;
 }
 
 .leaderboard__subtitle {
   margin: 0;
-  color: #748279;
+  color: #5f7067;
   font-size: 13px;
 }
 
@@ -96,33 +99,11 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: #6b7a71;
+  color: #5f7067;
   font-size: 12px;
 }
 
-.leaderboard-select {
-  padding: 6px 28px 6px 12px;
-  border: 1px solid rgba(42, 101, 81, 0.2);
-  border-radius: 999px;
-  background: #fff
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%234a6357' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
-    no-repeat right 11px center / 10px 6px;
-  color: #2e5541;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.3;
-  cursor: pointer;
-  appearance: none;
-  -webkit-appearance: none;
-}
-
-.leaderboard-select:hover {
-  border-color: #d5b476;
-}
-
-.leaderboard-segment__btn:focus-visible,
-.leaderboard-select:focus-visible {
+.leaderboard-segment__btn:focus-visible {
   outline: 2px solid #d5b476;
   outline-offset: 2px;
 }
@@ -169,14 +150,14 @@
   padding: 8px 12px;
   border: 1px dashed rgba(42, 101, 81, 0.22);
   border-radius: 10px;
-  color: #6b7a71;
+  color: #5f7067;
   font-size: 12px;
 }
 
 .leaderboard__empty {
   margin: 0;
   padding: 18px 0;
-  color: #748279;
+  color: #5f7067;
   font-size: 13px;
   text-align: center;
 }
@@ -446,7 +427,7 @@
 }
 
 .leaderboard-podium__unit {
-  color: #748279;
+  color: #5f7067;
   font-size: 11px;
 }
 
@@ -466,7 +447,7 @@
 
 .leaderboard-table thead th {
   padding: 0 12px 4px;
-  color: #6b7a71;
+  color: #5f7067;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -531,7 +512,7 @@
   display: inline-grid;
   place-items: center;
   width: 26px;
-  color: #748279;
+  color: #5f7067;
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -571,7 +552,7 @@
 }
 
 .leaderboard-value__unit {
-  color: #748279;
+  color: #5f7067;
   font-size: 10px;
 }
 
@@ -618,6 +599,32 @@
   .leaderboard { padding: 12px; }
   .leaderboard__filters { gap: 8px; }
   .leaderboard-segment__btn { padding: 6px 10px; }
+  /* Фиксированные колонки не дают шапке «Рейтинг Elo» отобрать
+     у игрока место: короткий ник с чипом «Вы» должен помещаться в строку. */
+  .leaderboard-table { table-layout: fixed; }
+  .leaderboard-table thead th {
+    padding: 0 6px 4px;
+    font-size: 10px;
+    letter-spacing: 0.06em;
+  }
+  .leaderboard-row td { padding: 8px 6px; }
+  .leaderboard-table__col-rank, .leaderboard-table__rank { width: 56px; }
+  .leaderboard-table__col-value, .leaderboard-table__value { width: 74px; }
+  .leaderboard-player { gap: 8px; }
+  /* Единица измерения дублирует заголовок колонки («Рейтинг Elo»,
+     «Пазлов решено»); на узком экране оставляем её только скринридеру,
+     чтобы длинные значения вроде «10000 пазлов» помещались в строку. */
+  .leaderboard-value__unit {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
   .leaderboard-podium { grid-template-columns: 1fr; align-items: stretch; }
   /* На узком экране вертикальный список: естественный порядок 1-2-3. */
   .leaderboard-podium__card--gold,

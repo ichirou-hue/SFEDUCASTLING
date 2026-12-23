@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { requestPvpApi } from "../api.js";
+import SelectMenu from "./SelectMenu.jsx";
 import {
   LIMITS,
   PERIODS,
@@ -115,21 +116,15 @@ export default function Leaderboard() {
             ))}
           </div>
 
-          <label className="leaderboard-limit">
-            <span>Показать</span>
-            <select
-              className="leaderboard-select"
+          <div className="leaderboard-limit">
+            <span id="leaderboard-limit-label">Показать</span>
+            <SelectMenu
               value={limit}
-              aria-label="Сколько игроков показать"
-              onChange={(event) => setLimit(Number(event.target.value))}
-            >
-              {LIMITS.map((value) => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={LIMITS}
+              onChange={setLimit}
+              ariaLabelledBy="leaderboard-limit-label"
+            />
+          </div>
         </div>
       </header>
 

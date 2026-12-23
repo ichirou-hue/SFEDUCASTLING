@@ -60,6 +60,7 @@ export default function GigacoinShop({ onUserChange }) {
       } else {
         const result = await purchaseGigacoinCosmetic(item.id);
         onUserChange?.(result.user);
+        window.dispatchEvent(new Event("shop-change"));
         setNotice(`${item.title} куплен. Его можно надеть в любой момент.`);
       }
       await load();

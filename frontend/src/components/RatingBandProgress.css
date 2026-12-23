@@ -23,10 +23,11 @@
 }
 
 .rating-band-progress__title > span {
+  color: #526b61;
   font-size: 11px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  opacity: 0.65;
+  opacity: 1;
 }
 
 .rating-band-progress__title > strong {
@@ -40,9 +41,10 @@
 }
 
 .rating-band-progress__rating small {
+  color: #526b61;
   font-size: 10px;
   font-weight: 400;
-  opacity: 0.65;
+  opacity: 1;
 }
 
 .rating-band-progress__track {
@@ -62,9 +64,10 @@
 }
 
 .rating-band-progress__caption {
+  color: #526b61;
   font-size: 12px;
   line-height: 1.35;
-  opacity: 0.76;
+  opacity: 1;
 }
 
 .rating-band-progress--compact {

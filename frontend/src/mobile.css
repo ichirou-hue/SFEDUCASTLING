@@ -1780,3 +1780,20 @@
     pointer-events: none;
   }
 }
+
+@media (max-width: 760px) {
+  /* На телефоне карточки профиля занимают всю ширину внутренней области,
+     как и на остальных страницах: без дополнительных боковых полей. */
+  .user-profile-page > .user-profile-card,
+  .user-profile-page > .user-profile-section,
+  .user-profile-page > .profile-stats,
+  .user-profile-page > .user-records,
+  .user-profile-page > .phase-accuracy,
+  .user-profile-page > .club-grid,
+  .user-profile-page > .opening-stats,
+  .user-profile-page > .user-profile-progress-section {
+    width: 100%;
+    margin-left: 0;
+    margin-right: 0;
+  }
+}

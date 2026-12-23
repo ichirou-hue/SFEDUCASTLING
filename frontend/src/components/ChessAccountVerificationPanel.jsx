@@ -198,7 +198,7 @@ export default function ChessAccountVerificationPanel({
           >
             {providerIcon}
           </div>
-          <div>
+          <div className="chess-account-card__identity-text">
             <div className="chess-account-card__provider">{providerName}</div>
             <div className="chess-account-card__username">{account.username}</div>
           </div>

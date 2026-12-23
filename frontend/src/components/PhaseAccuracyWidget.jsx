@@ -60,6 +60,11 @@ function pluralize(count, forms) {
   return forms[category] || forms.other;
 }
 
+function formatPercentValue(value) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
+  return `${Number(value).toLocaleString("ru-RU", { maximumFractionDigits: 1 })}%`;
+}
+
 /*
  * Подпись к этапу. В решённых позициях ход оценивается по потере
  * в сантипешках и весит меньше, поэтому рядом с процентом показываем
@@ -130,7 +135,7 @@ function AccuracyChart({ phases, selectedKey, onSelect }) {
               className={`phase-accuracy__point${selected ? " is-selected" : ""}${point ? "" : " is-empty"}`}
               role={point ? "button" : undefined}
               tabIndex={point ? 0 : -1}
-              aria-label={`${phase.label}: ${point ? `${phase.accuracy_percent}%` : "пока нет данных"}, ${scoredLabel(phase)}`}
+              aria-label={`${phase.label}: ${point ? formatPercentValue(phase.accuracy_percent) : "пока нет данных"}, ${scoredLabel(phase)}`}
               aria-pressed={point ? selected : undefined}
               onClick={() => onSelect(phase.key)}
               onKeyDown={(event) => {
@@ -140,7 +145,7 @@ function AccuracyChart({ phases, selectedKey, onSelect }) {
                 }
               }}
             >
-              <title>{`${phase.label}: ${point ? `${phase.accuracy_percent}%` : "нет данных"}, ${scoredLabel(phase)}`}</title>
+              <title>{`${phase.label}: ${point ? formatPercentValue(phase.accuracy_percent) : "нет данных"}, ${scoredLabel(phase)}`}</title>
               {point ? (
                 <>
                   <circle className="phase-accuracy__point-halo" cx={point.x} cy={point.y} r="15" />
@@ -159,15 +164,23 @@ function AccuracyChart({ phases, selectedKey, onSelect }) {
 
 function PhaseComparison({ phases, comparisons }) {
   const [days, setDays] = useState(30);
-  const period = comparisons?.find(item => item.days === days);
+  const list = Array.isArray(comparisons) ? comparisons : [];
+  const period = list.find(item => item.days === days);
   if (!period) return null;
-  const date = value => value.split("-").slice(1).reverse().join(".");
-  const fmt = value => value == null ? "—" : value.toLocaleString("ru-RU") + "%";
+  const date = value => typeof value === "string" && value
+    ? value.split("-").slice(1).reverse().join(".")
+    : "";
+  const fmt = value => {
+    const number = Number(value);
+    return value == null || !Number.isFinite(number)
+      ? "—"
+      : number.toLocaleString("ru-RU", { maximumFractionDigits: 1 }) + "%";
+  };
   return <section className="skill-change" aria-label="Динамика точности">
     <div className="skill-change__header">
       <h3>Динамика точности</h3>
       <div role="group" aria-label="Длительность периода">
-        {comparisons.map(item => <button key={item.days} type="button" onClick={() => setDays(item.days)}
+        {list.map(item => <button key={item.days} type="button" onClick={() => setDays(item.days)}
           aria-pressed={days === item.days}>{item.days} дней</button>)}
       </div>
     </div>
@@ -322,7 +335,89 @@ export default function PhaseAccuracyWidget() {
     };
   }, []);
 
-  const phases = data?.phases || [];
+  const phases = useMemo(() => (
+    (Array.isArray(data?.phases) ? data.phases : [])
+      .filter((phase) => phase && typeof phase === "object" && typeof phase.key === "string")
+      .map((phase) => {
+        const rawScored = Number(phase.moves_scored);
+        const rawEvaluated = Number(phase.moves_evaluated);
+        const scored = Number.isFinite(rawScored) && rawScored > 0
+          ? rawScored
+          : (Number.isFinite(rawEvaluated) ? rawEvaluated : 0);
+        const rawErrors = phase.errors && typeof phase.errors === "object" && !Array.isArray(phase.errors)
+          ? phase.errors
+          : {};
+        const errorNumber = (value) => {
+          const number = Number(value);
+          return Number.isFinite(number) && number > 0 ? number : 0;
+        };
+        const notable = Array.isArray(phase.topic_evidence)
+          ? phase.topic_evidence
+            .filter((topic) => topic && typeof topic === "object" && typeof topic.slug === "string")
+            .map((topic) => ({
+              slug: topic.slug,
+              title: typeof topic.title === "string" && topic.title ? topic.title : topic.slug,
+              errors: errorNumber(topic.errors),
+            }))
+          : [];
+        return {
+          ...phase,
+          label: typeof phase.label === "string" && phase.label ? phase.label : phase.key,
+          accuracy_percent: phase.accuracy_percent != null && Number.isFinite(Number(phase.accuracy_percent))
+            ? Number(phase.accuracy_percent)
+            : null,
+          moves_total: Number(phase.moves_total) || 0,
+          moves_scored: Number(scored) || 0,
+          moves_decided: Number(phase.moves_decided) || 0,
+          moves_without_eval: Number(phase.moves_without_eval) || 0,
+          games_count: Number(phase.games_count) || 0,
+          errors: {
+            inaccuracy: errorNumber(rawErrors.inaccuracy),
+            mistake: errorNumber(rawErrors.mistake),
+            blunder: errorNumber(rawErrors.blunder),
+          },
+          errors_per_100_moves: phase.errors_per_100_moves != null
+            && phase.errors_per_100_moves !== ""
+            && Number.isFinite(Number(phase.errors_per_100_moves))
+            ? Number(phase.errors_per_100_moves)
+            : null,
+          strength_level: typeof phase.strength_level === "string" ? phase.strength_level : "insufficient",
+          topic_evidence: notable,
+          focus_topics: Array.isArray(phase.focus_topics)
+            ? phase.focus_topics.filter((topic) => typeof topic === "string")
+            : [],
+        };
+      })
+  ), [data]);
+  const comparisons = useMemo(() => (
+    (Array.isArray(data?.comparisons) ? data.comparisons : [])
+      .filter((item) => item && typeof item === "object" && Array.isArray(item.phases))
+      .map((item) => {
+        const nullable = (value) => {
+          if (value === null || value === undefined || value === "") return null;
+          const number = Number(value);
+          return Number.isFinite(number) ? number : null;
+        };
+        return {
+          days: Number(item.days) || 0,
+          previous_start: typeof item.previous_start === "string" ? item.previous_start : "",
+          previous_end: typeof item.previous_end === "string" ? item.previous_end : "",
+          start: typeof item.start === "string" ? item.start : "",
+          end: typeof item.end === "string" ? item.end : "",
+          phases: item.phases
+            .filter((phase) => phase && typeof phase === "object" && typeof phase.key === "string")
+            .map((phase) => ({
+              key: phase.key,
+              previous: nullable(phase.previous),
+              current: nullable(phase.current),
+              previous_moves: Number(phase.previous_moves) || 0,
+              current_moves: Number(phase.current_moves) || 0,
+              delta: nullable(phase.delta),
+            })),
+        };
+      })
+      .filter((item) => item.days > 0 && item.phases.length > 0)
+  ), [data]);
   const selected = useMemo(
     () => phases.find((phase) => phase.key === selectedKey)
       || [...phases].filter((phase) => phase.accuracy_percent != null)
@@ -337,17 +432,21 @@ export default function PhaseAccuracyWidget() {
       <section className="phase-accuracy phase-accuracy--message" aria-labelledby="phase-accuracy-title">
         <div>
           <h2 id="phase-accuracy-title">Точность по этапам</h2>
-          <span>Войдите в аккаунт, чтобы загрузить анализ ваших партий.</span>
+          <span role="status">Войдите в аккаунт, чтобы загрузить анализ ваших партий.</span>
         </div>
       </section>
     );
   }
   if (loading) {
     return (
-      <section className="phase-accuracy phase-accuracy--loading" aria-labelledby="phase-accuracy-title">
+      <section
+        className="phase-accuracy phase-accuracy--loading"
+        aria-labelledby="phase-accuracy-title"
+        aria-busy="true"
+      >
         <div>
           <h2 id="phase-accuracy-title">Точность по этапам</h2>
-          <span>Загружаем оценки ходов…</span>
+          <span role="status">Загружаем оценки ходов…</span>
         </div>
       </section>
     );
@@ -357,10 +456,10 @@ export default function PhaseAccuracyWidget() {
       ? "Войдите в аккаунт заново."
       : "Не удалось загрузить оценки ходов. Попробуйте ещё раз.";
     return (
-      <section className="phase-accuracy phase-accuracy--message">
+      <section className="phase-accuracy phase-accuracy--message" aria-labelledby="phase-accuracy-title">
         <div>
           <h2 id="phase-accuracy-title">Точность по этапам</h2>
-          <span>{errorMessage}</span>
+          <span role="alert">{errorMessage}</span>
         </div>
         <button type="button" onClick={() => load()}>Повторить</button>
       </section>
@@ -371,7 +470,7 @@ export default function PhaseAccuracyWidget() {
       <section className="phase-accuracy phase-accuracy--message" aria-labelledby="phase-accuracy-title">
         <div>
           <h2 id="phase-accuracy-title">Точность по этапам</h2>
-          <span>Пока нет данных для графика. Завершите партию - после её сохранения появятся оценки ходов.</span>
+          <span role="status">Пока нет данных для графика. Завершите партию - после её сохранения появятся оценки ходов.</span>
         </div>
         <button type="button" onClick={() => load()}>Обновить</button>
       </section>
@@ -408,7 +507,7 @@ export default function PhaseAccuracyWidget() {
         <AccuracyChart phases={phases} selectedKey={selected?.key} onSelect={setSelectedKey} />
       )}
 
-      <div className="phase-accuracy__summary" aria-label="Показатели по этапам">
+      <div className="phase-accuracy__summary" role="group" aria-label="Показатели по этапам">
         {phases.map((phase) => (
           <button
             type="button"
@@ -418,7 +517,7 @@ export default function PhaseAccuracyWidget() {
             aria-pressed={selected?.key === phase.key}
           >
             <span>{phase.label}</span>
-            <strong>{phase.accuracy_percent == null ? "Мало ходов" : `${phase.accuracy_percent.toLocaleString("ru-RU")}%`}</strong>
+            <strong>{phase.accuracy_percent == null ? "Мало ходов" : formatPercentValue(phase.accuracy_percent)}</strong>
             <small>{scoredLabel(phase)} · партий {phase.games_count ?? 0}</small>
             <b className="skill-tag" data-level={phase.strength_level}>{levelLabel(phase.strength_level, true)}</b>
           </button>
@@ -451,7 +550,7 @@ export default function PhaseAccuracyWidget() {
           <PhasePractice phase={selected} />
         </div>
       )}
-      <PhaseComparison phases={phases} comparisons={data.comparisons} />
+      <PhaseComparison phases={phases} comparisons={comparisons} />
     </section>
   );
 }

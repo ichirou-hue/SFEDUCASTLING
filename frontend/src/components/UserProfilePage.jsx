@@ -127,6 +127,7 @@ function LinkedAccountsSection() {
           className={`user-profile-warning ${
             notice.type === "ok" ? "user-profile-warning--ok" : ""
           }`}
+          role={notice.type === "ok" ? "status" : "alert"}
         >
           {notice.text}
         </div>
@@ -291,6 +292,7 @@ function NicknameSection({ profile, onChanged }) {
           className={`user-profile-warning ${
             notice.type === "ok" ? "user-profile-warning--ok" : ""
           }`}
+          role={notice.type === "ok" ? "status" : "alert"}
         >
           {notice.text}
         </div>
@@ -443,7 +445,7 @@ export default function UserProfilePage({ user, onUserChange, onOpenOnboarding }
           </div>
 
           <div className="user-profile-actions">
-            <button type="button" className="user-profile-level-test-btn" onClick={() => navigate("/review")}>
+            <button type="button" className="user-profile-level-test-btn" onClick={() => navigate("/mistakes?tab=history")}>
               Мои партии против бота
             </button>
             <button type="button" className="user-profile-level-test-btn" onClick={() => navigate("/play?mode=tournament")}>
@@ -480,7 +482,7 @@ export default function UserProfilePage({ user, onUserChange, onOpenOnboarding }
             )}
           </div>
 
-          {error && <div className="user-profile-warning">{error}</div>}
+          {error && <div className="user-profile-warning" role="alert">{error}</div>}
 
           <ChessAccountsSection user={profile} embedded />
         </div>

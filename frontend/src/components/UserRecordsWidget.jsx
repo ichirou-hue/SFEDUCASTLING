@@ -24,18 +24,51 @@ const CHART_MODES = {
 };
 
 function formatDay(value) {
+  if (!value) return "";
   const date = new Date(`${value}T12:00:00`);
+  if (Number.isNaN(date.getTime())) return "";
   return new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short" })
     .format(date)
     .replace(".", "");
 }
 
 function formatRange(start, end) {
-  return `С ${formatDay(start)} по ${formatDay(end)}`;
+  const from = formatDay(start);
+  const to = formatDay(end);
+  if (!from || !to) return "";
+  return `С ${from} по ${to}`;
 }
 
 function dayNumber(value) {
+  if (!formatDay(value)) return "";
   return new Date(`${value}T12:00:00`).getDate();
+}
+
+function toCount(value) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? Math.floor(number) : 0;
+}
+
+function compactCount(value) {
+  if (value >= 1000) {
+    return `${(value / 1000).toLocaleString("ru-RU", { maximumFractionDigits: 1 })}k`;
+  }
+  return String(value);
+}
+
+function normalizeActivityRow(row) {
+  if (!row || typeof row !== "object" || typeof row.date !== "string" || !formatDay(row.date)) {
+    return null;
+  }
+  return {
+    ...row,
+    date: row.date,
+    wins: toCount(row.wins),
+    draws: toCount(row.draws),
+    losses: toCount(row.losses),
+    correct: toCount(row.correct),
+    incorrect: toCount(row.incorrect),
+  };
 }
 
 function pluralize(value, forms) {
@@ -59,7 +92,11 @@ function MetricCard({ icon, label, value, detail, accent }) {
 function ActivityChart({ activity, mode, days }) {
   const [picked, setPicked] = useState(null);
   const config = CHART_MODES[mode];
-  const rows = (activity?.[mode] || []).slice(-days);
+  const source = activity && typeof activity === "object" ? activity : {};
+  const rows = (Array.isArray(source[mode]) ? source[mode] : [])
+    .map(normalizeActivityRow)
+    .filter(Boolean)
+    .slice(-days);
   const active = rows.find(row => row.date === picked) || rows.findLast(row => config.total(row)) || rows.at(-1);
   const maxTotal = Math.max(1, ...rows.map(config.total));
   const total = rows.reduce((sum, row) => sum + config.total(row), 0);
@@ -97,11 +134,18 @@ function ActivityChart({ activity, mode, days }) {
       </div>}
       <div className="user-record-chart__plot" style={{gridTemplateColumns: `repeat(${days}, minmax(0, 1fr))`}}>
         {total === 0 && (
-          <div className="user-record-chart__empty">
-            За две недели нет записей
+          <div className="user-record-chart__empty" role="status">
+            За выбранный период нет записей
           </div>
         )}
-        {rows.map((row) => {
+        {total === 0 && rows.map((row) => (
+          <div className="user-record-chart__column" key={row.date} aria-hidden="true">
+            <span className="user-record-chart__count" />
+            <div className="user-record-chart__track" />
+            <span className="user-record-chart__date">{dayNumber(row.date)}</span>
+          </div>
+        ))}
+        {total > 0 && rows.map((row) => {
           const dayTotal = config.total(row);
           const title = `${formatDay(row.date)}, ${config.segments
             .map((segment) => `${segment.label.toLowerCase()}: ${row[segment.key]}`)
@@ -112,7 +156,7 @@ function ActivityChart({ activity, mode, days }) {
               onPointerEnter={() => setPicked(row.date)} onFocus={() => setPicked(row.date)}
               onClick={() => setPicked(row.date)}>
               <span className="user-record-chart__count">
-                {dayTotal > 0 ? dayTotal : ""}
+                {dayTotal > 0 ? compactCount(dayTotal) : ""}
               </span>
               <div className="user-record-chart__track">
                 <div
@@ -141,7 +185,7 @@ function ActivityChart({ activity, mode, days }) {
         })}
       </div>
       <div className="user-record-chart__footer">
-        <span>{formatRange(rows[0]?.date || activity.starts_on, activity.ends_on)}</span>
+        <span>{formatRange(rows[0]?.date || source.starts_on, source.ends_on || rows.at(-1)?.date)}</span>
         <strong>{pluralize(total, mode === "games"
           ? { one: "партия", few: "партии", many: "партий", other: "партии" }
           : { one: "попытка", few: "попытки", many: "попыток", other: "попытки" })}</strong>
@@ -191,11 +235,19 @@ export default function UserRecordsWidget({ variant = "profile" }) {
 
   if (!getAccessToken()) return null;
   if (loading) {
-    return <section className={`user-records user-records--loading user-records--${variant}`}>Загружаем статистику…</section>;
-  }
-  if (!data || error) {
     return (
-      <section className={`user-records user-records--loading user-records--${variant}`} role="status">
+      <section
+        className={`user-records user-records--loading user-records--${variant}`}
+        aria-busy="true"
+        role="status"
+      >
+        Загружаем статистику…
+      </section>
+    );
+  }
+  if (!data || error || !data.records || !data.activity) {
+    return (
+      <section className={`user-records user-records--loading user-records--${variant}`} role="alert">
         Не удалось загрузить статистику. Обновите страницу или попробуйте позже.
       </section>
     );

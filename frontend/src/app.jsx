@@ -547,7 +547,7 @@ export default function App() {
           path="/pvp"
           element={<Navigate to={`/play?mode=human${location.hash}`} replace />}
         />
-        <Route path="/review" element={<GameReviewPage />} />
+        <Route path="/review" element={<Navigate to="/mistakes?tab=history" replace />} />
         <Route path="/review/game/:gameId" element={<GameReviewPage />} />
         <Route path="/mistakes" element={<GameMistakesPage />} />
         <Route path="/mistakes/:mistakeId" element={<GameMistakesPage />} />

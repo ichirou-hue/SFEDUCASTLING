@@ -4691,6 +4691,55 @@ svg,
   }
 }
 
+/* На десктопе, как и на «Игре», страница задач помещается в экран
+   целиком: строка раскладки ограничена высотой между шапкой и футером,
+   а доска подстраивается под неё (см. updateSize в PuzzlesPage.jsx).
+   Если левая панель всё же выше доступного места, она прокручивается
+   внутри себя, не сдвигая страницу и футер. */
+@media (min-width: 1451px) and (min-height: 620px) {
+  .puzzles-page-shell {
+    overflow-y: hidden;
+  }
+
+  .puzzles-layout {
+    flex: 1 1 auto;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .puzzle-info-panel,
+  .puzzle-board-section,
+  .puzzle-chat-section {
+    min-height: 0;
+  }
+
+  .puzzle-info-panel {
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+
+  .puzzle-info-panel::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Низкие, но широкие окна: уплотняем левую панель, чтобы её блоки
+   обычно помещались целиком без внутренней прокрутки. */
+@media (min-width: 1451px) and (min-height: 620px) and (max-height: 900px) {
+  .puzzle-info-panel {
+    gap: 7px;
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+
+  .puzzle-info-panel .puzzle-review {
+    margin-top: 4px;
+    padding: 12px 14px;
+  }
+}
+
 .puzzle-info-heading {
   position: relative;
   display: flex;
