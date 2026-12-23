@@ -193,10 +193,21 @@ export default function GameMistakesPage() {
   }, [fen, result?.best_move_uci]);
   const canShowBest = Boolean(result && (hintShown || result.attempted_uci === result.best_move_uci));
   const boardFen = previewBest && canShowBest && bestFen ? bestFen : showFen || fen;
+  const boardRef = useRef(null);
+  const [boardWidth, setBoardWidth] = useState(0);
+  useEffect(() => {
+    if (!boardRef.current) return;
+    const observer = new ResizeObserver(([box]) => setBoardWidth(Math.floor(box.contentRect.width)));
+    observer.observe(boardRef.current);
+    return () => observer.disconnect();
+  }, [entry?.id, loading]);
+
+  const showingBest = previewBest && canShowBest;
+  const move = showingBest ? result.best_move_uci : result?.attempted_uci ?? entry?.played_move_uci;
   const arrow = useMemo(() => {
-    const uci = previewBest && canShowBest ? result?.best_move_uci : result?.attempted_uci;
-    return uci ? [{ from: uci.slice(0, 2), to: uci.slice(2, 4) }] : [];
-  }, [previewBest, canShowBest, result]);
+    if (!/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(move)) return [];
+    return [{ from: move.slice(0, 2), to: move.slice(2, 4), color: result ? undefined : "#c42e28" }];
+  }, [move, result]);
 
   async function tryMove(from, to) {
     if (!entry || busy || showFen || previewBest) return false;
@@ -373,12 +384,12 @@ export default function GameMistakesPage() {
         {mistakeId && !isHistory && !loading && entry && <section className="game-mistakes-detail">
           <div className="game-mistakes-board-col">
             <div className="gm-panel-heading"><span>ПРАКТИЧЕСКАЯ ПОЗИЦИЯ</span><b>Ход за {entry.player_color === "w" ? "белых" : "чёрных"}</b></div>
-            <div className="game-mistakes-board">
-              <MiniBoard fen={boardFen} width={Math.min(490, Math.max(260, window.innerWidth - 80))}
+            <div className="game-mistakes-board" ref={boardRef}>
+              {boardWidth > 0 && <MiniBoard fen={boardFen} width={boardWidth}
                 orientation={entry.player_color === "w" ? "white" : "black"}
-                arePiecesDraggable={!busy && !showFen && !previewBest} onPieceDrop={tryMove} arrows={arrow}/>
+                arePiecesDraggable={!busy && !showFen && !previewBest} onPieceDrop={tryMove} arrows={arrow}/>}
             </div>
-            <p>{previewBest ? "Так выглядит доска после рекомендованного хода. Зелёная стрелка показывает его направление." : "Позиция до ошибочного хода. Перетащи фигуру, чтобы предложить исправление."}</p>
+            <p>{showingBest ? "Лучший ход" : result ? "Ваш вариант" : arrow.length ? "Красная стрелка показывает ход из партии. Найдите продолжение сильнее" : "Найдите лучший ход"}</p>
             <label className="game-mistakes-promotion">Превращение пешки
               <select value={promotion} onChange={(event) => setPromotion(event.target.value)} disabled={busy}>
                 <option value="q">Ферзь</option><option value="r">Ладья</option><option value="b">Слон</option><option value="n">Конь</option>

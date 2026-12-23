@@ -10,14 +10,6 @@
   width: 100%;
 }
 
-/* Сдвиг к центру доски - только у переключателя в колонке доски:
-   значение считает PlayModeSwitcher и кладёт в --play-mode-shift
-   (0 на мобильных и в одноколоночной раскладке). Экземпляр в шапке
-   PvP сдвигать не нужно. */
-.board-stage > .play-mode-picker {
-  transform: translateX(var(--play-mode-shift, 0px));
-}
-
 .play-mode-picker__label {
   color: rgba(246, 244, 239, .62);
   font: 800 9px/1.2 var(--font-ui, Manrope, sans-serif);

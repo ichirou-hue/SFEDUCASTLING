@@ -18,7 +18,7 @@ import { playMoveSound } from "../moveSound.js";
 import { promotionColorForMove } from "../promotion.js";
 import useBoardAnnotations from "../useBoardAnnotations.js";
 import PromotionDialog from "./PromotionDialog.jsx";
-import { ClockStrip } from "./ClockPanel.jsx";
+import { PlayerClock, TimeControl } from "./ClockPanel.jsx";
 import {
   fetchMaiaMove,
   fetchEval,
@@ -39,16 +39,6 @@ import {
 function getCurrentUserId() {
   const id = getStoredUser()?.id;
   return Number.isFinite(id) ? id : null;
-}
-
-/*
- * Переключатель соперника в колонке доски (см. app.jsx). Он стоит над
- * строкой «шкала + доска» и занимает высоту .main-area, поэтому его
- * блок учитывают и высота колонок истории/чата, и расчёт размера доски.
- * Ищем от колонки доски, а не по всему документу.
- */
-function findBoardPicker(stageEl) {
-  return stageEl?.querySelector(":scope > .play-mode-picker") ?? null;
 }
 
 let gameId = "game_" + Date.now();
@@ -258,6 +248,8 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     chatCollapsed = false,
     active = true,
     clock,
+    userName,
+    userRating,
   },
   ref,
 ) {
@@ -337,6 +329,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
    * поэтому по умолчанию выбраны белые, а меню открыто.
    */
   const [playerColor, setPlayerColor] = useState("w");
+  const [nextPreset, setNextPreset] = useState(() => clock.getSnapshot().preset);
   const [sidePickerOpen, setSidePickerOpen] = useState(true);
   const [positionImported, setPositionImported] = useState(false);
   const [newGameSubmitting, setNewGameSubmitting] = useState(false);
@@ -681,14 +674,6 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     const el = boardBoxRef.current;
     const wrapper = el.closest(".board-wrapper");
     const mainEl = document.querySelector(".main-area");
-    /*
-     * Переключатель соперника стоит в колонке доски над карточкой.
-     * Колонки истории и чата начинаются от верха .main-area, поэтому
-     * в их высоту должен входить и этот блок - иначе низы разъедутся
-     * с низом доски.
-     */
-    const pickerEl = findBoardPicker(wrapper?.closest(".board-stage"));
-
     const report = () => {
       if (typeof onStateChange === "function") {
         onStateChange((prev) => ({
@@ -704,17 +689,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
        * в правилах.
        */
       if (mainEl && wrapper) {
-        const wrapperRect = wrapper.getBoundingClientRect();
-        const pickerOffset = pickerEl
-          ? Math.max(
-              0,
-              Math.round(wrapperRect.top - pickerEl.getBoundingClientRect().top),
-            )
-          : 0;
-        mainEl.style.setProperty(
-          "--play-panel-height",
-          `${Math.round(wrapperRect.height) + pickerOffset}px`,
-        );
+        mainEl.style.setProperty("--play-panel-height", `${wrapper.offsetHeight}px`);
       }
     };
 
@@ -723,7 +698,6 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     const ro = new ResizeObserver(report);
     ro.observe(el);
     if (wrapper) ro.observe(wrapper);
-    if (pickerEl) ro.observe(pickerEl);
 
     return () => ro.disconnect();
   }, [onStateChange]);
@@ -733,7 +707,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
    */
   const updateBoardSize = useCallback(() => {
     const isMobile = window.matchMedia("(max-width: 760px)").matches;
-    const isStacked = window.matchMedia("(max-width: 1450px)").matches;
+    const isStacked = window.matchMedia("(max-width: 1179px)").matches;
     /*
      * Должно совпадать с media-query в style.css: на широком экране
      * высота игрового блока ограничена раскладкой, и его clientHeight
@@ -751,7 +725,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
      * Поэтому первый замер сразу совпадает с итоговой раскладкой и доска
      * не ждёт, пока чат свернут и развернут.
      */
-    const boardChromeW = isMobile ? 22 : 66; // карточка (22 mobile / 38 desktop) + паддинги колонки
+    const boardChromeW = isMobile ? 22 : 26;
     const mainEl = document.querySelector(".main-area");
     const boardSectionEl = document.querySelector(".board-section");
     const boardStageEl = document.querySelector(".board-stage");
@@ -777,41 +751,17 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       ? sizingArea.clientWidth +
         (chatEl ? chatEl.getBoundingClientRect().width - chatTargetW : 0)
       : containerW;
-    const evalAndGapW = isStacked ? 0 : 38 + 12;
+    const evalAndGapW = isStacked ? 0 : 28 + 10;
     const availW = isStacked
       ? containerW - boardChromeW
       : sectionW - boardChromeW - evalAndGapW;
 
-    /*
-     * Высота - замером живых элементов, а не гаданием по window.
-     * На десктопе высота .main-area задаётся общей строкой панелей,
-     * где чат имеет верхний предел (см. style.css). Поэтому clientHeight
-     * без нижнего padding отражает доступное место доски и не меняется
-     * из-за увеличенного viewport по высоте.
-     *
-     * Когда страница прокручивается (stacked-раскладка или низкое
-     * окно), оставляем прежний запас в 22px от скролл-контейнера.
-     *
-     * Из доступной высоты вычитаем всё, что лежит в карточке доски
-     * кроме самой доски: верхнюю панель, кнопки, ФЕН-панель, паддинги
-     * и рамку. Именно замером, потому что их высота зависит от темы и
-     * дополнительных элементов вокруг поля.
-     *
-     * Через scrollHeight, а не offsetHeight: когда содержимого больше,
-     * чем места, карточка сжимается по высоте колонки и offsetHeight
-     * перестаёт отражать реальную высоту содержимого.
-     */
+    // Measure both player rows and the controls independently of the square field.
     const boardBox = boardBoxRef.current;
     const boardSection = boardBox
       ? boardBox.closest(".board-section")
       : null;
 
-    /*
-     * Карточка доски и строка кнопок - соседние элементы внутри
-     * .board-section, поэтому хром считаем по всей секции: так высота
-     * кнопок под рамкой тоже вычитается из доступного места и доска
-     * не вылезает за экран.
-     */
     const measuredChrome =
       boardSection && boardBox
         ? boardSection.getBoundingClientRect().height -
@@ -823,59 +773,31 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     const chromeH = measuredChrome > 0 ? measuredChrome : 150;
     const pageViewport = mainEl?.parentElement;
 
-    /*
-     * В колонке доски над строкой «шкала + доска» стоит переключатель
-     * соперника. В хром .board-section он не входит, но высоту
-     * .main-area тоже занимает: вычитаем его блок (высоту вместе с
-     * зазором до доски), иначе строка кнопок уезжает под футер.
-     */
-    const pickerEl = findBoardPicker(boardStageEl);
-    const pickerBlockH =
-      pickerEl && boardSectionEl
-        ? Math.max(
-            0,
-            Math.round(
-              boardSectionEl.getBoundingClientRect().top -
-                pickerEl.getBoundingClientRect().top,
-            ),
-          )
-        : 0;
-
-    /*
-     * На десктопе при фиксированной высоте .main-area уже занимает
-     * ровно доступное место, поэтому берём его фактическую высоту.
-     * Когда страница прокручивается, оставляем прежний расчёт
-     * от скролл-контейнера.
-     */
     let availableHeight;
     if (isFixedPageHeight && mainEl) {
       const mainStyle = window.getComputedStyle(mainEl);
       availableHeight =
         mainEl.clientHeight -
-        (parseFloat(mainStyle.paddingBottom) || 0) -
-        pickerBlockH;
+        (parseFloat(mainStyle.paddingBottom) || 0);
     } else {
       const viewportH = pageViewport
         ? pageViewport.clientHeight - 22
         : (mainEl?.clientHeight || window.innerHeight) - 12;
-      /*
-       * На широком экране (низкое окно со страховочной прокруткой)
-       * переключатель всё равно живёт в колонке доски и занимает
-       * высоту вьюпорта: без этой поправки доска получалась на ~120px
-       * выше нужного и на границе 620px скакала. В одноколоночной
-       * раскладке (≤1450px) переключатель - отдельная строка сетки,
-       * там оставляем прежний запас в 22px.
-       */
       const stageOffset = isStacked && !isMobile && pageViewport && boardSectionEl
         ? boardSectionEl.getBoundingClientRect().top - pageViewport.getBoundingClientRect().top + pageViewport.scrollTop
         : 0;
-      availableHeight = viewportH - (isStacked ? Math.max(0, stageOffset) : pickerBlockH);
+      availableHeight = viewportH - Math.max(0, stageOffset);
     }
     const availH = availableHeight - chromeH;
 
-    const size = Math.round(Math.min(availW, availH));
+    // Bound the centre track by the usable height so extra width goes to the side panels.
+    if (!isStacked && mainEl && mainEl.clientHeight) {
+      const field = Math.min(1320, Math.max(260, Math.floor(availH)));
+      mainEl.style.setProperty("--stage-limit", `${field + boardChromeW + evalAndGapW}px`);
+    }
+    const size = Math.floor(Math.min(availW, availH));
 
-    const maxBoardWidth = isMobile ? 720 : isStacked ? 860 : 1150;
+    const maxBoardWidth = isMobile ? 720 : isStacked ? 860 : 1320;
     setBoardWidth(Math.max(isMobile ? 240 : 260, Math.min(size, maxBoardWidth)));
   }, []);
 
@@ -1815,7 +1737,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         setPlayerColor(color);
         setBoardFlipped(color === "b");
         setSidePickerOpen(false);
-        /* Позиция из FEN: часы тоже на выбранную сторону. */
+        clock.setPreset(nextPreset);
         clock?.reset(color === "w" ? "player" : "ai");
         if (game.turn() !== color) {
           const generation = gameGenRef.current;
@@ -1872,6 +1794,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         setPlayerColor(color);
         setBoardFlipped(color === "b");
         setSidePickerOpen(false);
+        clock.setPreset(nextPreset);
         handleNewGame(color);
       } catch (error) {
         // При сетевой ошибке не начинаем новую игру: иначе поражение
@@ -1886,7 +1809,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       }
     },
     [handleNewGame, game, makeAiMove, isAiThinking, moveHistory, playerMovesPlayed,
-      gameResult, playerColor, elo, positionImported, clock],
+      gameResult, playerColor, elo, positionImported, clock, nextPreset],
   );
 
   /*
@@ -1904,8 +1827,9 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
     // если пользователь отменит выбор стороны, результат не потеряется.
     setResultCardDismissed(true);
     setPendingPromotion(null);
+    setNextPreset(clock.getSnapshot().preset);
     setSidePickerOpen(true);
-  }, [onNavigate]);
+  }, [onNavigate, clock]);
 
   /*
    * Загрузка FEN.
@@ -1934,6 +1858,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         setMoveHistory([]);
         setPlayerMovesPlayed(0);
         setPositionImported(true);
+        setNextPreset(clock.getSnapshot().preset);
         setGameResult(null);
         setCoinChange(null);
         setNewAwards([]);
@@ -1960,7 +1885,7 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
         setReviewError("");
         setReviewLoading(false);
         setSidePickerOpen(true);
-        setResultCardDismissed(true);
+        setResultCardDismissed(false);
 
         setStockfishArrow(null);
         setMaiaArrow(null);
@@ -1983,8 +1908,6 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
             turn: game.turn(),
           }));
         }
-        setSidePickerOpen(true);
-        setResultCardDismissed(true);
         return true;
       } catch (error) {
         // Сообщение покажет меню «Позиция», откуда загружают FEN.
@@ -3127,7 +3050,7 @@ const fetchBestMove = useCallback(
       setElo(nextElo);
       setStockfishArrow(null);
       setMaiaArrow(null);
-        if (typeof onStateChange === "function") {
+      if (typeof onStateChange === "function") {
         onStateChange((prev) => ({ ...prev, maiaRating: nextElo }));
       }
     },
@@ -3412,30 +3335,28 @@ const fetchBestMove = useCallback(
     );
   })();
 
+  const playerRow = (color) => {
+    const self = color === playerColor;
+    const side = self ? "player" : "ai";
+    return (
+      <div className="board-player" data-color={color} data-side={side}>
+        <span className="board-player-name">
+          <span className="board-color" aria-label={color === "w" ? "Белые" : "Чёрные"} role="img" />
+          <bdi className="board-nick" title={self ? userName : undefined}>{self ? userName : "Maia 3"}</bdi>
+          {(!self || userRating != null) && (
+            <span className="board-rating" title="Рейтинг Elo">{self ? userRating : elo}</span>
+          )}
+        </span>
+        <MaterialDisplay {...materialByColor[color]} />
+        <PlayerClock clock={clock} side={side} paused={Boolean(gameResult) || isViewMode || !active} />
+      </div>
+    );
+  };
+
   return (
     <div className="board-section">
-      {/*
-       * Полоса перевеса находится внутри рамки доски, чтобы её верхний
-       * край совпадал с колонками истории и чата. Фиксированная высота
-       * строки не сдвигает поле при взятии.
-       */}
-      <div className="board-wrapper" data-logo-anchor>
-        <div className="board-material-row">
-          <MaterialDisplay
-            {...materialByColor[boardFlipped ? "w" : "b"]}
-          />
-          <MaterialDisplay
-            {...materialByColor[boardFlipped ? "b" : "w"]}
-          />
-        </div>
-
-        {/*
-         * Компактная строка времени у доски - только на узких экранах,
-         * где левая колонка скрыта. Выбор контроля времени живёт в
-         * карточке «Часы» в левой колонке (ClockPanel).
-         */}
-        {!sidePickerOpen && <ClockStrip clock={clock} />}
-
+      <div className="board-wrapper" data-logo-anchor style={{ "--field-size": `${boardWidth}px` }}>
+        {playerRow(boardFlipped ? "w" : "b")}
         {maiaError && (
           <div className="maia-engine-error" role="alert">
             <span>{maiaError}</span>
@@ -3510,13 +3431,12 @@ const fetchBestMove = useCallback(
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="gameover-title">
-                  За кого играем?
+                  Новая партия
                 </div>
-                <div className="gameover-reason">
-                  {playerMovesPlayed > 0 && !positionImported && !gameResult && !game.isGameOver() && !finishSentRef.current
-                    ? "Текущая партия будет засчитана как поражение. Выберите сторону новой партии."
-                    : "Во время партии можно задать вопрос тренеру в чате"}
-                </div>
+                <TimeControl value={nextPreset} onChange={setNextPreset} disabled={newGameSubmitting || isAiThinking} />
+                {playerMovesPlayed > 0 && !positionImported && !gameResult && !game.isGameOver() && !finishSentRef.current && (
+                  <div className="gameover-reason">Если начнёшь новую партию, текущая завершится поражением</div>
+                )}
                 {isAiThinking && (
                   <div className="gameover-reason">
                     Дождитесь ответного хода Maia, прежде чем начать новую игру.
@@ -3542,7 +3462,6 @@ const fetchBestMove = useCallback(
                       draggable={false}
                       src="/pieces/white_king.svg"
                       alt=""
-                      draggable={false}
                     />
                     <span className="side-pick-name">
                       Белые
@@ -3559,7 +3478,6 @@ const fetchBestMove = useCallback(
                       draggable={false}
                       src="/pieces/black_king.svg"
                       alt=""
-                      draggable={false}
                     />
                     <span className="side-pick-name">
                       Чёрные
@@ -3614,7 +3532,7 @@ const fetchBestMove = useCallback(
                 </div>
                 {newAwards.length > 0 && (
                   <div className="gameover-reason" role="status">
-                    {newAwards.map(award => award.title).join(" · ")}
+                    {newAwards.map(award => award.title).join(", ")}
                   </div>
                 )}
                 <div className={`gameover-coins ${typeof coinChange === "number" && coinChange < 0 ? "gameover-coins--loss" : ""}`} aria-live="polite">
@@ -3683,67 +3601,64 @@ const fetchBestMove = useCallback(
             </div>
           )}
         </div>
-      </div>
-
-      {/* =====================================================
-          Кнопки под доской
-      ====================================================== */}
-      <div className="controls-row">
-        <div className="controls-actions">
-          <button
-            className="ctrl-btn"
-            onClick={() =>
-              setBoardFlipped(
-                (f) => !f,
-              )
-            }
-          >
-            ↺ Доска
-          </button>
-
-          {/*
-           * «Новая игра» открывает меню выбора стороны: партия начнётся
-           * сразу после выбора. Клик по фону - отмена, текущая партия
-           * остаётся.
-           */}
-          <button
-            className="ctrl-btn"
-            onClick={openSidePicker}
-          >
-            Новая игра
-          </button>
-
-          <button
-            type="button"
-            className="ctrl-btn ctrl-btn--resign"
-            onClick={() => {
-              // Подтверждение сдачи рисуется под диалогом превращения:
-              // сначала закрываем его, иначе карточка будет не видна.
-              setPendingPromotion(null);
-              setResignConfirmOpen(true);
-            }}
-            disabled={!canResign}
-            title={canResign ? "Сдаться и завершить партию поражением" : "Сдаться можно во время активной партии"}
-          >
-            Сдаться
-          </button>
-
-          {/*
-           * Разбор доступен и после того, как итоговую карточку закрыли
-           * кликом по фону: кнопка открывает её снова и запускает разбор.
-           */}
-          {gameResult && (
-            <Link
-              className="ctrl-btn ctrl-btn--review"
-              to={reviewArchiveId ? `/review/game/${reviewArchiveId}` : "/mistakes?tab=history"}
-              target="_blank"
-              rel="noopener noreferrer"
+        {playerRow(boardFlipped ? "b" : "w")}
+        <div className="controls-row">
+          <div className="controls-actions">
+            <button
+              className="ctrl-btn"
+              onClick={() =>
+                setBoardFlipped(
+                  (f) => !f,
+                )
+              }
             >
-              Разобрать партию
-            </Link>
-          )}
-        </div>
+              Перевернуть
+            </button>
 
+            {/*
+             * «Новая игра» открывает меню выбора стороны: партия начнётся
+             * сразу после выбора. Клик по фону - отмена, текущая партия
+             * остаётся.
+             */}
+            <button
+              className="ctrl-btn"
+              onClick={openSidePicker}
+            >
+              Новая игра
+            </button>
+
+            <button
+              type="button"
+              className="ctrl-btn ctrl-btn--resign"
+              onClick={() => {
+                // Подтверждение сдачи рисуется под диалогом превращения:
+                // сначала закрываем его, иначе карточка будет не видна.
+                setPendingPromotion(null);
+                setResignConfirmOpen(true);
+              }}
+              disabled={!canResign}
+              title={canResign ? "Сдаться и завершить партию поражением" : "Сдаться можно во время активной партии"}
+            >
+              Сдаться
+            </button>
+
+            {/*
+             * Разбор доступен и после того, как итоговую карточку закрыли
+             * кликом по фону: кнопка открывает её снова и запускает разбор.
+             */}
+            {gameResult && resultCardDismissed && (
+              <Link
+                className="ctrl-btn ctrl-btn--review"
+                to={reviewArchiveId ? `/review/game/${reviewArchiveId}` : "/mistakes?tab=history"}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Разобрать партию
+              </Link>
+            )}
+          </div>
+
+        </div>
       </div>
     </div>
   );

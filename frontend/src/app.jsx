@@ -8,7 +8,6 @@ import ChessboardComponent from "./components/Chessboard.jsx";
 import { isPlayRoute, shouldKeepPlayMounted, playOwnerKey } from "./routeKeepAlive.js";
 import MoveHistory from "./components/MoveHistory.jsx";
 import MaiaLevelProgress from "./components/MaiaLevelProgress.jsx";
-import ClockPanel from "./components/ClockPanel.jsx";
 import useGameClock from "./useGameClock.js";
 import ChatPanel from "./components/ChatPanel.jsx";
 import OpeningExplorer from "./components/OpeningExplorer.jsx";
@@ -102,11 +101,6 @@ function MainPage({ user, active = true }) {
   }
   const boardRef = useRef(null);
 
-  /*
-   * Часы партии с Maia3 живут здесь, а не в доске: их карточка стоит
-   * в левой колонке над историей ходов, а доска только сообщает о
-   * ходах (onMove) и о завершении партии (pause).
-   */
   const clock = useGameClock();
 
   const [boardState, setBoardState] = useState({
@@ -185,15 +179,13 @@ function MainPage({ user, active = true }) {
       <div
         className={`main-area${mobileGamePanel ? ` main-area--mobile-${mobileGamePanel}` : ""}`}
       >
+        <PlayModeSwitcher />
         <div className="game-history-column">
-          <ClockPanel clock={clock} locked={boardState.levelLocked} />
           <MoveHistory
             moveHistory={boardState.moveHistory}
             positionSnapshots={boardState.positionSnapshots}
             viewIndex={boardState.viewIndex}
             isViewMode={boardState.isViewMode}
-            maiaRating={boardState.maiaRating}
-            userRating={user?.elo || undefined}
             onNavigate={(dir) => boardRef.current?.onNavigate(dir)}
             fen={boardState.fen}
             onLoadFen={(nextFen) =>
@@ -210,12 +202,6 @@ function MainPage({ user, active = true }) {
           />
         </div>
         <div className="board-stage">
-          {/*
-           * Переключатель соперника живёт над доской, а не отдельной
-           * строкой над всей раскладкой: так левая колонка «Часы» и чат
-           * поднимаются вплотную к шапке и не остаётся пустой полосы.
-           */}
-          <PlayModeSwitcher />
           <div className="board-stage-row">
             <EvalBar
               diff={boardState.materialDiff}
@@ -226,6 +212,8 @@ function MainPage({ user, active = true }) {
             <ChessboardComponent
               ref={boardRef}
               clock={clock}
+              userName={user?.nickname || user?.login || "Гость"}
+              userRating={user?.elo}
               onStateChange={setBoardState}
               chatCollapsed={chatCollapsed}
               active={active}

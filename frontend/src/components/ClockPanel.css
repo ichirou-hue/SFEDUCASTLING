@@ -1,368 +1,42 @@
-/* =========================================================================
-   КАРТОЧКА ЧАСОВ
-   -------------------------------------------------------------------------
-   Базовые стили - светлая тема (как у «Истории ходов» и «Побед над Maia»).
-   Тёмная тема перекрывает их в theme.css (--sf-*).
-   ========================================================================= */
-
-.clock-panel {
-  flex: 0 0 auto;
-  padding: 14px 16px 14px;
-  border: 3px solid rgba(180, 135, 44, 0.85);
-  border-radius: 30px;
-  background: rgba(255, 255, 255, 0.87);
-  box-shadow: 0 2px 4px 0 rgba(0, 0, 0, 0.25);
+/* Time control is chosen for the next game. Live clocks stay with their players. */
+.time-control {
+  display:grid;
+  grid-template-columns:1.55fr repeat(3,1fr);
+  width:100%;
+  gap:4px;
+  padding:4px;
+  margin:12px 0;
+  background:color-mix(in srgb,var(--desk-ink) 8%,transparent);
+  border-radius:12px;
 }
-
-.clock-panel-title {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  color: #80652f;
-  font-family: var(--font-display);
-  font-size: 20px;
-  font-weight: normal;
-  letter-spacing: 0.01em;
-  line-height: 1.15;
-  text-align: center;
+.time-control button {
+  background:transparent;
+  border:0;
+  color:var(--desk-ink);
+  font:600 14px/1.2 var(--font-ui);
+  border-radius:9px;
+  min-height:40px;
+  cursor:pointer;
+  white-space:nowrap;
 }
-
-/* Небольшая иконка часов слева от заголовка: тот же золотой тон, что
-   у букв, поэтому читается частью заголовка, а не отдельным значком. */
-.clock-panel-icon {
-  flex: 0 0 auto;
-  width: 21px;
-  height: 21px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  opacity: 0.8;
+.time-control button[aria-pressed=true] {background:#e2c283;color:#1c261f}
+.time-control button:hover:not([aria-pressed=true]) {background:color-mix(in srgb,var(--desk-ink) 10%,transparent)}
+.player-clock {
+  flex:none;
+  margin-left:auto;
+  font:700 21px/1 var(--font-ui);
+  font-variant-numeric:tabular-nums;
+  text-align:center;
+  letter-spacing:.02em;
+  color:var(--desk-ink);
+  background:color-mix(in srgb,var(--desk-ink) 9%,transparent);
+  border-radius:8px;
+  min-width:5.2em;
+  padding:6px 9px;
 }
-
-/* Тот же отступ, что у заголовка «Победы над Maia». */
-.clock-panel-separator {
-  margin: 7px 0 10px;
-}
-
-/* --- Чипы контроля времени ------------------------------------------- */
-
-/*
- * Сетка 2×2 в общей «ванночке»: выбранный контроль залит золотом и
- * читается включённым сегментом, остальные лежат на её фоне.
- * В узкой колонке 260px четыре чипа в строку не влезают.
- */
-.clock-preset-row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  padding: 4px;
-  border: 1px solid rgba(180, 135, 44, 0.22);
-  border-radius: 16px;
-  background: rgba(236, 229, 213, 0.7);
-}
-
-.clock-preset {
-  min-width: 0;
-  min-height: 34px;
-  padding: 7px 8px;
-  border: 1px solid transparent;
-  border-radius: 12px;
-  background: transparent;
-  color: #6f6759;
-  cursor: pointer;
-  font: 600 12.5px/1 var(--font-ui);
-  letter-spacing: 0.01em;
-  font-variant-numeric: tabular-nums;
-  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease,
-    box-shadow 0.16s ease;
-}
-
-.clock-preset:not(:disabled):not(.is-selected):hover {
-  background: rgba(180, 135, 44, 0.14);
-  color: #493914;
-}
-
-/* Выключенный выбранный чип остаётся читаемым: видно, что играют с этим
-   контролем времени. */
-.clock-preset:disabled {
-  cursor: not-allowed;
-  opacity: 0.62;
-}
-
-.clock-preset.is-selected:disabled {
-  opacity: 0.85;
-}
-
-/* Золотой сегмент: светлее сверху, насыщеннее снизу, тёмный текст -
-   как у основных золотых кнопок приложения. */
-.clock-preset.is-selected {
-  border-color: #a9833c;
-  background: linear-gradient(180deg, #f0d9a8 0%, #d6b273 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.55),
-    0 2px 5px rgba(105, 78, 25, 0.22);
-  color: #2c2109;
-}
-
-/* Кольцо фокуса - тёмное золото: на светлой карточке золото поярче
-   не дотягивало до 3:1. В тёмной теме цвет другой (см. theme.css). */
-.clock-preset:focus-visible {
-  outline: 2px solid #826125;
-  outline-offset: 2px;
-}
-
-/* --- Время сторон ------------------------------------------------------ */
-
-/* Время одной строкой (Maia | Вы): карточка остаётся компактной и
-   оставляет место списку ходов в невысокой колонке. */
-.clock-times {
-  display: flex;
-  flex-direction: row;
-  gap: 6px;
-  margin-top: 10px;
-}
-
-.clock-time {
-  display: flex;
-  flex: 1 1 0;
-  align-items: center;
-  justify-content: center;
-  padding: 7px 10px;
-  border: 1px solid rgba(48, 82, 61, 0.13);
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.55);
-  color: #5f7067;
-  transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease;
-}
-
-/* Активная сторона: тёплая золотая подложка и золотые цифры - видно,
-   чьи часы сейчас тикают, не только по цвету рамки. */
-.clock-time.is-active {
-  border-color: rgba(180, 135, 44, 0.7);
-  background: linear-gradient(180deg, rgba(243, 229, 197, 0.85), rgba(228, 208, 165, 0.6));
-  color: #20332d;
-}
-
-.clock-time.is-active .clock-time-value {
-  color: #6d4d12;
-}
-
-/* Подписи «Maia» / «Вы» здесь нет: она уже стоит в карточке игроков
-   под часами. Имя стороны осталось в aria-label плитки. */
-.clock-time-value {
-  font: 800 20px/1 var(--font-ui);
-  font-variant-numeric: tabular-nums;
-}
-
-/* Скрытый текст для скринридеров: активная сторона и подсказка к
-   заблокированным чипам объявляются словами, а не только цветом. */
-.clock-sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-/* На исходе времени цифры мигают: заметно боковым зрением, но не
-   дёргает раскладку. При отключённой анимации остаётся только цвет. */
-.clock-time.is-low .clock-time-value,
-.clock-strip-side.is-low .clock-strip-value {
-  animation: clock-low-pulse 1.4s ease-in-out infinite;
-}
-
-/* Красный чуть темнее обычного #b0473c: на тёплой подложке активной
-   стороны в светлой теме он давал меньше 4.5:1. */
-.clock-time.is-low .clock-time-value {
-  color: #9f3d31;
-}
-
-@keyframes clock-low-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.5;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .clock-time.is-low .clock-time-value,
-  .clock-strip-side.is-low .clock-strip-value {
-    animation: none;
-  }
-}
-
-/* --- Компактная строка у доски (только мобильные) ---------------------- */
-
-.clock-strip {
-  display: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  margin: 4px 0 8px;
-  padding: 6px 10px;
-  border: 1px solid rgba(180, 135, 44, 0.5);
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.87);
-}
-
-.clock-strip-side {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 3px 8px;
-  border-radius: 9px;
-  color: #6f6759;
-}
-
-.clock-strip-side.is-active {
-  background: linear-gradient(180deg, rgba(243, 229, 197, 0.85), rgba(228, 208, 165, 0.6));
-  color: #20332d;
-}
-
-.clock-strip-side.is-active .clock-strip-value {
-  color: #6d4d12;
-}
-
-.clock-strip-name {
-  font: 600 10px/1 var(--font-ui);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.clock-strip-value {
-  font: 800 15px/1 var(--font-ui);
-  font-variant-numeric: tabular-nums;
-}
-
-.clock-strip-side.is-low .clock-strip-value {
-  color: #9f3d31;
-}
-
-/* --- Компактные режимы -------------------------------------------------- */
-
-/*
- * Планшетная одноколоночная раскладка (761–1450px): карточка занимает
- * всю ширину колонки (860px), поэтому чипы выстраиваются в одну строку -
- * иначе каждая плашка растягивалась бы на пол-экрана.
- */
-@media (min-width: 761px) and (max-width: 1450px) {
-  .clock-preset-row {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
-/*
- * Невысокие окна: время в карточке уже не помещается, поэтому в колонке
- * остаются только чипы, а время показывается компактной строкой у доски.
- */
-@media (min-width: 761px) and (max-height: 740px) {
-  .clock-panel .clock-times {
-    display: none;
-  }
-
-  .clock-strip {
-    display: flex;
-  }
-}
-
-/* Десктопная левая колонка (260px): часы должны помещаться вместе с
-   историей и «Победами над Maia» без прокрутки страницы на невысоких
-   окнах. Ужимаем отступы, но кегль чипов не опускаем ниже 11px. */
-@media (min-width: 1451px) and (max-height: 1040px) {
-  .clock-panel {
-    padding: 10px 14px 12px;
-  }
-
-  .clock-panel-title {
-    font-size: 18px;
-  }
-
-  .clock-panel-icon {
-    width: 19px;
-    height: 19px;
-  }
-
-  .clock-panel-separator {
-    margin: 5px 0 8px;
-  }
-
-  .clock-preset-row {
-    gap: 4px;
-    padding: 3px;
-  }
-
-  .clock-preset {
-    min-height: 28px;
-    padding: 4px 6px;
-    font-size: 11px;
-  }
-
-  .clock-times {
-    margin-top: 8px;
-  }
-
-  .clock-time {
-    padding: 4px 8px;
-  }
-
-  .clock-time-value {
-    font-size: 16px;
-  }
-}
-
-@media (min-width: 1451px) and (max-height: 800px) {
-  .clock-panel {
-    padding: 8px 10px;
-  }
-
-  .clock-times {
-    gap: 4px;
-    margin-top: 6px;
-  }
-
-  .clock-time {
-    padding: 3px 6px;
-    border-radius: 10px;
-  }
-
-  .clock-time-value {
-    font-size: 16px;
-  }
-}
-
-/*
- * Совсем низкие окна: в колонке остаются только чипы (одной строкой),
- * карточка теряет заголовок - иначе список ходов сжимается в ноль.
- */
-@media (min-width: 1451px) and (max-height: 740px) {
-  .clock-panel-title,
-  .clock-panel-separator {
-    display: none;
-  }
-
-  .clock-preset-row {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 3px;
-    padding: 2px;
-  }
-
-  .clock-preset {
-    min-height: 24px;
-    padding: 4px 2px;
-    border-radius: 9px;
-    font-size: 10px;
-    letter-spacing: 0;
-    white-space: nowrap;
-  }
+.player-clock.is-active {background:#b4dfbc;color:#0b3127}
+.player-clock.is-low {background:#ffb5a4;color:#571908}
+@media(max-width:760px) {
+  .player-clock {font-size:16px; min-width:4.3em; padding:6px}
+  .time-control button {font-size:12px; min-height:36px}
 }

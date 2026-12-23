@@ -181,3 +181,151 @@
   html, body { overflow-y: clip; }
   #root { position: relative; }
 }
+
+/* Bot game. The two fixed-height ranks leave the playing surface unobstructed. */
+.main-area > .play-mode-picker {padding:0; margin:0 auto}
+.main-area .play-mode-picker__label {display:none}
+.main-area .play-mode-picker__button {padding:5px 3px; gap:5px; font-size:12px}
+.main-area .play-mode-picker__options {grid-template-columns:1fr 1.24fr .86fr; gap:2px}
+.main-area .board-wrapper {
+  padding:0 12px 10px;
+  border-width:1px;
+  width:calc(var(--field-size) + 26px);
+  border-radius:18px;
+  background:var(--desk-paper);
+}
+.main-area .board-player {
+  width:100%;
+  height:46px;
+  flex:none;
+  display:flex;
+  align-items:center;
+  gap:12px;
+  color:var(--desk-ink);
+  font:700 15px/1 var(--font-ui);
+}
+.board-nick {overflow:hidden; text-overflow:ellipsis; min-width:0}
+.board-player-name .board-color,.board-player-name .board-rating {flex:none}
+.board-player-name {min-width:0; max-width:45%; display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.board-color {
+  width:13px;height:13px;border-radius:50%;
+  border:1px solid #9faea6;background:#fffdf6
+}
+.board-player[data-color=b] .board-color {background:#10201c}
+.board-rating {color:var(--desk-note); font-size:13px; font-weight:500}
+.main-area .board-player .material-display {
+  min-width:0; flex:0 1 auto; margin:0; gap:6px;
+  background:#e4c992; padding:3px 6px; border-radius:7px
+}
+.board-player .material-pieces {min-width:12px;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:0;padding-right:4px}
+.board-player .material-piece {width:17px;height:17px;min-width:0;max-width:none}
+.board-player .material-diff {flex:none; font:700 13px/1 var(--font-ui); color:#17221c}
+.main-area .board-wrapper .controls-row {border-top:1px solid var(--desk-edge); padding-top:9px}
+.main-area .board-wrapper .controls-actions {width:100%; gap:8px}
+.main-area .board-wrapper .ctrl-btn {min-width:0; padding:7px 10px; font-size:14px; min-height:38px; border-radius:10px; flex:1 1 auto}
+.main-area .maia-level-progress {display:grid; gap:10px; padding:14px; border-width:1px; border-radius:16px}
+.main-area .maia-level-progress .maia-level-progress-title {
+  display:flex; align-items:center; justify-content:space-between;
+  color:var(--desk-ink); font:600 16px/1.3 var(--font-ui);
+}
+.main-area .maia-level-progress .maia-level-progress-count {font-size:13px}
+.main-area .maia-level-progress-grid {gap:5px;grid-template-columns:repeat(5,minmax(0,1fr))}
+.main-area .maia-level-progress .maia-level-chip {
+  aspect-ratio:auto; height:40px; position:relative; font-size:12px; font-weight:600; border-radius:8px;
+}
+.main-area .maia-level-chip:disabled {opacity:.78}
+.main-area .maia-level-chip.is-current {opacity:1}
+:root[data-theme] .main-area .maia-level-chip.is-current {
+  background:#e4c992; color:#14201d; border-color:#c5a666; font-weight:800;
+}
+.maia-win {
+  position:absolute; top:-4px; right:-3px; border-radius:50%;
+  font:800 10px/14px var(--font-ui); color:#06291a; background:#9fdfb8; width:14px;
+}
+@media(min-width:761px) {
+  .main-area .maia-level-progress-grid {grid-template-columns:repeat(7,minmax(0,1fr))}
+  .main-area .maia-level-progress .maia-level-chip {height:clamp(28px,3.8vh,38px)}
+}
+@media(min-width:1180px) and (max-width:1450px) {
+  .main-area .maia-level-progress .maia-level-chip {font-size:11px}
+}
+.main-area .moves-empty {text-align:center; font-size:14px; margin-block:auto; color:var(--desk-note)}
+.main-area .move-history-panel,.main-area > .chat-section {border-radius:16px; border-width:1px}
+.main-area .move-history-panel > .title-separator {display:none}
+.main-area .move-history-panel .history-title {margin:0; padding:0 0 12px; border-bottom:1px solid var(--desk-edge)}
+.main-area :is(.move-history-panel .history-title,.chat-panel-title) {font-size:23px}
+.main-area .gameover-card--side {width:min(380px,100%); max-height:100%; overflow-y:auto; padding:20px}
+:root[data-theme=dark] .main-area .gameover-coins:not(.gameover-coins--loss) {color:#b4dfbc}
+.main-area .maia-engine-error {top:50px}
+@media(min-width:1180px) {
+  .main-area {
+    --rail:minmax(290px,1fr);
+    --rail-gap:clamp(10px,.8vw,16px);
+    grid-template-columns:var(--rail) minmax(0,var(--stage-limit,100dvh)) var(--rail);
+    grid-template-areas:"picker board chat" "history board chat";
+    grid-template-rows:50px minmax(0,1fr);
+    gap:var(--rail-gap);
+    width:calc(100% - 36px);
+    max-width:calc(var(--stage-limit,100dvh) + 2 * clamp(340px,26vw,490px) + 2 * var(--rail-gap));
+  }
+  .main-area:has(.chat-section--collapsed) {
+    grid-template-columns:clamp(290px,24vw,420px) minmax(0,1fr) 48px;
+    max-width:calc(var(--stage-limit,100dvh) + clamp(290px,24vw,420px) + 48px + 2 * var(--rail-gap));
+  }
+  .main-area > .play-mode-picker {grid-area:picker;align-self:start}
+  .main-area .play-mode-picker__button svg {display:none}
+  .main-area > .game-history-column {
+    gap:var(--rail-gap);
+    height:calc(var(--play-panel-height,600px) - 50px - var(--rail-gap))
+  }
+  .main-area .game-history-column > .move-history-panel {flex:1 1 0; min-height:0; padding:14px 16px}
+  .main-area > .chat-section {height:var(--play-panel-height,600px);min-height:0}
+  .main-area .eval-bar {width:28px}
+  .main-area .board-stage-row {gap:10px}
+  .main-area .board-wrapper .controls-actions {display:flex;flex-wrap:wrap}
+  .main-area .board-wrapper .ctrl-btn {padding-inline:6px; font-size:13px}
+}
+@media(max-width:760px) {
+  .main-area .board-wrapper {width:100%;padding:0 8px 8px}
+  .main-area .board-player {height:38px;font-size:13px;gap:6px}
+  .board-player-name {gap:5px}
+  .board-rating {font-size:11px}
+  .board-player .material-piece {width:14px;height:14px}
+  .main-area .board-wrapper .ctrl-btn {font-size:12px;padding:6px 2px}
+  .main-area .gameover-card--side {padding:12px}
+  .main-area .gameover-overlay {padding:10px}
+  .main-area .play-mode-picker__button {font-size:11px}
+}
+
+.main-area .gameover-card {max-height:100%; overflow-y:auto; overscroll-behavior:contain}
+.main-area .gameover-card > * {flex-shrink:0}
+.main-area .gameover-card--side .side-picker {margin-top:0}
+.main-area .gameover-card .gameover-coins {font-size:20px; margin:5px 0; padding:8px}
+.main-area .chat-input-area input {min-width:0}
+.main-area .board-wrapper .ctrl-btn--resign {flex-grow:0; padding-inline:16px}
+@media(min-width:1180px) {
+  .main-area > .play-mode-picker {
+    background:var(--desk-paper); padding:10px 10px 0;
+    border:1px solid var(--desk-edge); border-bottom:0; border-radius:16px 16px 0 0;
+    height:calc(50px + var(--rail-gap));
+  }
+  .main-area > .game-history-column {
+    background:var(--desk-paper); padding:0 12px 12px; gap:0;
+    border:1px solid var(--desk-edge); border-top:0; border-radius:0 0 16px 16px;
+  }
+  :root[data-theme] .main-area .game-history-column > :is(.move-history-panel,.maia-level-progress) {
+    background:none; box-shadow:none; border:none; border-radius:0; padding:12px 2px;
+  }
+  :root[data-theme] .main-area .game-history-column > .maia-level-progress {
+    padding-bottom:0; border-top:1px solid var(--desk-edge);
+  }
+  .main-area .move-history-panel .history-title {font:600 16px var(--font-ui);text-align:left}
+  .main-area .chat-header .chat-panel-title {font:600 18px var(--font-ui)}
+  .main-area .chat-section:not(.chat-section--collapsed) {background:var(--desk-paper)}
+}
+@media(max-height:700px) and (max-width:760px) {
+  .main-area {gap:6px; margin-top:6px}
+  .main-area .play-mode-picker__button svg {display:none}
+  .main-area .play-mode-picker__button {min-height:34px}
+  .main-area .board-player {height:34px}
+}

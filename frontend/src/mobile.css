@@ -5,7 +5,7 @@
   display: none;
 }
 
-@media (max-width: 1450px) and (min-width: 761px) {
+@media (max-width: 1179px) and (min-width: 761px) {
   .board-stage,
   .board-stage-row { display: contents; }
   .main-area {
@@ -1750,7 +1750,7 @@
 }
 
 /* Mobile and intermediate layouts place the evaluation bar above the board. */
-@media (max-width: 1450px) {
+@media (max-width: 1179px) {
   .main-area .eval-bar {
     height: 24px !important;
     min-height: 24px;

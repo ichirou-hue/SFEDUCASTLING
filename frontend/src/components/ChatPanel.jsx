@@ -138,7 +138,7 @@ export default function ChatPanel({
   const [messages, setMessages] = useState([
     {
       role: "ai",
-      text: "Добро пожаловать в SFEDUCASTLING! Сделайте первый ход, и я начну анализ вашей партии.",
+      text: "Какой ход обсудим?",
     },
   ]);
   const [input, setInput] = useState("");
@@ -233,7 +233,7 @@ export default function ChatPanel({
     }
     prevCollapsedRef.current = collapsed;
 
-    if (window.matchMedia("(max-width: 1450px)").matches) {
+    if (window.matchMedia("(max-width: 1179px)").matches) {
       reset();
       return undefined;
     }
@@ -670,7 +670,7 @@ export default function ChatPanel({
           <span className="chat-avatar-glyph" aria-hidden="true">♘</span>
         </div>
         <div className="chat-title-block">
-          <h2 className="chat-panel-title">Шахматный гуру</h2>
+          <h2 className="chat-panel-title">Тренер</h2>
         </div>
         <div className="chat-header-actions">
           <button
@@ -979,7 +979,7 @@ export default function ChatPanel({
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && handleSend()}
           aria-label="Вопрос тренеру"
-          placeholder="Задайте вопрос по позиции..."
+          placeholder="Вопрос тренеру"
         />
         <button onClick={handleSend} disabled={loading || !input.trim()}>
           Отправить
@@ -994,7 +994,7 @@ export default function ChatPanel({
           disabled={loading}
           title="Определить дебют по текущей позиции"
         >
-          ♟ Определить дебют
+          Дебют
         </button>
         <button
           type="button"

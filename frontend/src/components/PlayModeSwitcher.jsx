@@ -1,4 +1,3 @@
-import { useLayoutEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import "./PlayModeSwitcher.css";
 
@@ -11,79 +10,6 @@ export default function PlayModeSwitcher() {
   const location = useLocation();
   const navigate = useNavigate();
   const mode = getPlayMode(location);
-  const rootRef = useRef(null);
-
-  /*
-   * На широком десктопе три колонки (история, доска, чат) несимметричны:
-   * доска смещена относительно центра страницы. Держим переключатель
-   * ровно над центром доски - пересчитываем при изменении раскладки,
-   * окна и анимации сворачивания чата.
-   *
-   * Сдвиг нужен только экземпляру в колонке доски (.board-stage): на
-   * странице PvP тот же компонент стоит в своей шапке, а скрытая
-   * MainPage держит в DOM другую доску с нулевыми размерами - с ней
-   * переключатель PvP не должен совпадать.
-   */
-  useLayoutEffect(() => {
-    const el = rootRef.current;
-    if (!el) return undefined;
-
-    const stage = el.closest(".board-stage");
-    if (!stage) {
-      el.style.removeProperty("--play-mode-shift");
-      return undefined;
-    }
-
-    let frame = 0;
-
-    const measure = () => {
-      frame = 0;
-      const board = stage.querySelector(".board-wrapper");
-      const wide = window.matchMedia("(min-width: 1451px)").matches;
-      const boardRect = board?.getBoundingClientRect();
-      // Нулевая ширина = страница режима скрыта через display:none
-      // (keep-alive держит оба экрана в DOM). По такой доске сдвиг
-      // не считаем, иначе получится мусорное значение.
-      if (!wide || !boardRect || boardRect.width === 0) {
-        el.style.removeProperty("--play-mode-shift");
-        return;
-      }
-      const currentShift =
-        parseFloat(getComputedStyle(el).getPropertyValue("--play-mode-shift")) || 0;
-      const rect = el.getBoundingClientRect();
-      const baseCenter = rect.left + rect.width / 2 - currentShift;
-      const shift = boardRect.left + boardRect.width / 2 - baseCenter;
-      el.style.setProperty("--play-mode-shift", `${Math.round(shift * 10) / 10}px`);
-    };
-
-    const schedule = () => {
-      if (!frame) frame = window.requestAnimationFrame(measure);
-    };
-
-    measure();
-    window.addEventListener("resize", schedule);
-    window.addEventListener("orientationchange", schedule);
-
-    let observer;
-    if (typeof ResizeObserver !== "undefined") {
-      observer = new ResizeObserver(schedule);
-      const board = stage.querySelector(".board-wrapper");
-      const main = stage.closest(".main-area");
-      if (board) observer.observe(board);
-      observer.observe(stage);
-      if (main) observer.observe(main);
-      observer.observe(el);
-    }
-
-    return () => {
-      if (frame) window.cancelAnimationFrame(frame);
-      window.removeEventListener("resize", schedule);
-      window.removeEventListener("orientationchange", schedule);
-      observer?.disconnect();
-    };
-    // Пересчитываем и при смене режима: keep-alive не перемонтирует
-    // страницы, а скрытая доска не даёт корректной геометрии.
-  }, [mode]);
 
   const selectMode = (nextMode) => {
     const search = new URLSearchParams(location.search);
@@ -99,7 +25,7 @@ export default function PlayModeSwitcher() {
   };
 
   return (
-    <section className="play-mode-picker" ref={rootRef} aria-label="Выбор соперника">
+    <section className="play-mode-picker" aria-label="Выбор соперника">
       <span className="play-mode-picker__label">ВЫБЕРИ СОПЕРНИКА</span>
       <div className="play-mode-picker__options" role="group" aria-label="Режим игры">
         <button

@@ -80,13 +80,9 @@ export default function MaiaLevelProgress({
       <h3 className="maia-level-progress-title">
         Победы над Maia
         <span className="maia-level-progress-count">
-          · {earnedLevels.length}/{MAIA_LEVELS.length}
+          {earnedLevels.length}/{MAIA_LEVELS.length}
         </span>
-        {levelLocked && (
-          <span className="maia-level-progress-lock">уровень зафиксирован</span>
-        )}
       </h3>
-      <div className="title-separator maia-level-progress-separator" />
       <div className="maia-level-progress-grid" aria-label="Уровни Maia">
         {MAIA_LEVELS.map((level) => {
           const earned = earnedLevels.includes(level);
@@ -106,7 +102,8 @@ export default function MaiaLevelProgress({
               }
               onClick={() => onSelectLevel(level)}
             >
-              {earned ? <span aria-hidden="true">✓</span> : level}
+              {level}
+              {earned && <span className="maia-win" aria-hidden="true">✓</span>}
             </button>
           );
         })}

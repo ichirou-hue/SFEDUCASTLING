@@ -100,7 +100,7 @@ export default function EvalBar({
     const clamped = Math.max(-MAX_MATERIAL, Math.min(MAX_MATERIAL, signed));
     bottomAdv = flipped ? -clamped : clamped;
     fillPct = 50 + (bottomAdv / MAX_MATERIAL) * 50;
-    const rounded = Math.round(bottomAdv);
+    const rounded = Math.round(flipped ? -signed : signed);
     label = rounded === 0 ? "0" : rounded > 0 ? `+${rounded}` : `${rounded}`;
   }
 

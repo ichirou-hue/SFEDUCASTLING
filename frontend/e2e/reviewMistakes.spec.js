@@ -598,6 +598,15 @@ test('mistake detail opens from /mistakes/:id and links to the source game', asy
 
   await expect(page.locator('.game-mistakes-tabs')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Зевок в партии' })).toBeVisible();
+  const played = page.locator('.game-mistakes-board line[stroke="#c42e28"]');
+  await expect(played).toHaveAttribute('marker-end', /arrowhead/);
+  await expect(page.locator('.game-mistakes-board svg').filter({ has: page.locator('line[marker-end]') })).toBeVisible();
+  const [file, rank, targetFile, targetRank] = await played.evaluate(line =>
+    ['x1', 'y1', 'x2', 'y2'].map(key => Number(line.getAttribute(key)) / line.closest('svg').getBoundingClientRect().width * 8));
+  expect(file).toBeCloseTo(6.5, 1);
+  expect(rank).toBeCloseTo(6.5, 1);
+  expect(targetFile).toBeCloseTo(file, 1);
+  expect(targetRank).toBeLessThan(5);
   await expect(page.locator('.gm-detail-move')).toContainText('g4');
   await expect(page.locator('.gm-detail-move')).toContainText('Не разобрано');
   const source = page.getByRole('link', { name: /Посмотреть исходную партию/ });
