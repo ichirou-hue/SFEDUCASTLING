@@ -693,6 +693,162 @@
 }
 
 /* =========================================================================
+   ИСТОРИЯ GIGACOIN
+   -------------------------------------------------------------------------
+   У истории не было переопределений светлой темы: панель оставалась
+   тёмной посреди бумажной страницы магазина. Приводим её к той же
+   карточной поверхности, что и магазин, включая цвета категорий.
+   ========================================================================= */
+
+:root[data-theme="light"] .gigacoin-history {
+  border-color: var(--lt-line-gold);
+  background: var(--lt-surface);
+  box-shadow: var(--lt-shadow);
+  color: var(--lt-ink);
+}
+
+:root[data-theme="light"] .gigacoin-history__header h2 {
+  color: var(--lt-ink-strong);
+}
+
+:root[data-theme="light"] .gigacoin-history__subtitle {
+  color: var(--lt-muted);
+}
+
+:root[data-theme="light"] .gigacoin-history__day {
+  color: var(--lt-ink);
+}
+
+:root[data-theme="light"] .gigacoin-history__day-date {
+  color: var(--lt-muted);
+}
+
+:root[data-theme="light"] .gigacoin-history__card {
+  border-color: var(--lt-line);
+  background: rgba(255, 255, 255, 0.72);
+}
+
+:root[data-theme="light"] .gigacoin-history__icon {
+  border-color: var(--lt-line-gold);
+  background: var(--lt-gold-soft);
+  color: var(--lt-gold-strong);
+}
+
+:root[data-theme="light"] .gigacoin-history__icon--learning {
+  border-color: rgba(63, 127, 168, 0.3);
+  background: rgba(63, 127, 168, 0.09);
+  color: #2f6b96;
+}
+
+:root[data-theme="light"] .gigacoin-history__icon--game {
+  border-color: rgba(63, 122, 81, 0.3);
+  background: rgba(63, 122, 81, 0.09);
+  color: #3f7a51;
+}
+
+:root[data-theme="light"] .gigacoin-history__icon--shop {
+  border-color: rgba(168, 60, 71, 0.26);
+  background: rgba(168, 60, 71, 0.08);
+  color: #97414c;
+}
+
+:root[data-theme="light"] .gigacoin-history__icon--profile {
+  border-color: rgba(106, 75, 176, 0.28);
+  background: rgba(106, 75, 176, 0.08);
+  color: #6a4bb0;
+}
+
+:root[data-theme="light"] .gigacoin-history__title {
+  color: var(--lt-ink-strong);
+}
+
+:root[data-theme="light"] .gigacoin-history__meta {
+  color: var(--lt-muted);
+}
+
+:root[data-theme="light"] .gigacoin-history__category {
+  color: var(--lt-ink);
+}
+
+:root[data-theme="light"] .gigacoin-history__dot {
+  color: var(--lt-muted-2);
+}
+
+:root[data-theme="light"] .gigacoin-history__amount.is-credit {
+  border-color: var(--lt-line-gold);
+  background: var(--lt-gold-soft);
+  color: var(--lt-gold-strong);
+}
+
+:root[data-theme="light"] .gigacoin-history__amount.is-debit {
+  border-color: rgba(168, 60, 71, 0.22);
+  background: rgba(168, 60, 71, 0.06);
+  color: #97414c;
+}
+
+:root[data-theme="light"] .gigacoin-history__amount.is-neutral {
+  border-color: var(--lt-line);
+  background: rgba(48, 82, 61, 0.05);
+  color: var(--lt-muted);
+}
+
+:root[data-theme="light"] .gigacoin-history__empty {
+  border-color: var(--lt-line-gold);
+  background: rgba(255, 255, 255, 0.5);
+}
+
+:root[data-theme="light"] .gigacoin-history__empty-icon {
+  border-color: var(--lt-line-gold);
+  background: var(--lt-gold-soft);
+  color: var(--lt-gold-strong);
+}
+
+:root[data-theme="light"] .gigacoin-history__empty-title {
+  color: var(--lt-ink-strong);
+}
+
+:root[data-theme="light"] .gigacoin-history__empty-hint {
+  color: var(--lt-muted);
+}
+
+:root[data-theme="light"] .gigacoin-history__skeleton-card {
+  border-color: var(--lt-line);
+  background: rgba(255, 255, 255, 0.55);
+}
+
+:root[data-theme="light"] .gigacoin-history__skeleton-icon,
+:root[data-theme="light"] .gigacoin-history__skeleton-line,
+:root[data-theme="light"] .gigacoin-history__skeleton-amount {
+  background: rgba(48, 82, 61, 0.1);
+}
+
+:root[data-theme="light"] .gigacoin-history__error-box {
+  border-color: rgba(138, 51, 36, 0.28);
+  background: rgba(255, 253, 248, 0.85);
+}
+
+:root[data-theme="light"] .gigacoin-history__error {
+  color: #8a3324;
+}
+
+:root[data-theme="light"] .gigacoin-history__retry,
+:root[data-theme="light"] .gigacoin-history__more {
+  border-color: var(--lt-line-gold);
+  background: var(--lt-gold-soft);
+  color: #6b4d1a;
+}
+
+:root[data-theme="light"] .gigacoin-history__retry:hover:not([aria-disabled="true"]),
+:root[data-theme="light"] .gigacoin-history__more:hover:not([aria-disabled="true"]) {
+  background: rgba(169, 133, 63, 0.2);
+}
+
+:root[data-theme="light"] .gigacoin-history__retry:focus-visible,
+:root[data-theme="light"] .gigacoin-history__more:focus-visible {
+  outline-color: var(--lt-gold-strong);
+}
+
+/* =========================================================================
    ПЕРЕКЛЮЧАТЕЛЬ СОПЕРНИКА (ИГРА)
    -------------------------------------------------------------------------
    В тёмной теме подпись светлая и лежит на тёмном фоне. В светлой она
