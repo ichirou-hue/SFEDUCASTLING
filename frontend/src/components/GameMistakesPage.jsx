@@ -61,13 +61,23 @@ function prepareLocalGames(userId) {
 
 export default function GameMistakesPage() {
   const { mistakeId } = useParams();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const tab = mistakeId ? "mistakes" : searchParams.get("tab") === "history" ? "history" : "mistakes";
   const isHistory = !mistakeId && tab === "history";
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
-  const [filter, setFilter] = useState("");
-  const [page, setPage] = useState(0);
+  const status = searchParams.get("status");
+  const filter = ["new", "in_progress", "solved"].includes(status) ? status : "";
+  const number = Number(searchParams.get("page"));
+  const page = Number.isSafeInteger(number * LIMIT) && Number.isInteger(number) && number > 0 ? number - 1 : 0;
+  function listParams(nextFilter, nextPage) {
+    const params = new URLSearchParams();
+    if (nextFilter) params.set("status", nextFilter);
+    if (nextPage) params.set("page", String(nextPage + 1));
+    return params;
+  }
+  const query = listParams(filter, page).toString();
+  const suffix = query ? `?${query}` : "";
   const [entry, setEntry] = useState(null);
   const [overview, setOverview] = useState(null);
   const [error, setError] = useState("");
@@ -230,7 +240,7 @@ export default function GameMistakesPage() {
             <p>История сыгранных партий и работа над ошибками: открывайте разбор, возвращайтесь к зевкам и превращайте их в сильные ходы.</p>
             {mistakeId && (
               <div className="game-mistakes-hero-actions">
-                <Link className="gm-btn gm-btn-primary" to="/mistakes">← Все позиции</Link>
+                <Link className="gm-btn gm-btn-primary" to={`/mistakes${suffix}`}>← К списку ошибок</Link>
               </div>
             )}
           </div>
@@ -325,7 +335,7 @@ export default function GameMistakesPage() {
                     key={value}
                     className={filter === value ? "is-active" : ""}
                     aria-pressed={filter === value}
-                    onClick={() => { setPage(0); setFilter(value); }}
+                    onClick={() => { setSearchParams(listParams(value, 0), { replace: true }); }}
                   >
                     {name}
                   </button>
@@ -342,7 +352,7 @@ export default function GameMistakesPage() {
                   : "Сыграй партию под своим аккаунтом. Если партии уже были, проверь, что ты вошёл в тот же аккаунт и используешь прежний браузер."}</p>
               <Link to="/mistakes?tab=history" className="gm-btn gm-btn-quiet">Открыть историю партий ↗</Link>
             </div> : <div className="game-mistakes-grid">
-              {items.map((item) => <Link className="game-mistakes-card" key={item.id} to={`/mistakes/${item.id}`}>
+              {items.map((item) => <Link className="game-mistakes-card" key={item.id} to={`/mistakes/${item.id}${suffix}`}>
                 <div className="gm-card-top"><span className={`gm-severity ${item.classification === "blunder" ? "gm-severity-blunder" : ""}`}>{item.classification === "blunder" ? "?? ЗЕВОК" : "? ОШИБКА"}</span><span className={`gm-status gm-status-${item.status}`}>{STATES[item.status] || item.status}</span></div>
                 <div className="gm-move-symbol" aria-hidden="true">{item.player_color === "w" ? "♘" : "♞"}</div>
                 <strong>Ход {Math.ceil(item.ply / 2)}{item.player_color === "b" ? "…" : "."} {item.played_move_san || item.played_move_uci}</strong>
@@ -351,9 +361,9 @@ export default function GameMistakesPage() {
               </Link>)}
             </div>}
             {total > LIMIT && <nav className="game-mistakes-pagination" aria-label="Страницы ошибок">
-              <button disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>← Назад</button>
+              <button disabled={page === 0} onClick={() => setSearchParams(listParams(filter, page - 1))}>← Назад</button>
               <span>{page + 1} / {Math.ceil(total / LIMIT)}</span>
-              <button disabled={(page + 1) * LIMIT >= total} onClick={() => setPage((p) => p + 1)}>Далее →</button>
+              <button disabled={(page + 1) * LIMIT >= total} onClick={() => setSearchParams(listParams(filter, page + 1))}>Далее →</button>
             </nav>}
           </section>
         </>}
@@ -381,7 +391,7 @@ export default function GameMistakesPage() {
             <div className="gm-detail-move"><span>В партии сыграно</span><strong>{entry.played_move_san || entry.played_move_uci}</strong><span className={`gm-status gm-status-${entry.status}`}>{STATES[entry.status]}</span></div>
             <div className="gm-detail-vals"><div><small>До ошибки</small><strong>{formatCp(entry.eval_before_cp == null ? null : entry.eval_before_cp * (entry.player_color === "w" ? 1 : -1))}</strong></div><div><small>После ошибки</small><strong>{formatCp(entry.eval_after_cp == null ? null : entry.eval_after_cp * (entry.player_color === "w" ? 1 : -1))}</strong></div></div>
             <p className="gm-detail-explainer">Оценка в пешках с точки зрения игрока. Тема: <b>{TOPICS[entry.topic_slug] || "пока не определена"}</b>.</p>
-            <Link to={`/review/game/server-${entry.game_id}`} className="gm-detail-link">↗ Посмотреть исходную партию</Link>
+            <Link to={`/review/game/server-${entry.game_id}${suffix}`} className="gm-detail-link">↗ Посмотреть исходную партию</Link>
             {result && <div className={`game-mistakes-result ${result.successful ? "gm-result-success" : "gm-result-retry"}`} role="status">
               <h3>{result.successful ? "Позиция исправлена" : "Можно найти ход сильнее"}</h3>
               <p>Твой ход: <strong>{result.attempted_san}</strong> · {QUALITY[result.classification]} · точность {result.score}%</p>

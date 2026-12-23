@@ -17,7 +17,11 @@ export function weekPlanIcon(code = "") {
 export function weekPlanLink(code = "") {
   const value = String(code ?? "");
   if (value === "clock_games") return "/play";
-  if (value.startsWith("topic_")) return "/puzzles";
+  const [type, ...parts] = value.split("_");
+  const key = parts.join("_").trim();
+  const query = key && key !== "unknown" ? encodeURIComponent(key) : "";
+  if (type === "topic") return query ? `/puzzles?topic=${query}` : "/puzzles";
+  if (type === "opening") return `/play?opening=${query}`;
   return "/review";
 }
 

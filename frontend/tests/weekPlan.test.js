@@ -17,11 +17,13 @@ test("weekPlanIcon выбирает иконку по коду задачи", ()
   assert.equal(weekPlanIcon(undefined), "calendar");
 });
 
-test("weekPlanLink сохраняет прежние маршруты задач", () => {
+test("weekPlanLink передаёт тему и дебют без потери спецсимволов", () => {
   assert.equal(weekPlanLink("clock_games"), "/play");
-  assert.equal(weekPlanLink("topic_pins"), "/puzzles");
+  assert.equal(weekPlanLink("topic_pins"), "/puzzles?topic=pins");
   assert.equal(weekPlanLink("phase_opening"), "/review");
-  assert.equal(weekPlanLink("opening_italian"), "/review");
+  assert.equal(weekPlanLink("opening_C50"), "/play?opening=C50");
+  assert.equal(weekPlanLink("opening_A & B"), "/play?opening=A%20%26%20B");
+  assert.equal(weekPlanLink("topic_unknown"), "/puzzles");
   assert.equal(weekPlanLink(""), "/review");
 });
 

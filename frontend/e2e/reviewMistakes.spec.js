@@ -188,6 +188,19 @@ async function setup(page, options = {}) {
       const row = gameDetail ?? { ...archived, id, moves: archived.moves.map((uci) => ({ uci })) };
       return route.fulfill({ json: row });
     }
+    if (pathname === '/api/knowledge/openings/search') {
+      return route.fulfill({ json: { openings: [{
+        eco: 'C50', name: 'Italian Game', name_ru: 'Итальянская партия',
+        line: ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4'],
+        fens: [
+          'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1',
+          'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2',
+          'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2',
+          'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
+          'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3',
+        ],
+      }] } });
+    }
     if (pathname === '/api/learning/week-plan') {
       return route.fulfill({ json: weekPlan ?? { plan: [] } });
     }
@@ -560,7 +573,7 @@ test('server game review keeps history back link and mistake links', async ({ pa
 
   await expect(page.locator('.review-stage')).toContainText('Разбор готов');
   await expect(page.locator('.review-saved-ready')).toContainText('Сохранено в «Мои ошибки»');
-  await expect(page.locator('.review-saved-ready').getByRole('link', { name: 'Открыть архив' }))
+  await expect(page.locator('.review-saved-ready').getByRole('link', { name: 'К списку ошибок' }))
     .toHaveAttribute('href', '/mistakes');
 
   await page.locator('.review-move').nth(2).click();
@@ -595,7 +608,7 @@ test('mistake detail opens from /mistakes/:id and links to the source game', asy
   await expect(page.getByRole('heading', { name: 'Поражение' })).toBeVisible();
 
   await page.goto('/mistakes/51');
-  const all = page.getByRole('link', { name: '← Все позиции' });
+  const all = page.getByRole('link', { name: '← К списку ошибок' });
   await expect(all).toHaveAttribute('href', '/mistakes');
   await all.click();
   await expect(page).toHaveURL(/\/mistakes$/);
@@ -838,4 +851,52 @@ test('weekly plan review link redirects to the history tab', async ({ page }) =>
     .toHaveAttribute('aria-current', 'page');
   await expect(page.locator('.review-game-row').filter({ hasText: 'PvP · Соперник' })).toBeVisible();
   expect(requests.filter((r) => r.pathname === '/api/game/mistakes')).toEqual([]);
+});
+
+test('weekly plan opens the ECO search and closes without changing the game', async ({ page }) => {
+  const { requests } = await setup(page, {
+    weekPlan: { plan: [{ code: 'opening_C50', title: 'Итальянская партия', action: 'Повторить линию' }] },
+  });
+  await page.goto('/rewards');
+  await page.locator('.week-plan-card__action').click();
+  await expect(page.getByRole('searchbox', { name: 'Поиск дебюта' })).toHaveValue('C50');
+  await expect.poll(() => requests.some(r => r.pathname === '/api/knowledge/openings/search'
+    && new URLSearchParams(r.search).get('q') === 'C50')).toBe(true);
+  await page.locator('.opening-explorer-result').filter({ hasText: 'Итальянская партия' }).click();
+  await expect(page.getByRole('button', { name: '← Назад', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Закрыть разбор дебютов' }).click();
+  await expect(page).toHaveURL(/\/play$/);
+});
+
+test('weekly plan requests puzzles for the selected topic', async ({ page }) => {
+  const { requests } = await setup(page, {
+    weekPlan: { plan: [{ code: 'topic_king-safety', title: 'Мат', action: 'Решать' }] },
+  });
+  await page.goto('/rewards');
+  await page.locator('.week-plan-card__action').click();
+  await expect.poll(() => requests.some(r => r.pathname === '/api/learning/puzzles'
+    && new URLSearchParams(r.search).get('topic') === 'king-safety')).toBe(true);
+});
+
+test('mistake status and page survive a visit to the source game', async ({ page }) => {
+  await setup(page, { mistakes: { items: [mistakeCard(51)], total: 25 } });
+  await page.goto('/mistakes');
+  await page.locator('.gm-filter').getByText('Не разобрано').click();
+  await page.getByRole('button', { name: /Далее/ }).click();
+  await page.locator('.game-mistakes-card').click();
+  await page.locator('.gm-detail-link').click();
+  await page.locator('.review-back').click();
+  await expect(page).toHaveURL(/\/mistakes\?status=new&page=2$/);
+  await expect(page.locator('.gm-filter').getByText('Не разобрано')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('history filter survives a game opened in a separate tab', async ({ page }) => {
+  await setup(page);
+  await page.goto('/mistakes?tab=history');
+  await page.locator('.archive-tools').getByText('С людьми').click();
+  const link = page.locator('.review-game-row');
+  await expect(link).toHaveAttribute('href', '/review/game/server-7001?kind=pvp');
+  await page.goto(await link.getAttribute('href'));
+  await page.locator('.review-back').click();
+  await expect(page.locator('.archive-tools').getByText('С людьми')).toHaveAttribute('aria-pressed', 'true');
 });

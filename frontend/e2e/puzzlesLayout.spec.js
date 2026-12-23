@@ -90,6 +90,7 @@ async function readLayout(page) {
         clientHeight: info.clientHeight,
         scrollHeight: info.scrollHeight,
         overflowY: getComputedStyle(info).overflowY,
+        scrollbarWidth: getComputedStyle(info).scrollbarWidth,
       },
       layout: rect('.puzzles-layout'),
       board: rect('.puzzle-board-wrapper'),
@@ -131,6 +132,7 @@ test('desktop puzzles info panel scrolls internally instead of the page', async 
   expect(layout.shell.scrollHeight).toBeLessThanOrEqual(layout.shell.clientHeight + 1);
   expect(layout.footer.bottom).toBeLessThanOrEqual(layout.viewportHeight + 1);
   expect(layout.info.scrollHeight).toBeGreaterThan(layout.info.clientHeight);
+  expect(layout.info.scrollbarWidth).not.toBe('none');
 
   const scrollResult = await page.evaluate(() => {
     const info = document.querySelector('.puzzle-info-panel');

@@ -4571,8 +4571,7 @@ svg,
   scrollbar-width: none;
 }
 
-.puzzles-page-shell::-webkit-scrollbar,
-.puzzle-info-panel::-webkit-scrollbar {
+.puzzles-page-shell::-webkit-scrollbar {
   display: none;
 }
 
@@ -4717,11 +4716,8 @@ svg,
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-width: none;
-  }
-
-  .puzzle-info-panel::-webkit-scrollbar {
-    display: none;
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
   }
 }
 

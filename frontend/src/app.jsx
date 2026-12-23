@@ -88,6 +88,17 @@ function OAuthCallbackPage({ onSuccess }) {
 }
 
 function MainPage({ user, active = true }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const opening = active ? new URLSearchParams(location.search).get("opening") : null;
+  function closeExplorer() {
+    setBoardState((prev) => ({ ...prev, openingExplorerOpen: false }));
+    if (opening !== null) {
+      const params = new URLSearchParams(location.search);
+      params.delete("opening");
+      navigate({ pathname: location.pathname, search: params.toString(), hash: location.hash }, { replace: true });
+    }
+  }
   const boardRef = useRef(null);
 
   /*
@@ -239,13 +250,11 @@ function MainPage({ user, active = true }) {
           }}
         />
         <OpeningExplorer
-          open={Boolean(boardState.openingExplorerOpen)}
+          open={opening !== null || Boolean(boardState.openingExplorerOpen)}
+          initialQuery={opening || ""}
           fen={boardState.fen}
-          onClose={() => setBoardState((prev) => ({ ...prev, openingExplorerOpen: false }))}
-          onPlayLine={(lineFen) => {
-            boardRef.current?.loadFen?.(lineFen);
-            setBoardState((prev) => ({ ...prev, openingExplorerOpen: false }));
-          }}
+          onClose={closeExplorer}
+          onPlayLine={(lineFen) => boardRef.current?.loadFen?.(lineFen)}
         />
         <div className="mobile-game-dock" role="group" aria-label="Панели игры">
           <button

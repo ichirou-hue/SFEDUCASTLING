@@ -1,7 +1,7 @@
 import { ArchiveImport } from "./Club.jsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
-import { Link, Navigate, useParams } from "react-router-dom";
+import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import {
   requestPvpApi as api,
   fetchExplainMove,
@@ -341,11 +341,20 @@ function EvalChart({ plies, selected, onSelect }) {
   );
 }
 
+function historyKind(params) {
+  const value = params.get("kind");
+  return ["bot", "pvp"].includes(value) ? value : "all";
+}
+
 export function GameArchive() {
   const storedUserId = getStoredUser()?.id;
   const userId = storedUserId == null ? null : Number(storedUserId);
   const [games, setGames] = useState(() => getLocalBotGames(userId));
-  const [kind, filter] = useState("all");
+  const [params, setParams] = useSearchParams();
+  const kind = historyKind(params);
+  function filter(value) {
+    setParams({ tab: "history", ...(value === "all" ? {} : { kind: value }) }, { replace: true });
+  }
   const [cursor, page] = useState("");
   const [next, setNext] = useState(null);
   const [revision, refresh] = useState(0);
@@ -412,7 +421,7 @@ export function GameArchive() {
             <Link
               key={game.id}
               className="review-game-row"
-              to={`/review/game/${encodeURIComponent(game.id)}`}
+              to={`/review/game/${encodeURIComponent(game.id)}${kind === "all" ? "" : `?kind=${kind}`}`}
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -443,6 +452,14 @@ export function GameArchive() {
 
 export default function GameReviewPage() {
   const { gameId } = useParams();
+  const [params] = useSearchParams();
+  const kind = historyKind(params);
+  const historyUrl = "/mistakes?tab=history" + (kind === "all" ? "" : `&kind=${kind}`);
+  const mistakes = new URLSearchParams();
+  for (const key of ["status", "page"]) {
+    if (params.has(key)) mistakes.set(key, params.get(key));
+  }
+  const suffix = mistakes.size ? `?${mistakes}` : "";
   const detail = Boolean(gameId);
   const storedUserId = getStoredUser()?.id;
   const userId = storedUserId == null ? null : Number(storedUserId);
@@ -812,7 +829,7 @@ export default function GameReviewPage() {
     return false;
   }
 
-  if (!detail) return <Navigate to="/mistakes?tab=history" replace />;
+  if (!detail) return <Navigate to={historyUrl} replace />;
 
   const boardWidth = Math.min(620, Math.max(250, window.innerWidth - 210));
   const currentMove = selected >= 0 ? parsed?.moves[selected] : null;
@@ -831,7 +848,9 @@ export default function GameReviewPage() {
     : "";
 
   return <main className="review-page review-page--detail">
-    <header className="review-heading"><Link className="review-back" to="/mistakes?tab=history">К истории партий</Link>
+    <header className="review-heading"><Link className="review-back" to={suffix ? `/mistakes${suffix}` : historyUrl}>
+      {suffix ? "К списку ошибок" : "К истории партий"}
+    </Link>
       <span className="review-kicker">РАЗБОР ПАРТИИ</span><h1>{selectedGame ? resultLabel(selectedGame) : "Загружаем партию"}</h1>
       {selectedGame && <p className="review-meta">
         <span className="review-meta-elo">{selectedGame.engine === "pvp"
@@ -847,7 +866,7 @@ export default function GameReviewPage() {
       <div className="review-stage" role="status"><strong>{stage}</strong><span>{selected + 1} / {plies.length} ходов</span>
         <div className="review-stage-track"><span style={{ width: `${Math.round(((selected + 1) / Math.max(1, plies.length)) * 100)}%` }} /></div></div>
       {serverPending && <p className="review-saved-pending" role="status">Сохраняем оценки и ошибки партии на сервере…</p>}
-      {savedGameId && savedMistakes.length > 0 && <p className="review-saved-ready">Сохранено в «Мои ошибки»: {savedMistakes.length} позиций. <Link to="/mistakes">Открыть архив</Link></p>}
+      {savedGameId && savedMistakes.length > 0 && <p className="review-saved-ready">Сохранено в «Мои ошибки»: {savedMistakes.length} позиций. <Link to={`/mistakes${suffix}`}>К списку ошибок</Link></p>}
       {report && <><div className="review-summary">
         {[["w", "white", "Белые"], ["b", "black", "Чёрные"]].map(([color, key, fallback]) =>
           <button type="button" key={key} className={`review-player ${side === color ? "is-selected" : ""}`} onClick={() => setSide(color)}>
@@ -900,7 +919,7 @@ export default function GameReviewPage() {
             </button>
             {savedMistakes.filter((item) => item.ply === selected + 1).map((item) =>
               selectedGame?.playerColor === plies[selected]?.turn && <span key={item.id}>
-                Сохранено в работу над ошибками · <Link to={`/mistakes/${item.id}`}>Разобрать позицию</Link>
+                Сохранено в работу над ошибками · <Link to={`/mistakes/${item.id}${suffix}`}>Разобрать позицию</Link>
               </span>
             )}
             {practice && <label>Превращение пешки <select value={promotion} disabled={practiceLoading} onChange={(e) => setPromotion(e.target.value)}>
