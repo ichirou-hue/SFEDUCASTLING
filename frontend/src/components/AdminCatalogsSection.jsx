@@ -11,6 +11,7 @@ import {
   adminNumberFormat,
   formatAdminBytes,
   formatAdminDateTime,
+  pluralRu,
 } from "../adminFormat.js";
 import { AdminToastStack, Skeleton, useAdminToasts } from "./AdminUi.jsx";
 import "./AdminCatalogsSection.css";
@@ -43,7 +44,7 @@ function openingExample(item) {
   return parts.join(" · ");
 }
 
-function CatalogReportModal({ dialog, busy, onClose, onApply }) {
+function CatalogReportModal({ dialog, busy, onClose, onApply, returnFocusRef }) {
   const dialogRef = useRef(null);
   const cancelRef = useRef(null);
   const onCloseRef = useRef(onClose);
@@ -53,7 +54,7 @@ function CatalogReportModal({ dialog, busy, onClose, onApply }) {
 
   // Модалка монтируется на открытие: фокус, Escape, Tab-ловушка и блокировка прокрутки.
   useEffect(() => {
-    const previouslyFocused = document.activeElement;
+    const previouslyFocused = returnFocusRef?.current || document.activeElement;
     const oldOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     cancelRef.current?.focus();
@@ -87,9 +88,18 @@ function CatalogReportModal({ dialog, busy, onClose, onApply }) {
       document.removeEventListener("keydown", onKeyDown);
       document.body.style.overflow = oldOverflow;
       window.requestAnimationFrame(() => {
-        if (previouslyFocused?.isConnected && typeof previouslyFocused.focus === "function") {
+        if (
+          previouslyFocused &&
+          previouslyFocused !== document.body &&
+          previouslyFocused.isConnected &&
+          !previouslyFocused.disabled &&
+          typeof previouslyFocused.focus === "function"
+        ) {
           previouslyFocused.focus();
+          return;
         }
+        const fallback = document.getElementById(`admin-catalog-${dialog.kind}`);
+        if (fallback && !fallback.disabled) fallback.focus();
       });
     };
   }, []);
@@ -156,7 +166,7 @@ function CatalogReportModal({ dialog, busy, onClose, onApply }) {
           className={`catalogs-modal__state catalogs-modal__state--${valid ? "ok" : "error"}`}
         >
           {valid
-            ? `Проверка пройдена: ${fmt.format(stats.count ?? 0)} записей. Файл готов к применению.`
+            ? `Проверка пройдена: ${fmt.format(stats.count ?? 0)} ${pluralRu(stats.count ?? 0, ["запись", "записи", "записей"])}. Файл готов к применению.`
             : `Файл не будет применён: найдено ошибок — ${fmt.format(errorCount)}.`}
         </p>
 
@@ -246,8 +256,6 @@ function CatalogsSkeleton() {
             </div>
             <Skeleton h={24} w={96} />
           </div>
-          <Skeleton h={12} w="94%" mb={6} />
-          <Skeleton h={12} w="72%" />
           <div className="catalogs-card__meta">
             {Array.from({ length: 4 }, (__, row) => (
               <div key={row}>
@@ -275,6 +283,7 @@ export default function AdminCatalogsSection() {
   const [downloadingKind, setDownloadingKind] = useState(null);
   const [applyingKind, setApplyingKind] = useState(null);
   const [dialog, setDialog] = useState(null);
+  const returnFocusRef = useRef(null);
 
   const { toasts, push: pushToast, dismiss: dismissToast } = useAdminToasts();
   const busy = checkingKind !== null || downloadingKind !== null || applyingKind !== null;
@@ -341,6 +350,8 @@ export default function AdminCatalogsSection() {
       pushToast("error", `Файл превышает лимит ${formatAdminBytes(maxBytes)}.`);
       return;
     }
+    const active = document.activeElement;
+    returnFocusRef.current = active instanceof HTMLElement ? active : null;
     setCheckingKind(catalog.kind);
     try {
       const result = await validateAdminCatalog(catalog.kind, file);
@@ -356,6 +367,12 @@ export default function AdminCatalogsSection() {
         "error",
         adminErrorMessage(err, { fallback: "Не удалось проверить файл справочника." }),
       );
+      // После ошибки валидации модалка не открывается — возвращаем фокус на
+      // поле загрузки, когда оно снова станет активным.
+      window.requestAnimationFrame(() => {
+        const fallback = document.getElementById(`admin-catalog-${catalog.kind}`);
+        if (fallback && !fallback.disabled) fallback.focus();
+      });
     } finally {
       setCheckingKind(null);
     }
@@ -371,7 +388,10 @@ export default function AdminCatalogsSection() {
       const count = result?.report?.stats?.count ?? result?.catalog?.count ?? 0;
       setDialog(null);
       setRevision((value) => value + 1);
-      pushToast("success", `Справочник «${label}» обновлён: ${fmt.format(count)} записей.`);
+      pushToast(
+        "success",
+        `Справочник «${label}» обновлён: ${fmt.format(count)} ${pluralRu(count, ["запись", "записи", "записей"])}.`,
+      );
     } catch (err) {
       setDialog((prev) =>
         prev
@@ -388,22 +408,19 @@ export default function AdminCatalogsSection() {
 
   return (
     <section
-      className="catalogs-section"
-      aria-label="Управление справочниками паззлов и дебютов"
+      className="catalogs-section adm-panel db-catalogs-panel"
+      aria-labelledby="db-cat-title"
       aria-busy={loading}
     >
-      <div className="catalogs-toolbar">
-        <p>
-          Проверка и загрузка JSON без перезапуска сервера. Текущая версия
-          сохраняется в резервные копии.
-        </p>
+      <div className="adm-panel__head catalogs-head">
+        <h2 id="db-cat-title">Справочники вне БД</h2>
         <button
           type="button"
           className="admin-btn"
           onClick={() => setRevision((value) => value + 1)}
           disabled={loading || busy}
         >
-          Обновить
+          Обновить справочники
         </button>
       </div>
 
@@ -413,6 +430,11 @@ export default function AdminCatalogsSection() {
 
       {loading && catalogs.length === 0 ? (
         <CatalogsSkeleton />
+      ) : catalogs.length === 0 ? (
+        <div className="adm-empty-state" role="status">
+          <strong>Справочников нет</strong>
+          <span>Сервер не вернул список JSON-справочников.</span>
+        </div>
       ) : (
         <div className="catalogs-grid">
           {catalogs.map((catalog) => {
@@ -430,8 +452,6 @@ export default function AdminCatalogsSection() {
                     {status.label}
                   </span>
                 </div>
-
-                <p className="catalogs-card__hint">{catalog.hint}</p>
 
                 <dl className="catalogs-card__meta">
                   <div>
@@ -516,6 +536,7 @@ export default function AdminCatalogsSection() {
           busy={applyingKind !== null}
           onClose={() => setDialog(null)}
           onApply={applyDialog}
+          returnFocusRef={returnFocusRef}
         />
       )}
     </section>

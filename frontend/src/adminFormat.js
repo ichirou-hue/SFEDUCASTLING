@@ -46,6 +46,16 @@ export function formatAdminDateTime(value, { seconds = false } = {}) {
   return (seconds ? ADMIN_DATE_TIME_SECONDS : ADMIN_DATE_TIME).format(date);
 }
 
+/* Склонение существительного по числу: forms = [1, 2-4, 5+]. */
+export function pluralRu(count, forms) {
+  const value = Math.abs(Number(count) || 0);
+  const mod10 = value % 10;
+  const mod100 = value % 100;
+  if (mod10 === 1 && mod100 !== 11) return forms[0];
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return forms[1];
+  return forms[2];
+}
+
 /*
  * Текст ошибки запроса для админки. FastAPI при 422 присылает detail
  * массивом - наружу отдаём только строку, иначе в alert попадёт объект.

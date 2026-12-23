@@ -502,8 +502,7 @@
 }
 
 :root[data-theme="light"] .user-profile-kicker,
-:root[data-theme="light"] .training-kicker,
-:root[data-theme="light"] .admin-kicker {
+:root[data-theme="light"] .training-kicker {
   color: var(--lt-gold-strong);
 }
 

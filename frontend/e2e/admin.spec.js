@@ -574,6 +574,55 @@ test('users table splits platform Elo and external ratings with sorting', async 
   await expect.poll(rowIds).toEqual(['3', '1', '2']);
 });
 
+test('admin footer spans full width and page does not scroll body past the bottom', async ({ page }, testInfo) => {
+  await seedAdminSession(page);
+  await mockAdminApi(page);
+
+  await page.goto('/admin/database');
+  await expect(page.getByRole('heading', { name: 'Динамика за 30 дней' })).toBeVisible();
+
+  if (testInfo.project.name === 'desktop') {
+    const geometry = await page.evaluate(() => {
+      const footer = document.querySelector('.site-footer').getBoundingClientRect();
+      return {
+        innerWidth: window.innerWidth,
+        innerHeight: window.innerHeight,
+        footerLeft: footer.left,
+        footerRight: footer.right,
+        docHeight: document.documentElement.scrollHeight,
+      };
+    });
+    expect(geometry.docHeight).toBeLessThanOrEqual(geometry.innerHeight);
+    expect(Math.round(geometry.footerLeft)).toBe(0);
+    expect(Math.round(geometry.footerRight)).toBe(geometry.innerWidth);
+
+    // Прокрутка до самого низа и попытка крутить дальше не должна уводить body.
+    await page.evaluate(() => {
+      const admin = document.querySelector('.admin-page');
+      admin.scrollTop = admin.scrollHeight;
+    });
+    await page.mouse.move(geometry.innerWidth / 2, geometry.innerHeight / 2);
+    await page.mouse.wheel(0, 1200);
+    await page.waitForTimeout(200);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+    // На длинной вкладке «Пользователи» перед футером остаётся зазор.
+    await page.goto('/admin?user=2');
+    await expect(page.locator('.admin-detail-grid')).toBeVisible();
+    const gap = await page.evaluate(() => {
+      const detail = document.querySelector('.admin-detail-zone').getBoundingClientRect();
+      const footer = document.querySelector('.site-footer').getBoundingClientRect();
+      return footer.top - detail.bottom;
+    });
+    expect(gap).toBeGreaterThanOrEqual(18);
+  }
+
+  // Кнопка обновления одна и живёт в строке заголовка слотов сайта.
+  await page.goto('/admin/documents');
+  await expect(page.getByRole('button', { name: 'Обновить список' })).toHaveCount(1);
+  await expect(page.getByRole('region', { name: 'Документы на сайте (футер)' })).toBeVisible();
+});
+
 test('admin database period switch requests the chosen window', async ({ page }) => {
   await seedAdminSession(page);
   const api = await mockAdminApi(page);
@@ -594,8 +643,8 @@ test('database panel shows PostgreSQL stats and per-table sizes', async ({ page 
   await page.goto('/admin/database');
   const card = page.locator('.db-postgres');
   await expect(card).toBeVisible();
-  await expect(card).toContainText('Версия 16.4');
-  await expect(card).toContainText('база gigachess');
+  await expect(card).toContainText('gigachess');
+  await expect(card).toContainText('версия 16.4');
   await expect(card).toContainText('3 из 100');
   await expect(card).toContainText('512 КБ');
   await expect(card).toContainText('128 КБ');
@@ -632,7 +681,7 @@ test('catalogs live in database panel and validate JSON before applying', async 
   await puzzleInput.setInputFiles(validFile);
   const dialog = page.getByRole('alertdialog');
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText('Проверка пройдена: 2 записей.');
+  await expect(dialog).toContainText('Проверка пройдена: 2 записи.');
   await expect(dialog).toContainText('p1 · 800 · mate');
   expect(api.catalogApplies()).toBe(0);
 
@@ -710,6 +759,53 @@ test('replacing an uploaded site PDF asks for confirmation first', async ({ page
   expect(api.uploads()).toBe(1);
 });
 
+test('documents initial load error shows retryable warning instead of empty data', async ({ page }) => {
+  await seedAdminSession(page);
+  await mockAdminApi(page);
+  await page.route('**/api/admin/internal-documents', (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ detail: 'Сервис документов временно недоступен' }),
+    }),
+  );
+
+  await page.goto('/admin/documents');
+  const warning = page.locator('.admin-documents__warning');
+  await expect(warning).toBeVisible();
+  await expect(warning).toContainText('Сервис документов временно недоступен');
+  await expect(page.getByText('Библиотека не загружена')).toBeVisible();
+  await expect(page.locator('.admin-documents__site-card')).toHaveCount(3);
+  await expect(page.getByText('Документы сайта не загружены')).toHaveCount(0);
+  await expect(page.getByText('Документов пока нет')).toHaveCount(0);
+
+  await page.unroute('**/api/admin/internal-documents');
+  await warning.getByRole('button', { name: 'Повторить' }).click();
+  await expect(warning).toHaveCount(0);
+  await expect(page.getByText('Документов пока нет')).toBeVisible();
+
+  // Обратный частичный сбой обновления: кэшированные слоты остаются на месте.
+  await page.route('**/api/admin/site-documents', (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ detail: 'Слоты недоступны' }),
+    }),
+  );
+  await page.getByRole('button', { name: 'Обновить список' }).click();
+  await expect(page.locator('.admin-documents__warning')).toContainText('Слоты недоступны');
+  await expect(page.locator('.admin-documents__site-card')).toHaveCount(3);
+  await expect(page.getByText('Документов пока нет')).toBeVisible();
+  await expect(page.getByText('В библиотеке: 0 файлов')).toBeVisible();
+
+  // Первичная загрузка: библиотека успешна и пуста, слоты упали.
+  await page.reload();
+  await expect(page.locator('.admin-documents__warning')).toContainText('Слоты недоступны');
+  await expect(page.getByText('Документы сайта не загружены')).toBeVisible();
+  await expect(page.getByText('В библиотеке: 0 файлов')).toBeVisible();
+  await expect(page.getByText('Слотов на сайте: 3')).toHaveCount(0);
+});
+
 test('server log summary blocks show counts and filter by level', async ({ page }) => {
   await seedAdminSession(page);
   const api = await mockAdminApi(page);
@@ -751,7 +847,7 @@ test('server HTTP summary shows error classes, endpoints and filters search', as
   await expect(chips).toContainText('запросов: 6');
   await expect(chips).toContainText('4xx: 3');
   await expect(chips).toContainText('5xx: 2');
-  await expect(card).toContainText('И ещё 1 пар «код + эндпоинт».');
+  await expect(card).toContainText('И ещё 1 пара «код + эндпоинт».');
 
   const rows = card.locator('.logs-http__row');
   await expect(rows).toHaveCount(3);
@@ -771,6 +867,40 @@ test('server HTTP summary shows error classes, endpoints and filters search', as
   await topRow.click();
   await expect(topRow).toHaveAttribute('aria-pressed', 'false');
   await expect(searchInput).toHaveValue('');
+  await expect
+    .poll(() => api.requests.filter((item) => item.path === '/api/admin/logs/app').pop()?.query.q)
+    .toBeUndefined();
+});
+
+test('server log rows expand inline and empty search resets filters', async ({ page }) => {
+  await seedAdminSession(page);
+  const api = await mockAdminApi(page);
+  await page.route('**/api/admin/logs/app*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get('q') === 'zzzz') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ...appLogsFixture(), items: [] }),
+      });
+    }
+    return route.fallback();
+  });
+
+  await page.goto('/admin/logs');
+  const toggle = page.getByRole('button', { name: /^Раскрыть запись:/ }).first();
+  await toggle.click();
+  await expect(page.locator('.log-row.is-open')).toHaveCount(1);
+  await expect(page.locator('.detail-row')).toContainText('Traceback...');
+
+  const searchInput = page.locator('.logs-toolbar .logs-input');
+  await searchInput.fill('zzzz');
+  const empty = page.locator('.logs-empty');
+  await expect(empty).toContainText('По выбранным фильтрам записей нет');
+  await empty.getByRole('button', { name: 'Сбросить фильтры' }).click();
+  await expect(searchInput).toHaveValue('');
+  await expect(empty).toHaveCount(0);
+  await expect(page.locator('.log-row')).toHaveCount(1);
   await expect
     .poll(() => api.requests.filter((item) => item.path === '/api/admin/logs/app').pop()?.query.q)
     .toBeUndefined();

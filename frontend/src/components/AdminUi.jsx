@@ -2,9 +2,51 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 /*
- * Общие UI-элементы админки: карточки показателей, тосты и скелетоны.
- * Используются всеми тремя секциями (/admin, /admin/documents, /admin/analytics).
+ * Общие UI-элементы админки: заголовок раздела, сегмент-контрол,
+ * карточки показателей, тосты и скелетоны. Доступны всем секциям.
  */
+
+/* Шапка раздела: по центру заголовок, подзаголовок, пилюли состава и действия. */
+export function AdminPageHeading({ title, subtitle, pills = [], actions = null }) {
+  const visiblePills = (pills || []).filter(Boolean);
+  return (
+    <header className="admin-heading">
+      <h1>{title}</h1>
+      {subtitle && <p className="admin-heading__subtitle">{subtitle}</p>}
+      {visiblePills.length > 0 && (
+        <div className="admin-heading-pills">
+          {visiblePills.map((pill, index) => (
+            <span key={index} className="admin-heading-pill">{pill}</span>
+          ))}
+        </div>
+      )}
+      {actions && <div className="admin-heading-actions">{actions}</div>}
+    </header>
+  );
+}
+
+/* Сегмент-контрол для переключения периода/источника (единый для всех секций). */
+export function AdminSegment({ options, value, onChange, ariaLabel, disabled = false }) {
+  return (
+    <div className="admin-segment" role="group" aria-label={ariaLabel}>
+      {options.map((option) => {
+        const active = option.value === value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            className={`admin-segment__btn${active ? " admin-segment__btn--active" : ""}`}
+            aria-pressed={active}
+            disabled={disabled}
+            onClick={() => onChange(option.value)}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export function StatCard({ label, value, hint, lg = false, accent = false, action = null }) {
   const classes = [
@@ -94,12 +136,16 @@ export function AdminRing({ percent = 0, size = 112, stroke = 11, caption = "" }
  * как у PositionMenu (закрытие по клику вне), фокус остаётся на кнопке,
  * активная опция подсвечивается через aria-activedescendant.
  */
-export function AdminSelect({ value, onChange, options, ariaLabel = "" }) {
+export function AdminSelect({ value, onChange, options, ariaLabel = "", disabled = false }) {
   const reactId = useId();
+  const listboxId = `${reactId}-listbox`;
   const [open, setOpen] = useState(false);
+  const [openUp, setOpenUp] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const rootRef = useRef(null);
   const buttonRef = useRef(null);
+  const panelRef = useRef(null);
+  const optionRefs = useRef([]);
 
   const selectedIndex = options.findIndex((option) => option.value === value);
   const selectedLabel = selectedIndex >= 0 ? options[selectedIndex].label : "";
@@ -120,7 +166,31 @@ export function AdminSelect({ value, onChange, options, ariaLabel = "" }) {
     };
   }, [open]);
 
+  // Активная опция при клавиатурной навигации остаётся в видимой части
+  // прокручиваемого списка (в аудите событий опций бывает много).
+  useEffect(() => {
+    if (!open) return;
+    const panel = panelRef.current;
+    const node = optionRefs.current[activeIndex];
+    if (!panel || !node) return;
+    const panelRect = panel.getBoundingClientRect();
+    const nodeRect = node.getBoundingClientRect();
+    if (nodeRect.top < panelRect.top) {
+      panel.scrollTop -= panelRect.top - nodeRect.top + 6;
+    } else if (nodeRect.bottom > panelRect.bottom) {
+      panel.scrollTop += nodeRect.bottom - panelRect.bottom + 6;
+    }
+  }, [open, activeIndex]);
+
   const openMenu = () => {
+    if (disabled) return;
+    // Не хватает места под список у нижнего края окна - раскрываем вверх.
+    const rect = buttonRef.current?.getBoundingClientRect();
+    if (rect) {
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const spaceAbove = rect.top;
+      setOpenUp(spaceBelow < 340 && spaceAbove > spaceBelow);
+    }
     setActiveIndex(selectedIndex >= 0 ? selectedIndex : 0);
     setOpen(true);
   };
@@ -133,6 +203,7 @@ export function AdminSelect({ value, onChange, options, ariaLabel = "" }) {
   };
 
   const onKeyDown = (event) => {
+    if (disabled) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       if (!open) {
@@ -162,9 +233,15 @@ export function AdminSelect({ value, onChange, options, ariaLabel = "" }) {
     }
   };
 
+  const rootClassName = [
+    "admin-select",
+    open ? "admin-select--open" : "",
+    open && openUp ? "admin-select--up" : "",
+  ].filter(Boolean).join(" ");
+
   return (
     <div
-      className={`admin-select${open ? " admin-select--open" : ""}`}
+      className={rootClassName}
       ref={rootRef}
       onKeyDown={onKeyDown}
     >
@@ -172,9 +249,14 @@ export function AdminSelect({ value, onChange, options, ariaLabel = "" }) {
         type="button"
         ref={buttonRef}
         className="admin-select__button"
+        role="combobox"
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-controls={open ? listboxId : undefined}
+        aria-activedescendant={open ? `${reactId}-${activeIndex}` : undefined}
         aria-label={ariaLabel}
+        title={ariaLabel || undefined}
+        disabled={disabled}
         onClick={() => (open ? setOpen(false) : openMenu())}
       >
         <span className="admin-select__value">{selectedLabel}</span>
@@ -196,15 +278,17 @@ export function AdminSelect({ value, onChange, options, ariaLabel = "" }) {
       {open && (
         <div
           className="admin-select__panel"
+          id={listboxId}
           role="listbox"
           aria-label={ariaLabel}
-          aria-activedescendant={`${reactId}-${activeIndex}`}
+          ref={panelRef}
         >
           {options.map((option, index) => (
             <button
               key={option.value}
               type="button"
               id={`${reactId}-${index}`}
+              ref={(node) => { optionRefs.current[index] = node; }}
               role="option"
               aria-selected={option.value === value}
               className={[

@@ -8,7 +8,7 @@ import {
   fetchAdminUserChat,
 } from "../api.js";
 import { adminErrorMessage, adminNumberFormat, formatAdminDateTime } from "../adminFormat.js";
-import { AdminToastStack, Skeleton, StatCard, useAdminToasts } from "./AdminUi.jsx";
+import { AdminPageHeading, AdminToastStack, Skeleton, StatCard, useAdminToasts } from "./AdminUi.jsx";
 import "./AdminChatsPanel.css";
 
 /*
@@ -297,35 +297,28 @@ export default function AdminChatsPanel() {
   const title = targetIsGuest
     ? "Анонимные чаты"
     : activeUser?.login || (selectedUserId != null ? `Пользователь #${selectedUserId}` : "");
+  const anonymousMeta = `Гости и удалённые${
+    anonymous.last_message_at ? ` · ${formatAdminDateTime(anonymous.last_message_at)}` : ""
+  }`;
+
+  const headingPills = !usersLoading && summaryPills
+    ? [
+        `Пользователей с историей: ${fmt.format(summaryPills.users)}`,
+        `Сообщений: ${fmt.format(summaryPills.messages)}`,
+        `Анонимных: ${fmt.format(summaryPills.anonymous)}`,
+      ]
+    : [];
 
   return (
     <>
-      <section className="admin-heading">
-        <h1>Чаты с ИИ</h1>
-        {!usersLoading && summaryPills && (
-          <div className="admin-heading-pills">
-            <span className="admin-heading-pill">
-              Пользователей с историей: {fmt.format(summaryPills.users)}
-            </span>
-            <span className="admin-heading-pill">
-              Сообщений: {fmt.format(summaryPills.messages)}
-            </span>
-            <span className="admin-heading-pill">
-              Анонимных: {fmt.format(summaryPills.anonymous)}
-            </span>
-          </div>
-        )}
-      </section>
+      <AdminPageHeading title="Чаты с ИИ" pills={headingPills} />
 
       <AdminToastStack toasts={toasts} dismiss={dismissToast} />
 
       <div className="chats-layout">
         <aside className="admin-card chats-users" aria-label="Пользователи с историей чата">
           <div className="chats-users__head">
-            <div>
-              <h2>Кому писали</h2>
-              <span className="chats-users__hint">Логин и время последнего сообщения</span>
-            </div>
+            <h2>Кому писали</h2>
             <button
               type="button"
               className="chats-link-btn"
@@ -376,7 +369,10 @@ export default function AdminChatsPanel() {
                           </span>
                           <span className="chats-user__main">
                             <strong className="chats-user__login">{item.login}</strong>
-                            <span className="chats-user__meta">
+                            <span
+                              className="chats-user__meta"
+                              title={formatAdminDateTime(item.last_message_at)}
+                            >
                               {formatAdminDateTime(item.last_message_at)}
                             </span>
                           </span>
@@ -405,11 +401,8 @@ export default function AdminChatsPanel() {
                   </span>
                   <span className="chats-user__main">
                     <strong className="chats-user__login">Анонимные</strong>
-                    <span className="chats-user__meta">
-                      Гости и удалённые
-                      {anonymous.last_message_at
-                        ? ` · ${formatAdminDateTime(anonymous.last_message_at)}`
-                        : ""}
+                    <span className="chats-user__meta" title={anonymousMeta}>
+                      {anonymousMeta}
                     </span>
                   </span>
                   <span className="chats-user__count" title="Сообщений без аккаунта">
@@ -436,11 +429,6 @@ export default function AdminChatsPanel() {
                   </span>
                   <div>
                     <h2>{title}</h2>
-                    <p className="admin-muted">
-                      {targetIsGuest
-                        ? "Гости и удалённые аккаунты: сообщения без привязки к пользователю."
-                        : `${activeUser?.is_admin || activeUser?.role === "admin" ? "Администратор" : "Ученик"} · история переписки с ИИ-ассистентом`}
-                    </p>
                   </div>
                 </div>
 

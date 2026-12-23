@@ -1,14 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { fetchAdminAppLogs, fetchAdminAuditLogs } from "../api.js";
-import { adminErrorMessage, adminNumberFormat, formatAdminDateTime } from "../adminFormat.js";
-import { Skeleton } from "./AdminUi.jsx";
+import { adminErrorMessage, adminNumberFormat, formatAdminDateTime, pluralRu } from "../adminFormat.js";
+import { AdminSegment, AdminSelect, Skeleton } from "./AdminUi.jsx";
 import "./AdminLogsPanel.css";
 
 const PERIODS = [
-  { days: 1, label: "24 часа" },
-  { days: 7, label: "7 дней" },
-  { days: 30, label: "30 дней" },
+  { value: 1, label: "24 часа" },
+  { value: 7, label: "7 дней" },
+  { value: 30, label: "30 дней" },
 ];
 
 const SERVER_LEVELS = [
@@ -19,7 +19,7 @@ const SERVER_LEVELS = [
   { value: "CRITICAL", label: "CRITICAL и выше" },
 ];
 
-// Блоки сводки над журналом сервера; level=null - «Всего» (сброс фильтра).
+// Компактные чипы сводки над журналом сервера; level=null - «Всего».
 const SUMMARY_BLOCKS = [
   { key: "total", label: "Всего", level: null, tone: "total" },
   { key: "INFO", label: "INFO", level: "INFO", tone: "info" },
@@ -55,57 +55,42 @@ function useDebouncedValue(value, delay = 350) {
 
 function Periods({ days, onChange, disabled }) {
   return (
-    <div className="logs-segment" role="group" aria-label="Период">
-      {PERIODS.map((option) => (
-        <button
-          key={option.days}
-          type="button"
-          className={`logs-segment__btn${days === option.days ? " logs-segment__btn--active" : ""}`}
-          aria-pressed={days === option.days}
-          disabled={disabled}
-          onClick={() => onChange(option.days)}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
+    <AdminSegment
+      ariaLabel="Период"
+      value={days}
+      onChange={onChange}
+      disabled={disabled}
+      options={PERIODS}
+    />
   );
 }
 
 function SelectField({ label, value, onChange, options, disabled }) {
   return (
-    <label className="logs-field">
-      <span>{label}</span>
-      <select
-        className="logs-select"
+    <div className="logs-field">
+      <AdminSelect
         value={value || ""}
+        onChange={(next) => onChange(next || null)}
+        options={options}
+        ariaLabel={label}
         disabled={disabled}
-        onChange={(event) => onChange(event.target.value || null)}
-      >
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-    </label>
+      />
+    </div>
   );
 }
 
 function SearchField({ value, onChange, placeholder, label = "Поиск", disabled }) {
   return (
-    <label className="logs-field logs-field--search">
-      <span>{label}</span>
-      <input
-        type="search"
-        className="logs-input"
-        value={value}
-        maxLength={200}
-        disabled={disabled}
-        placeholder={placeholder}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </label>
+    <input
+      type="search"
+      className="admin-search logs-input"
+      value={value}
+      maxLength={200}
+      disabled={disabled}
+      placeholder={placeholder}
+      aria-label={label}
+      onChange={(event) => onChange(event.target.value)}
+    />
   );
 }
 
@@ -118,7 +103,7 @@ function Pagination({ pagination, loading, onPrev, onNext }) {
   const page = Math.floor(offset / limit) + 1;
   const pages = Math.max(1, Math.ceil(total / limit));
   return (
-    <div className="logs-pagination">
+    <nav className="adm-pagination logs-pagination" aria-label="Страницы журнала">
       <button
         type="button"
         className="admin-btn"
@@ -138,7 +123,7 @@ function Pagination({ pagination, loading, onPrev, onNext }) {
       >
         Далее
       </button>
-    </div>
+    </nav>
   );
 }
 
@@ -147,9 +132,10 @@ function LogsSkeleton() {
     <div className="logs-skeleton" aria-hidden="true">
       {Array.from({ length: 6 }, (_, index) => (
         <div key={index} className="logs-skeleton__row">
-          <Skeleton h={14} w="16%" />
-          <Skeleton h={20} w="10%" />
-          <Skeleton h={14} w="44%" />
+          <Skeleton h={11} w="110px" />
+          <Skeleton h={16} w="54px" />
+          <Skeleton h={11} w="130px" />
+          <Skeleton h={11} w="62%" />
         </div>
       ))}
     </div>
@@ -157,7 +143,7 @@ function LogsSkeleton() {
 }
 
 function MetaList({ children }) {
-  return <dl className="logs-meta">{children}</dl>;
+  return <dl className="adm-meta-grid logs-meta">{children}</dl>;
 }
 
 function MetaItem({ label, children }) {
@@ -207,7 +193,7 @@ function LogsSourceTabs({ source, onChange }) {
   };
 
   return (
-    <div className="logs-source" role="tablist" aria-label="Источник логов" onKeyDown={onKeyDown}>
+    <div className="adm-source-tabs logs-source" role="tablist" aria-label="Источник логов" onKeyDown={onKeyDown}>
       {SOURCES.map((item) => {
         const selected = source === item.key;
         return (
@@ -220,7 +206,7 @@ function LogsSourceTabs({ source, onChange }) {
             aria-selected={selected}
             aria-controls={`logs-panel-${item.key}`}
             tabIndex={selected ? 0 : -1}
-            className={`logs-source__btn${selected ? " logs-source__btn--active" : ""}`}
+            className={`adm-source-tab${selected ? " is-active" : ""}`}
             onClick={() => onChange(item.key)}
           >
             {item.label}
@@ -231,13 +217,13 @@ function LogsSourceTabs({ source, onChange }) {
   );
 }
 
-/* Блоки «сколько каких записей» за период + поиск (сводка с бэкенда).
- * Клик по уровню применяет фильтр «уровень и выше», повторный - сбрасывает. */
+/* Компактные чипы «сколько каких записей» за период. Клик по уровню
+ * применяет фильтр «уровень и выше», повторный - сбрасывает. */
 function LogsSummary({ summary, level, onLevel }) {
   if (!summary || !summary.by_level) return null;
   const byLevel = summary.by_level || {};
   return (
-    <div className="logs-summary" role="group" aria-label="Количество записей по уровням">
+    <div className="logs-summary adm-level-chips" role="group" aria-label="Количество записей по уровням">
       {SUMMARY_BLOCKS.map((item) => {
         const count = item.level === null ? summary.total : byLevel[item.level];
         const active = item.level === null ? !level : level === item.level;
@@ -245,16 +231,47 @@ function LogsSummary({ summary, level, onLevel }) {
           <button
             key={item.key}
             type="button"
-            className={`logs-summary__card logs-summary__card--${item.tone}${active ? " logs-summary__card--active" : ""}`}
+            className={`logs-summary__card logs-summary__card--${item.tone} adm-level-chip adm-level-chip--${item.tone}${active ? " is-active" : ""}`}
             aria-pressed={active}
             title={item.level === null ? "Показать все уровни" : `Фильтр: ${item.label} и выше`}
             onClick={() => onLevel(item.level !== null && level === item.level ? null : item.level)}
           >
             <span className="logs-summary__label">{item.label}</span>
-            <strong className="logs-summary__value">{fmt.format(Number(count || 0))}</strong>
+            <b className="logs-summary__value">{fmt.format(Number(count || 0))}</b>
           </button>
         );
       })}
+    </div>
+  );
+}
+
+function ActiveChips({ items, onClearAll }) {
+  if (items.length === 0) {
+    return (
+      <div className="adm-chips" role="group" aria-label="Активные фильтры">
+        <span className="adm-chips__label">Активные фильтры</span>
+        <span className="adm-chips__none">не выбраны</span>
+      </div>
+    );
+  }
+  return (
+    <div className="adm-chips" role="group" aria-label="Активные фильтры">
+      <span className="adm-chips__label">Активные фильтры</span>
+      {items.map((item) => (
+        <button
+          key={item.key}
+          type="button"
+          className="adm-chip adm-chip--active"
+          title="Снять фильтр"
+          onClick={item.onClear}
+        >
+          <span>{item.text}</span>
+          <span className="adm-chip__x" aria-hidden="true">×</span>
+        </button>
+      ))}
+      <button type="button" className="adm-link-btn" onClick={onClearAll}>
+        Сбросить все
+      </button>
     </div>
   );
 }
@@ -266,21 +283,38 @@ function LogsHttpSummary({ http, query, onSearch, loading }) {
   const byClass = http.by_class || {};
   const fourXx = Number(byClass["4xx"] || 0);
   const fiveXx = Number(byClass["5xx"] || 0);
+  const requests = Number(http.requests || 0);
+  const okCount = Math.max(0, requests - fourXx - fiveXx);
   const endpoints = http.endpoints || [];
   const pairs = Number(http.pairs ?? endpoints.length);
   return (
-    <article className="logs-http" aria-label="HTTP-запросы и ошибки за период" aria-busy={loading}>
+    <section className="adm-panel logs-http" aria-label="HTTP-запросы и ошибки за период" aria-busy={loading}>
       <div className="logs-http__head">
-        <div>
-          <h2>HTTP-запросы и ошибки</h2>
-          <p>Коды ответов из access-лога за период. Клик по строке ищет эндпоинт в журнале.</p>
-        </div>
+        <h2>HTTP-запросы и ошибки</h2>
         <div className="logs-http__chips">
-          <span className="logs-http__chip">запросов: {fmt.format(http.requests || 0)}</span>
+          <span className="logs-http__chip">запросов: {fmt.format(requests)}</span>
           <span className="logs-http__chip logs-http__chip--4xx">4xx: {fmt.format(fourXx)}</span>
           <span className="logs-http__chip logs-http__chip--5xx">5xx: {fmt.format(fiveXx)}</span>
         </div>
       </div>
+
+      {requests > 0 && (
+        <div
+          className="logs-http__bar"
+          role="img"
+          aria-label={`Запросов ${requests}: без ошибок ${okCount}, 4xx ${fourXx}, 5xx ${fiveXx}`}
+        >
+          {okCount > 0 && (
+            <span className="logs-http__bar-seg logs-http__bar-seg--ok" style={{ flexGrow: okCount }} />
+          )}
+          {fourXx > 0 && (
+            <span className="logs-http__bar-seg logs-http__bar-seg--4xx" style={{ flexGrow: fourXx }} />
+          )}
+          {fiveXx > 0 && (
+            <span className="logs-http__bar-seg logs-http__bar-seg--5xx" style={{ flexGrow: fiveXx }} />
+          )}
+        </div>
+      )}
 
       {endpoints.length === 0 ? (
         <p className="logs-http__ok">За период ошибок 4xx и 5xx не было.</p>
@@ -312,59 +346,151 @@ function LogsHttpSummary({ http, query, onSearch, loading }) {
           </ul>
           {pairs > endpoints.length && (
             <p className="logs-http__more">
-              И ещё {fmt.format(pairs - endpoints.length)} пар «код + эндпоинт».
+              И ещё {fmt.format(pairs - endpoints.length)}{" "}
+              {pluralRu(pairs - endpoints.length, ["пара", "пары", "пар"])} «код + эндпоинт».
             </p>
           )}
         </>
       )}
-    </article>
+    </section>
+  );
+}
+
+function LogsSummarySkeleton() {
+  return (
+    <div className="adm-level-chips logs-skeleton-chips" aria-hidden="true">
+      {Array.from({ length: 5 }, (_, index) => (
+        <Skeleton key={index} h={24} w={76} />
+      ))}
+    </div>
+  );
+}
+
+function LogsHttpSkeleton() {
+  return (
+    <section className="adm-panel logs-http logs-http--skeleton" aria-hidden="true">
+      <div className="logs-http__head">
+        <Skeleton h={14} w="32%" />
+        <Skeleton h={18} w="160px" />
+      </div>
+      <Skeleton h={6} w="100%" />
+      <Skeleton h={30} w="100%" />
+      <Skeleton h={30} w="100%" />
+    </section>
   );
 }
 
 function ServerLogs({ data, loading, error, days, level, query, expanded, setExpanded, onDays, onLevel, onQuery, onRefresh, onPrev, onNext }) {
+  const [httpOpen, setHttpOpen] = useState(true);
   const items = data?.items || [];
   const pagination = data?.pagination;
+  const http = data?.summary?.http;
+  const showHttp = Boolean(http && Number(http.requests || 0) > 0);
+  const hasFilters = Boolean(level) || query.trim() !== "";
+  const filterChips = [];
+  if (level) {
+    const label = SERVER_LEVELS.find((option) => option.value === level)?.label || level;
+    filterChips.push({ key: "level", text: `Уровень: ${label}`, onClear: () => onLevel(null) });
+  }
+  if (query.trim()) {
+    const trimmed = query.trim();
+    filterChips.push({
+      key: "query",
+      text: `Поиск: ${trimmed.length > 34 ? `${trimmed.slice(0, 34)}…` : trimmed}`,
+      onClear: () => onQuery(""),
+    });
+  }
   return (
     <>
-      <LogsSummary summary={data?.summary} level={level} onLevel={onLevel} />
-      <LogsHttpSummary
-        http={data?.summary?.http}
-        query={query}
-        onSearch={onQuery}
-        loading={loading}
-      />
-      <div className="logs-toolbar">
-        <Periods days={days} onChange={onDays} />
-        <SelectField
-          label="Уровень"
-          value={level}
-          onChange={onLevel}
-          options={SERVER_LEVELS}
+      <section className="adm-panel logs-band" aria-label="Управление журналом сервера">
+        <div className="logs-toolbar">
+          <Periods days={days} onChange={onDays} />
+          <SelectField
+            label="Уровень"
+            value={level}
+            onChange={onLevel}
+            options={SERVER_LEVELS}
+          />
+          <SearchField
+            value={query}
+            onChange={onQuery}
+            placeholder="Текст сообщения, логгер или эндпоинт"
+          />
+          <button type="button" className="admin-btn" onClick={onRefresh} disabled={loading}>
+            Обновить
+          </button>
+        </div>
+        <div className="logs-band__row">
+          {loading && !data ? (
+            <LogsSummarySkeleton />
+          ) : (
+            <LogsSummary summary={data?.summary} level={level} onLevel={onLevel} />
+          )}
+          {showHttp && (
+            <button
+              type="button"
+              className="logs-http-toggle"
+              aria-expanded={httpOpen}
+              aria-controls={httpOpen ? "logs-http-panel" : undefined}
+              title="HTTP-сводка за период"
+              onClick={() => setHttpOpen((value) => !value)}
+            >
+              <span className="logs-http-toggle__title">HTTP</span>
+              <span className="logs-http-toggle__meta">
+                {fmt.format(Number(http.requests || 0))} запросов · 4xx{" "}
+                {fmt.format(Number(http.by_class?.["4xx"] || 0))} · 5xx{" "}
+                {fmt.format(Number(http.by_class?.["5xx"] || 0))}
+              </span>
+              <svg
+                className="logs-http-toggle__chev"
+                width="10"
+                height="6"
+                viewBox="0 0 10 6"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M1 1l4 4 4-4" />
+              </svg>
+            </button>
+          )}
+        </div>
+        <ActiveChips
+          items={filterChips}
+          onClearAll={() => {
+            onLevel(null);
+            onQuery("");
+          }}
         />
-        <SearchField
-          value={query}
-          onChange={onQuery}
-          placeholder="Текст сообщения или имя логгера"
-        />
-        <button type="button" className="admin-btn" onClick={onRefresh} disabled={loading}>
-          Обновить
-        </button>
-      </div>
+      </section>
+
+      {httpOpen && (loading && !data ? (
+        <div id="logs-http-panel">
+          <LogsHttpSkeleton />
+        </div>
+      ) : showHttp ? (
+        <div id="logs-http-panel">
+          <LogsHttpSummary
+            http={http}
+            query={query}
+            onSearch={onQuery}
+            loading={loading}
+          />
+        </div>
+      ) : null)}
 
       {error && <div role="alert" className="admin-warning">{error}</div>}
 
-      <article className="logs-card" aria-busy={loading}>
-        <div className="logs-card__heading">
-          <div>
-            <h2>Журнал сервера</h2>
-            <p>
-              Вывод приложения и uvicorn. Файл ротируется автоматически; показываются
-              записи выбранного периода, новые сверху.
-            </p>
-          </div>
+      <section className="adm-panel logs-card journal-panel" aria-busy={loading}>
+        <div className="adm-panel__head">
+          <h2>Журнал сервера</h2>
           {data && (
-            <span className="logs-count">
-              {fmt.format(pagination?.total || 0)} записей
+            <span className="adm-meta">
+              {fmt.format(pagination?.total || 0)}{" "}
+              {pluralRu(pagination?.total || 0, ["запись", "записи", "записей"])}
             </span>
           )}
         </div>
@@ -372,51 +498,113 @@ function ServerLogs({ data, loading, error, days, level, query, expanded, setExp
         {loading && !data ? (
           <LogsSkeleton />
         ) : items.length === 0 ? (
-          <p className="logs-empty">
-            {data && data.available === false
-              ? "Файл журнала ещё не создан: сервер пока не записал ни одной записи."
-              : "За выбранный период записей нет."}
-          </p>
+          <div className="logs-empty adm-empty-state" role="status">
+            <strong>
+              {!data
+                ? "Журнал сервера не загружен"
+                : data.available === false
+                  ? "Файл журнала ещё не создан"
+                  : hasFilters
+                    ? "По выбранным фильтрам записей нет"
+                    : "За выбранный период записей нет"}
+            </strong>
+            <span>
+              {!data
+                ? "Попробуйте обновить страницу."
+                : data.available === false
+                  ? "Сервер пока не записал ни одной записи."
+                  : hasFilters
+                    ? "Измените запрос, уровень фильтрации или сбросьте фильтры."
+                    : "Проверьте период и уровень фильтрации или обновите данные."}
+            </span>
+            {data && data.available !== false && hasFilters && (
+              <button
+                type="button"
+                className="admin-btn"
+                onClick={() => {
+                  onLevel(null);
+                  onQuery("");
+                }}
+              >
+                Сбросить фильтры
+              </button>
+            )}
+          </div>
         ) : (
-          <ul className="logs-list">
-            {items.map((item, index) => {
-              const key = `${item.created_at}-${item.level}-${item.logger}-${index}`;
-              const isExpanded = expanded === key;
-              const levelClass = String(item.level || "INFO").toLowerCase();
-              return (
-                <li key={key} className={`logs-row logs-row--${levelClass}`}>
-                  <button
-                    type="button"
-                    className="logs-row__summary"
-                    aria-expanded={isExpanded}
-                    onClick={() => setExpanded(isExpanded ? null : key)}
-                  >
-                    <time className="logs-row__time" dateTime={item.created_at}>
-                      {formatDate(item.created_at)}
-                    </time>
-                    <span className={`logs-level logs-level--${levelClass}`}>{item.level}</span>
-                    <span className="logs-row__source">{item.logger}</span>
-                    <span className="logs-row__message">{item.message || "—"}</span>
-                    <span className="logs-row__chevron" aria-hidden="true">
-                      {isExpanded ? "▴" : "▾"}
-                    </span>
-                  </button>
-                  {isExpanded && (
-                    <div className="logs-row__details">
-                      <pre className="logs-row__full">
-                        {item.details ? `${item.message}\n${item.details}` : item.message}
-                      </pre>
-                      <MetaList>
-                        <MetaItem label="Время">{formatDate(item.created_at)}</MetaItem>
-                        <MetaItem label="Уровень">{item.level}</MetaItem>
-                        <MetaItem label="Логгер">{item.logger}</MetaItem>
-                      </MetaList>
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+          <div className="adm-tbl-scroll">
+            <table className="adm-table log-tbl">
+              <thead>
+                <tr>
+                  <th scope="col">Время</th>
+                  <th scope="col">Уровень</th>
+                  <th scope="col">Источник</th>
+                  <th scope="col">Сообщение</th>
+                  <th scope="col"><span className="admin-sr-only">Раскрыть</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((item, index) => {
+                  const key = `${item.created_at}-${item.level}-${item.logger}-${index}`;
+                  const isExpanded = expanded === key;
+                  const levelClass = String(item.level || "INFO").toLowerCase();
+                  const detailId = `server-log-detail-${index}`;
+                  return (
+                    <Fragment key={key}>
+                      <tr className={`log-row log-row--${levelClass}${isExpanded ? " is-open" : ""}`}>
+                        <td className="adm-cell-time">
+                          <time dateTime={item.created_at}>{formatDate(item.created_at)}</time>
+                        </td>
+                        <td>
+                          <span className={`adm-lvl adm-lvl--${levelClass}`}>{item.level}</span>
+                        </td>
+                        <td>
+                          <code className="log-source" title={item.logger}>{item.logger}</code>
+                        </td>
+                        <td className="log-c-msg">
+                          <span className="adm-cell-msg" title={item.message || ""}>{item.message || "—"}</span>
+                        </td>
+                        <td className="log-c-chev">
+                          <button
+                            type="button"
+                            className="adm-row-toggle"
+                            aria-expanded={isExpanded}
+                            aria-controls={isExpanded ? detailId : undefined}
+                            aria-label={`${isExpanded ? "Свернуть" : "Раскрыть"} запись: ${item.level} — ${item.message || "без сообщения"}`}
+                            onClick={() => setExpanded(isExpanded ? null : key)}
+                          >
+                            <svg width="12" height="8" viewBox="0 0 12 8" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M1 1.5 6 6.5l5-5" /></svg>
+                          </button>
+                        </td>
+                      </tr>
+                      {isExpanded && (
+                        <tr id={detailId} className="detail-row">
+                          <td colSpan={5}>
+                            <div className="adm-log-detail">
+                              <div className="adm-log-detail__main">
+                                <p className="adm-log-fullmsg">{item.message || "—"}</p>
+                                {item.details ? (
+                                  <pre className="adm-detail-code" tabIndex={0}>{item.details}</pre>
+                                ) : (
+                                  <p className="adm-nodetails">
+                                    Дополнительных данных и traceback у записи нет.
+                                  </p>
+                                )}
+                              </div>
+                              <MetaList>
+                                <MetaItem label="Время">{formatDate(item.created_at)}</MetaItem>
+                                <MetaItem label="Уровень">{item.level}</MetaItem>
+                                <MetaItem label="Логгер"><code>{item.logger}</code></MetaItem>
+                              </MetaList>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
 
         <Pagination
@@ -425,8 +613,8 @@ function ServerLogs({ data, loading, error, days, level, query, expanded, setExp
           onPrev={() => onPrev(SERVER_PAGE_SIZE)}
           onNext={() => onNext(SERVER_PAGE_SIZE)}
         />
-      </article>
-      <span className="logs-sr-only" aria-live="polite">
+      </section>
+      <span className="admin-sr-only" aria-live="polite">
         {loading ? "Загрузка журнала" : `Загружено записей: ${items.length}`}
       </span>
     </>
@@ -452,46 +640,70 @@ function AuditLogs({ data, loading, error, days, category, eventType, query, exp
     ];
   }, [data, category]);
 
+  const hasFilters = Boolean(category || eventType) || query.trim() !== "";
+  const filterChips = [];
+  if (category) {
+    const label = categories.find((item) => item.value === category)?.label || category;
+    filterChips.push({ key: "category", text: `Категория: ${label}`, onClear: () => onCategory(null) });
+  }
+  if (eventType) {
+    const label = eventTypes.find((item) => item.value === eventType)?.label || eventType;
+    filterChips.push({ key: "event", text: `Событие: ${label}`, onClear: () => onEventType(null) });
+  }
+  if (query.trim()) {
+    const trimmed = query.trim();
+    filterChips.push({
+      key: "query",
+      text: `Поиск: ${trimmed.length > 34 ? `${trimmed.slice(0, 34)}…` : trimmed}`,
+      onClear: () => onQuery(""),
+    });
+  }
+
   return (
     <>
-      <div className="logs-toolbar">
-        <Periods days={days} onChange={onDays} />
-        <SelectField
-          label="Категория"
-          value={category}
-          onChange={onCategory}
-          options={categories}
+      <section className="adm-panel logs-band logs-band--audit" aria-label="Управление журналом действий">
+        <div className="logs-toolbar">
+          <Periods days={days} onChange={onDays} />
+          <SelectField
+            label="Категория"
+            value={category}
+            onChange={onCategory}
+            options={categories}
+          />
+          <SelectField
+            label="Событие"
+            value={eventType}
+            onChange={onEventType}
+            options={eventTypes}
+          />
+          <SearchField
+            value={query}
+            onChange={onQuery}
+            placeholder="Логин, текст события, тип"
+          />
+          <button type="button" className="admin-btn" onClick={onRefresh} disabled={loading}>
+            Обновить
+          </button>
+        </div>
+        <ActiveChips
+          items={filterChips}
+          onClearAll={() => {
+            onCategory(null);
+            onEventType(null);
+            onQuery("");
+          }}
         />
-        <SelectField
-          label="Событие"
-          value={eventType}
-          onChange={onEventType}
-          options={eventTypes}
-        />
-        <SearchField
-          value={query}
-          onChange={onQuery}
-          placeholder="Логин, текст события, тип"
-        />
-        <button type="button" className="admin-btn" onClick={onRefresh} disabled={loading}>
-          Обновить
-        </button>
-      </div>
+      </section>
 
       {error && <div role="alert" className="admin-warning">{error}</div>}
 
-      <article className="logs-card" aria-busy={loading}>
-        <div className="logs-card__heading">
-          <div>
-            <h2>Действия пользователей</h2>
-            <p>
-              Входы и регистрация, изменения профиля и админские действия. Старые
-              записи удаляются по сроку хранения.
-            </p>
-          </div>
+      <section className="adm-panel logs-card" aria-busy={loading}>
+        <div className="adm-panel__head">
+          <h2>Действия пользователей</h2>
           {data && (
-            <span className="logs-count">
-              {fmt.format(pagination?.total || 0)} событий
+            <span className="adm-meta">
+              {fmt.format(pagination?.total || 0)}{" "}
+              {pluralRu(pagination?.total || 0, ["событие", "события", "событий"])}
             </span>
           )}
         </div>
@@ -499,60 +711,137 @@ function AuditLogs({ data, loading, error, days, category, eventType, query, exp
         {loading && !data ? (
           <LogsSkeleton />
         ) : items.length === 0 ? (
-          <p className="logs-empty">
-            {category || eventType || query
-              ? "По выбранным фильтрам событий нет."
-              : "За выбранный период событий не зарегистрировано."}
-          </p>
+          <div className="logs-empty adm-empty-state" role="status">
+            <strong>
+              {!data
+                ? "Журнал действий не загружен"
+                : hasFilters
+                  ? "По выбранным фильтрам событий нет"
+                  : "За выбранный период событий не зарегистрировано"}
+            </strong>
+            <span>
+              {!data
+                ? "Попробуйте обновить страницу."
+                : hasFilters
+                  ? "Снимите категорию, событие или измените запрос."
+                  : "Попробуйте выбрать период пошире или обновите данные."}
+            </span>
+            {data && hasFilters && (
+              <button
+                type="button"
+                className="admin-btn"
+                onClick={() => {
+                  onCategory(null);
+                  onEventType(null);
+                  onQuery("");
+                }}
+              >
+                Сбросить фильтры
+              </button>
+            )}
+          </div>
         ) : (
-          <ul className="logs-list">
-            {items.map((item) => {
-              const isExpanded = expanded === item.id;
-              const metaEntries = Object.entries(item.meta || {});
-              return (
-                <li key={item.id} className="logs-row logs-row--audit">
-                  <button
-                    type="button"
-                    className="logs-row__summary"
-                    aria-expanded={isExpanded}
-                    onClick={() => setExpanded(isExpanded ? null : item.id)}
-                  >
-                    <time className="logs-row__time" dateTime={item.created_at}>
-                      {formatDate(item.created_at)}
-                    </time>
-                    <span className="logs-badge logs-badge--category">{item.category_label}</span>
-                    <span className="logs-badge logs-badge--event">{item.event_label}</span>
-                    <span className="logs-row__message">{item.summary}</span>
-                    <span className="logs-row__chevron" aria-hidden="true">
-                      {isExpanded ? "▴" : "▾"}
-                    </span>
-                  </button>
-                  {isExpanded && (
-                    <div className="logs-row__details">
-                      <MetaList>
-                        <MetaItem label="Время">{formatDate(item.created_at)}</MetaItem>
-                        <MetaItem label="Событие">
-                          {item.event_label} <code>{item.event_type}</code>
-                        </MetaItem>
-                        <MetaItem label="Автор">
-                          <UserRef userId={item.actor_user_id} login={item.actor_login} />
-                        </MetaItem>
-                        <MetaItem label="Цель">
-                          <UserRef userId={item.target_user_id} login={item.target_login} />
-                        </MetaItem>
-                        <MetaItem label="Описание">{item.summary}</MetaItem>
-                        {metaEntries.map(([key, value]) => (
-                          <MetaItem key={key} label={key}>
-                            {formatMetaValue(value)}
-                          </MetaItem>
-                        ))}
-                      </MetaList>
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+          <div className="adm-tbl-scroll">
+            <table className="adm-table log-tbl audit-tbl">
+              <thead>
+                <tr>
+                  <th scope="col">Время</th>
+                  <th scope="col">Категория</th>
+                  <th scope="col">Событие</th>
+                  <th scope="col">Сообщение</th>
+                  <th scope="col">Автор → Цель</th>
+                  <th scope="col"><span className="admin-sr-only">Раскрыть</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((item) => {
+                  const isExpanded = expanded === item.id;
+                  const metaEntries = Object.entries(item.meta || {});
+                  const detailId = `audit-log-detail-${item.id}`;
+                  return (
+                    <Fragment key={item.id}>
+                      <tr className={`log-row log-row--audit${isExpanded ? " is-open" : ""}`}>
+                        <td className="adm-cell-time">
+                          <time dateTime={item.created_at}>{formatDate(item.created_at)}</time>
+                        </td>
+                        <td>
+                          <span className="adm-tag">{item.category_label}</span>
+                        </td>
+                        <td>
+                          <span className="adm-tag adm-tag--gold">{item.event_label}</span>
+                        </td>
+                        <td className="log-c-msg">
+                          <span className="adm-cell-msg adm-cell-msg--wrap" title={item.summary}>
+                            {item.summary}
+                          </span>
+                        </td>
+                        <td>
+                          <span className="adm-actor-pair">
+                            <span>{item.actor_login || "—"}</span>
+                            <span className="adm-actor-pair__arrow" aria-hidden="true">→</span>
+                            <span>{item.target_login || "—"}</span>
+                          </span>
+                        </td>
+                        <td className="log-c-chev">
+                          <button
+                            type="button"
+                            className="adm-row-toggle"
+                            aria-expanded={isExpanded}
+                            aria-controls={isExpanded ? detailId : undefined}
+                            aria-label={`${isExpanded ? "Свернуть" : "Раскрыть"} событие: ${item.event_label} — ${item.summary}`}
+                            onClick={() => setExpanded(isExpanded ? null : item.id)}
+                          >
+                            <svg width="12" height="8" viewBox="0 0 12 8" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M1 1.5 6 6.5l5-5" /></svg>
+                          </button>
+                        </td>
+                      </tr>
+                      {isExpanded && (
+                        <tr id={detailId} className="detail-row">
+                          <td colSpan={6}>
+                            <div className="adm-log-detail adm-log-detail--audit">
+                              <div className="adm-log-detail__main">
+                                <div className="adm-log-detail__bar">
+                                  <span className="adm-kicker">Описание события</span>
+                                  <code>{item.event_type}</code>
+                                </div>
+                                <p className="adm-log-fullmsg">{item.summary}</p>
+                                <div className="adm-log-route">
+                                  <span className="adm-chips__label">Автор → Цель</span>
+                                  <span className="adm-actor-pair">
+                                    <UserRef userId={item.actor_user_id} login={item.actor_login} />
+                                    <span className="adm-actor-pair__arrow" aria-hidden="true">→</span>
+                                    <UserRef userId={item.target_user_id} login={item.target_login} />
+                                  </span>
+                                </div>
+                              </div>
+                              <MetaList>
+                                <MetaItem label="Время">{formatDate(item.created_at)}</MetaItem>
+                                <MetaItem label="Событие">
+                                  {item.event_label} <code>{item.event_type}</code>
+                                </MetaItem>
+                                <MetaItem label="Автор">
+                                  <UserRef userId={item.actor_user_id} login={item.actor_login} />
+                                </MetaItem>
+                                <MetaItem label="Цель">
+                                  <UserRef userId={item.target_user_id} login={item.target_login} />
+                                </MetaItem>
+                                <MetaItem label="Описание">{item.summary}</MetaItem>
+                                {metaEntries.map(([key, value]) => (
+                                  <MetaItem key={key} label={key}>
+                                    {formatMetaValue(value)}
+                                  </MetaItem>
+                                ))}
+                              </MetaList>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
 
         <Pagination
@@ -561,7 +850,7 @@ function AuditLogs({ data, loading, error, days, category, eventType, query, exp
           onPrev={() => onPrev(AUDIT_PAGE_SIZE)}
           onNext={() => onNext(AUDIT_PAGE_SIZE)}
         />
-      </article>
+      </section>
     </>
   );
 }
@@ -621,9 +910,7 @@ export default function AdminLogsPanel() {
       .finally(() => {
         if (active) setServerLoading(false);
       });
-    return () => {
-      active = false;
-    };
+    return () => { active = false; };
   }, [source, serverDays, serverLevel, debouncedServerQuery, serverOffset, serverRevision]);
 
   useEffect(() => {
@@ -651,9 +938,7 @@ export default function AdminLogsPanel() {
       .finally(() => {
         if (active) setAuditLoading(false);
       });
-    return () => {
-      active = false;
-    };
+    return () => { active = false; };
   }, [source, auditDays, auditCategory, auditEventType, debouncedAuditQuery, auditOffset, auditRevision]);
 
   // Возврат на вкладку/окно спустя > минуты - тихо обновляем текущий источник,
@@ -681,13 +966,13 @@ export default function AdminLogsPanel() {
 
   return (
     <section className="logs" aria-label="Логи" aria-busy={source === "server" ? serverLoading : auditLoading}>
-      <header className="logs-head">
+      <header className="adm-head logs-head">
         <div>
-          <span className="admin-kicker">Диагностика</span>
           <h1>Логи</h1>
-          <p>Журнал сервера и журнал действий пользователей.</p>
         </div>
-        <LogsSourceTabs source={source} onChange={setSource} />
+        <div className="adm-head__actions">
+          <LogsSourceTabs source={source} onChange={setSource} />
+        </div>
       </header>
 
       <div

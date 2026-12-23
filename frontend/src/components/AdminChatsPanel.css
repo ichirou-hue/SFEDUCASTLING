@@ -30,17 +30,10 @@
 }
 
 .admin-page .chats-users__head h2 {
-  margin: 0 0 3px;
+  margin: 0;
   font-size: 16px;
   line-height: 1.2;
   color: var(--adm-ink);
-}
-
-.admin-page .chats-users__hint {
-  display: block;
-  font-size: 11px;
-  line-height: 1.35;
-  color: var(--adm-muted);
 }
 
 .admin-page .chats-users__search {
@@ -155,21 +148,23 @@
 
 .admin-page .chats-link-btn {
   flex: none;
-  padding: 2px 4px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--adm-accent);
+  min-height: 30px;
+  padding: 5px 10px;
+  border: 1px solid var(--adm-border);
+  border-radius: 9px;
+  background: var(--adm-soft);
+  color: var(--adm-accent-ink);
   font: inherit;
-  font-size: 12px;
-  font-weight: 650;
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  font-size: 11.5px;
+  font-weight: 700;
   cursor: pointer;
+  transition: border-color .15s ease, background .15s ease, color .15s ease;
 }
 
 .admin-page .chats-link-btn:hover:not(:disabled) {
-  color: var(--adm-accent-hover);
+  border-color: var(--adm-focus);
+  background: var(--adm-surface-secondary);
+  color: var(--adm-accent-ink-hover);
 }
 
 .admin-page .chats-link-btn:disabled {
@@ -213,16 +208,11 @@
 }
 
 .admin-page .chats-head__title h2 {
-  margin: 0 0 3px;
+  margin: 0;
   font-size: 22px;
   line-height: 1.15;
   color: var(--adm-ink);
   overflow-wrap: anywhere;
-}
-
-.admin-page .chats-head__title p {
-  font-size: 12.5px;
-  line-height: 1.4;
 }
 
 .admin-page .chats-stats {
@@ -357,7 +347,7 @@
 }
 
 .admin-page .chats-message--user .chats-message__author {
-  color: var(--adm-accent);
+  color: var(--adm-accent-ink);
 }
 
 .admin-page .chats-message__time {

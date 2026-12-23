@@ -11,7 +11,7 @@ import {
   resetAdminSiteDocument,
 } from "../api.js";
 import { adminErrorMessage, formatAdminDateTime } from "../adminFormat.js";
-import { AdminToastStack, Skeleton, useAdminToasts } from "./AdminUi.jsx";
+import { AdminPageHeading, AdminToastStack, Skeleton, useAdminToasts } from "./AdminUi.jsx";
 import "./AdminDocumentsPanel.css";
 
 const MAX_FILE_MB = 20;
@@ -228,6 +228,10 @@ export default function AdminDocumentsPanel() {
   const [documents, setDocuments] = useState([]);
   const [siteDocuments, setSiteDocuments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [libraryError, setLibraryError] = useState("");
+  const [siteError, setSiteError] = useState("");
+  const [libraryLoaded, setLibraryLoaded] = useState(false);
+  const [siteLoaded, setSiteLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   // busyId - удаление (модалка), downloadingId - скачивание (строка списка).
   const [busyId, setBusyId] = useState(null);
@@ -270,15 +274,37 @@ export default function AdminDocumentsPanel() {
 
   const loadAll = useCallback(async () => {
     setLoading(true);
+    setLibraryError("");
+    setSiteError("");
+    // Разделы грузим независимо: сбой одного не должен скрывать данные другого.
     try {
-      const [libraryResult, siteResult] = await Promise.all([
+      const [libraryResult, siteResult] = await Promise.allSettled([
         listAdminInternalDocuments(),
         listAdminSiteDocuments(),
       ]);
-      setDocuments(libraryResult.documents || []);
-      setSiteDocuments(siteResult.documents || []);
+      const failures = [];
+      if (libraryResult.status === "fulfilled") {
+        setDocuments(libraryResult.value.documents || []);
+        setLibraryLoaded(true);
+      } else {
+        const message = documentsErrorMessage(libraryResult.reason);
+        setLibraryError(message);
+        failures.push(message);
+      }
+      if (siteResult.status === "fulfilled") {
+        setSiteDocuments(siteResult.value.documents || []);
+        setSiteLoaded(true);
+      } else {
+        const message = documentsErrorMessage(siteResult.reason);
+        setSiteError(message);
+        failures.push(message);
+      }
+      if (failures.length > 0) pushToast("error", failures[0]);
     } catch (err) {
-      pushToast("error", documentsErrorMessage(err));
+      const message = documentsErrorMessage(err);
+      setLibraryError(message);
+      setSiteError(message);
+      pushToast("error", message);
     } finally {
       setLoading(false);
     }
@@ -557,33 +583,54 @@ export default function AdminDocumentsPanel() {
     return documents.filter((doc) => doc.filename.toLowerCase().includes(query));
   }, [documents, libraryQuery]);
   const shownDocuments = filteredDocuments.slice(0, libraryLimit);
+  const replacedSiteCount = siteDocuments.filter((item) => item.is_custom).length;
+  const loadError = [...new Set([libraryError, siteError].filter(Boolean))].join(" ");
+  const headingPills = [
+    libraryLoaded
+      ? `В библиотеке: ${documents.length} ${documentsPlural(documents.length)}`
+      : null,
+    siteLoaded ? `Слотов на сайте: ${siteDocuments.length}` : null,
+    replacedSiteCount > 0 ? `Заменено на сайте: ${replacedSiteCount}` : null,
+  ];
 
   return (
     <section className="admin-documents" aria-label="Внутренние документы">
-      <div className="admin-documents__head">
-        <div>
-          <div className="admin-kicker">Только для администраторов</div>
-          <h1>Внутренние документы</h1>
-          <p>Закрытая библиотека файлов GigaChess. Доступ предоставляется только администраторам сайта.</p>
-        </div>
-        <button type="button" className="admin-documents__button admin-documents__button--outline" onClick={loadAll} disabled={loading || anyBusy || preview?.status === "loading"}>
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5" /><path d="M5.7 9a7 7 0 0 1 12.2-2L20 12M4 12l2.1 5a7 7 0 0 0 12.2-2" /></svg>
-          Обновить список
-        </button>
-      </div>
+      <AdminPageHeading
+        title="Внутренние документы"
+        pills={headingPills}
+      />
 
       <AdminToastStack toasts={toasts} dismiss={dismissToast} />
 
-      <section className="admin-documents__site" aria-labelledby="admin-site-documents-title">
+      {loadError && (
+        <div role="alert" className="admin-warning admin-documents__warning">
+          <span>{loadError}</span>
+          <button type="button" className="admin-btn" onClick={loadAll} disabled={loading}>
+            {loading ? "Загружаем…" : "Повторить"}
+          </button>
+        </div>
+      )}
+
+      <section className="admin-documents__site" aria-label="Документы на сайте (футер)">
         <div className="admin-documents__list-heading">
-          <div>
-            <h2 id="admin-site-documents-title">Документы на сайте (футер)</h2>
-            <p>Файлы по ссылкам в футере и при регистрации. Замена загруженного PDF требует подтверждения.</p>
-          </div>
-          {!loading && <span className="admin-documents__count">PDF · до {MAX_FILE_MB} МБ</span>}
+          <button
+            type="button"
+            className="admin-btn"
+            onClick={loadAll}
+            disabled={loading || anyBusy || preview?.status === "loading"}
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5" /><path d="M5.7 9a7 7 0 0 1 12.2-2L20 12M4 12l2.1 5a7 7 0 0 0 12.2-2" /></svg>
+            Обновить список
+          </button>
         </div>
         {loading && siteDocuments.length === 0 ? (
           <SiteCardsSkeleton />
+        ) : !siteLoaded && siteError ? (
+          <div className="admin-documents__empty">
+            <div className="admin-documents__empty-icon"><DocumentIcon size={28} /></div>
+            <strong>Документы сайта не загружены</strong>
+            <p>Не удалось получить список. Нажмите «Повторить» после восстановления соединения.</p>
+          </div>
         ) : (
           <div className="admin-documents__site-grid">
             {siteDocuments.map((item) => {
@@ -613,7 +660,7 @@ export default function AdminDocumentsPanel() {
                   <div className="admin-documents__site-actions">
                     <button
                       type="button"
-                      className="admin-documents__button admin-documents__button--outline"
+                      className="admin-btn"
                       onClick={() => openSitePreview(item)}
                       disabled={disabled}
                     >
@@ -640,7 +687,7 @@ export default function AdminDocumentsPanel() {
                     {item.is_custom && (
                       <button
                         type="button"
-                        className="admin-documents__button admin-documents__button--danger"
+                        className="admin-btn admin-btn--danger"
                         onClick={() => askReset(item)}
                         disabled={disabled}
                       >
@@ -658,10 +705,7 @@ export default function AdminDocumentsPanel() {
       <form className="admin-documents__upload" onSubmit={upload}>
         <div className="admin-documents__upload-heading">
           <div className="admin-documents__upload-icon"><DocumentIcon size={27} /></div>
-          <div>
-            <h2>Загрузить документ</h2>
-            <p>Добавьте файл в закрытую библиотеку.</p>
-          </div>
+          <h2>Загрузить документ</h2>
         </div>
         <div className="admin-documents__file-row">
           <input
@@ -678,20 +722,22 @@ export default function AdminDocumentsPanel() {
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2" /></svg>
             Выбрать файл
           </label>
-          <div id="admin-document-selected" className="admin-documents__selected" aria-live="polite">
-            {selectedFile ? (
+          <div
+            id="admin-document-selected"
+            className={`admin-documents__selected${selectedFile ? "" : " admin-documents__selected--empty"}`}
+            aria-live="polite"
+          >
+            {selectedFile && (
               <>
                 <strong title={selectedFile.name}>{selectedFile.name}</strong>
                 <span>{fileSize(selectedFile.size)}</span>
               </>
-            ) : (
-              <span>Файл пока не выбран</span>
             )}
           </div>
         </div>
         <div className="admin-documents__upload-bottom">
           <small id="admin-document-formats">PDF, DOCX, XLSX, PPTX, TXT (UTF-8) · до {MAX_FILE_MB} МБ</small>
-          <button type="submit" className="admin-documents__button admin-documents__button--primary" disabled={!selectedFile || anyBusy || selectedFile.size > MAX_FILE_BYTES}>
+          <button type="submit" className="admin-btn admin-btn--primary" disabled={!selectedFile || anyBusy || selectedFile.size > MAX_FILE_BYTES}>
             {busy ? "Загружаем…" : "Загрузить документ"}
           </button>
         </div>
@@ -699,10 +745,7 @@ export default function AdminDocumentsPanel() {
       </form>
 
       <div className="admin-documents__list-heading">
-        <div>
-          <h2>Библиотека документов</h2>
-          <p>Хранящиеся файлы доступны только администраторам.</p>
-        </div>
+        <h2>Библиотека документов</h2>
         <div className="admin-documents__list-tools">
           <input
             type="search"
@@ -716,7 +759,7 @@ export default function AdminDocumentsPanel() {
               setLibraryLimit(LIBRARY_PAGE_SIZE);
             }}
           />
-          {!loading && (
+          {!loading && libraryLoaded && (
             <span className="admin-documents__count">
               {documents.length} {documentsPlural(documents.length)}
             </span>
@@ -726,6 +769,12 @@ export default function AdminDocumentsPanel() {
 
       {loading && documents.length === 0 ? (
         <LibrarySkeleton />
+      ) : !libraryLoaded && libraryError ? (
+        <div className="admin-documents__empty">
+          <div className="admin-documents__empty-icon"><DocumentIcon size={28} /></div>
+          <strong>Библиотека не загружена</strong>
+          <p>Список файлов недоступен. Нажмите «Повторить» после восстановления соединения.</p>
+        </div>
       ) : documents.length === 0 ? (
         <div className="admin-documents__empty">
           <div className="admin-documents__empty-icon"><DocumentIcon size={28} /></div>
@@ -753,13 +802,13 @@ export default function AdminDocumentsPanel() {
                   <span>{fileSize(doc.size_bytes)} · {formatAdminDateTime(doc.created_at)}</span>
                 </div>
                 <div className="admin-documents__actions">
-                  <button type="button" className="admin-documents__button admin-documents__button--outline" disabled={anyBusy || preview?.status === "loading"} onClick={() => openDocumentPreview(doc)}>
+                  <button type="button" className="admin-btn" disabled={anyBusy || preview?.status === "loading"} onClick={() => openDocumentPreview(doc)}>
                     Просмотр
                   </button>
-                  <button type="button" className="admin-documents__button admin-documents__button--outline" disabled={anyBusy} onClick={() => download(doc)}>
+                  <button type="button" className="admin-btn" disabled={anyBusy} onClick={() => download(doc)}>
                     {downloadingId === doc.id ? "Скачиваем…" : "Скачать"}
                   </button>
-                  <button type="button" className="admin-documents__button admin-documents__button--danger" disabled={anyBusy} onClick={() => askDelete(doc)}>
+                  <button type="button" className="admin-btn admin-btn--danger" disabled={anyBusy} onClick={() => askDelete(doc)}>
                     Удалить
                   </button>
                 </div>
@@ -771,7 +820,7 @@ export default function AdminDocumentsPanel() {
               <span>Показано {shownDocuments.length} из {filteredDocuments.length}</span>
               <button
                 type="button"
-                className="admin-documents__button admin-documents__button--outline"
+                className="admin-btn"
                 disabled={anyBusy}
                 onClick={() => setLibraryLimit((value) => value + LIBRARY_PAGE_SIZE)}
               >
@@ -827,17 +876,17 @@ export default function AdminDocumentsPanel() {
             </div>
             {modalError && <p className="admin-documents__modal-error" role="alert">{modalError}</p>}
             <div className="admin-documents__modal-actions">
-              <button type="button" className="admin-documents__button admin-documents__button--modal-cancel" ref={cancelRef} onClick={closeConfirm} disabled={confirmIsBusy}>Отмена</button>
+              <button type="button" className="admin-btn admin-documents__modal-cancel" ref={cancelRef} onClick={closeConfirm} disabled={confirmIsBusy}>Отмена</button>
               {pendingDelete ? (
-                <button type="button" className="admin-documents__button admin-documents__button--modal-delete" onClick={confirmDelete} disabled={confirmIsBusy}>
+                <button type="button" className="admin-btn admin-documents__modal-delete" onClick={confirmDelete} disabled={confirmIsBusy}>
                   {confirmIsBusy ? "Удаляем…" : "Удалить документ"}
                 </button>
               ) : pendingReset ? (
-                <button type="button" className="admin-documents__button admin-documents__button--modal-delete" onClick={confirmReset} disabled={confirmIsBusy}>
+                <button type="button" className="admin-btn admin-documents__modal-delete" onClick={confirmReset} disabled={confirmIsBusy}>
                   {confirmIsBusy ? "Возвращаем…" : "Вернуть исходный"}
                 </button>
               ) : (
-                <button type="button" className="admin-documents__button admin-documents__button--modal-delete" onClick={confirmReplace} disabled={confirmIsBusy}>
+                <button type="button" className="admin-btn admin-documents__modal-delete" onClick={confirmReplace} disabled={confirmIsBusy}>
                   {confirmIsBusy ? "Загружаем…" : "Заменить PDF"}
                 </button>
               )}
