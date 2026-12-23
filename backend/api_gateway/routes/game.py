@@ -210,7 +210,7 @@ def stockfish_analysis(req: FenRequest):
             endpoint="/api/stockfish-analysis",
         )
         reset_stockfish()
-        return {"error": str(e), "fen": req.fen}
+        return {"error": "Stockfish временно недоступен", "fen": req.fen}
 
     if not best_uci:
         record_ai_error(

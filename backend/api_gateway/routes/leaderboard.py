@@ -68,7 +68,7 @@ async def leaderboard_board(
             {"user_id": row.id, "nickname": row.nickname or "", "elo": None, "value": row.value}
             for row in result.mappings().all()
         ]
-    elif scope == "streak":
+    else:  # scope == "streak" validated by Query
         result = await db.execute(
             select(User.id, User.nickname, User.puzzle_streak, User.puzzle_streak.label("value"))
             .order_by(User.puzzle_streak.desc().nullslast())

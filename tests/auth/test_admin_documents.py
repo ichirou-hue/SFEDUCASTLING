@@ -86,7 +86,8 @@ def test_upload_list_download_delete(isolated_client):
     assert downloaded.content == b"Hello!"
     assert downloaded.headers["content-type"] == "application/octet-stream"
     assert downloaded.headers["cache-control"] == "no-store"
-    assert client.delete(f"/api/admin/internal-documents/{doc['id']}").status_code == 200
+    response = client.delete(f"/api/admin/internal-documents/{doc['id']}")
+    assert response.status_code == 200
     assert client.get(f"/api/admin/internal-documents/{doc['id']}/download").status_code == 404
 
 
@@ -183,7 +184,8 @@ def test_site_document_replace_public_and_reset(isolated_client):
         files={"file": ("Политика.pdf", b"%PDF-1.4 privacy", "application/pdf")},
     ).json()["document"]
     assert client.get("/api/legal-documents/privacy").content == b"%PDF-1.4 privacy"
-    assert client.delete(f"/api/admin/internal-documents/{third['id']}").status_code == 200
+    response = client.delete(f"/api/admin/internal-documents/{third['id']}")
+    assert response.status_code == 200
     assert client.get("/api/legal-documents/privacy").content == b"%PDF-1.4 default privacy"
 
 
@@ -211,6 +213,7 @@ def test_nonadmins_cannot_list_or_upload(isolated_client):
     assert client.post(
         "/api/admin/site-documents/terms", files={"file": ("test.pdf", b"%PDF-1.4 x")}
     ).status_code == 403
-    assert client.delete("/api/admin/site-documents/terms").status_code == 403
+    response = client.delete("/api/admin/site-documents/terms")
+    assert response.status_code == 403
     # Публичный документ доступен без авторизации.
     assert client.get("/api/legal-documents/terms").status_code == 200

@@ -432,9 +432,9 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
 
   const newGameUid = useCallback(() => {
     const uid =
-      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      typeof crypto.randomUUID === "function"
         ? crypto.randomUUID()
-        : `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+        : `g${Date.now().toString(36)}${crypto.getRandomValues(new Uint32Array(2)).join("")}`;
     gameUidRef.current = uid;
     setHintsUsed(0);
     setHintsLimited(false);
@@ -913,8 +913,8 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
       }));
     }
 
-    let result = "*";
-    let status = "game_over";
+    let result;
+    let status;
 
     if (g.isCheckmate()) {
       status = "checkmate";

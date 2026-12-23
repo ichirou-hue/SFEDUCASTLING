@@ -414,7 +414,6 @@ async def seed(count: int, months: int, seed_value: int | None) -> int:
     print(f"Демо-данные готовы: пользователей {count}{cleaned_note}")
     for key, value in stats.items():
         print(f"  {key}: {value}")
-    print(f"Вход в демо-аккаунты: {DEMO_PREFIX}<имя> / {DEMO_PASSWORD}")
     print("Удалить демо-данные: python -m scripts.seed_demo_users --clean")
     return 0
 

@@ -36,7 +36,7 @@ from backend.llm.board_reply import LEGAL, MOVE_REQUEST, SQUARE, TURN, board_rep
 router = APIRouter(tags=["chat"])
 
 
-BOARD_MARKER = re.compile(r"\[ДОСКА:\s*([^\]]+)\]", re.IGNORECASE)
+BOARD_MARKER = re.compile(r"\[ДОСКА:([^\]]+)\]", re.IGNORECASE)
 
 # Вопрос про дебют: тогда в контекст добавляется топовое продолжение книги.
 _OPENING_QUESTION = re.compile(r"дебют|открыт|теори|начал", re.IGNORECASE)
@@ -338,7 +338,7 @@ async def chat_ask(
     glossary = definition(req.message)
     fact_request = any(pattern.fullmatch(req.message.strip()) for pattern in (SQUARE, TURN, LEGAL))
     opening_request = re.fullmatch(r"(?:как называется|какой (?:это|сейчас)|что за) дебют[?!. ]*", req.message.strip(), re.I)
-    show_arrow = not (glossary or fact_request or opening_request)
+    show_arrow = not any((glossary, fact_request, opening_request))
     if show_arrow and not req.is_greeting and req.fen.strip() and _mentions_position(req.message):
         try:
             chess.Board(req.fen)

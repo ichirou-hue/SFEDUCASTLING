@@ -616,7 +616,7 @@ export default function ChatPanel({
     setInput("");
     addMessage("user", text);
 
-    const sanitized = text.replace(/<[^>]*>/g, "");
+    const sanitized = text.replace(/[<>]/g, "");
     const type = classifyLocal(sanitized);
 
     setLoading(true);
