@@ -24,7 +24,8 @@ def main() -> int:
     except (OSError, URLError):
         return 2
 
-    return 0 if b"<title>SFEDUCASTLING" in page else 2
+    known_titles = (b"<title>SFEDUCASTLING", b"<title>GIGACHESS</title>")
+    return 0 if any(title in page for title in known_titles) else 2
 
 
 if __name__ == "__main__":

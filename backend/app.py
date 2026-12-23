@@ -219,7 +219,12 @@ class SPAStaticFiles(StaticFiles):
 
 
 # Раздаём статику фронтенда (собранный React в frontend/dist/)
-frontend_dist = os.path.join(os.path.dirname(__file__), "..", "frontend", "dist")
+frontend_dir = os.path.join(os.path.dirname(__file__), "..", "frontend")
+frontend_dist = (
+    os.path.join(frontend_dir, "node_modules", ".cache", "gigachess-dev")
+    if os.getenv("GIGACHESS_LOCAL_BUILD") == "1"
+    else os.path.join(frontend_dir, "dist")
+)
 app.mount(
     "/",
     SPAStaticFiles(directory=frontend_dist, html=True),
