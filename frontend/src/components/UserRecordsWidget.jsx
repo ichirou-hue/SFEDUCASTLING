@@ -89,7 +89,7 @@ function MetricCard({ icon, label, value, detail, accent }) {
   );
 }
 
-function ActivityChart({ activity, mode, days }) {
+function ActivityChart({ activity, mode, days, compact }) {
   const [picked, setPicked] = useState(null);
   const config = CHART_MODES[mode];
   const source = activity && typeof activity === "object" ? activity : {};
@@ -105,6 +105,19 @@ function ActivityChart({ activity, mode, days }) {
     ...item, amount: rows.reduce((sum, day) => sum + day[item.key], 0),
   }));
   const mainRate = total ? Math.round(breakdown[0].amount / total * 100) : null;
+  if (compact && !total) {
+    const games = mode === "games";
+    return (
+      <div className="activity-start">
+        <span aria-hidden="true">{games ? "♜" : "♞"}</span>
+        <div>
+          <strong>{games ? "За этот период нет партий с ботом" : "За этот период нет попыток"}</strong>
+          <p>{games ? "Заверши партию, чтобы увидеть результат на графике." : "Реши задачу, чтобы начать серию."}</p>
+          <Link to={games ? "/play" : "/puzzles"}>{games ? "Выбрать соперника" : "К задачам"} →</Link>
+        </div>
+      </div>
+    );
+  }
   let offset = 0;
   return (
     <div className="record-inspector" role="group" aria-label={`Активность за последние ${days} дней`}>
@@ -319,7 +332,7 @@ export default function UserRecordsWidget({ variant = "profile" }) {
           </div>
         </div>
         </div>
-        <ActivityChart activity={data.activity} mode={mode} days={days} />
+        <ActivityChart compact={variant === "home"} activity={data.activity} mode={mode} days={days} />
       </div>
       {variant === "home" && (
         <Link className="user-records__profile-link" to="/profile">

@@ -866,7 +866,10 @@ const ChessboardComponent = forwardRef(function ChessboardComponent(
        * раскладке (≤1450px) переключатель - отдельная строка сетки,
        * там оставляем прежний запас в 22px.
        */
-      availableHeight = isStacked ? viewportH : viewportH - pickerBlockH;
+      const stageOffset = isStacked && !isMobile && pageViewport && boardSectionEl
+        ? boardSectionEl.getBoundingClientRect().top - pageViewport.getBoundingClientRect().top + pageViewport.scrollTop
+        : 0;
+      availableHeight = viewportH - (isStacked ? Math.max(0, stageOffset) : pickerBlockH);
     }
     const availH = availableHeight - chromeH;
 
@@ -3512,7 +3515,7 @@ const fetchBestMove = useCallback(
                 <div className="gameover-reason">
                   {playerMovesPlayed > 0 && !positionImported && !gameResult && !game.isGameOver() && !finishSentRef.current
                     ? "Текущая партия будет засчитана как поражение. Выберите сторону новой партии."
-                    : "Партия начнётся с начальной позиции"}
+                    : "Во время партии можно задать вопрос тренеру в чате"}
                 </div>
                 {isAiThinking && (
                   <div className="gameover-reason">

@@ -485,7 +485,7 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
       // Ширина - по формуле от окна (колонки грида фиксированы).
       // Свёрнутый чат занимает 48px полосы + 24px отступа, остальное
       // достаётся доске (см. .puzzles-layout--chat-collapsed).
-      const isMobile = window.matchMedia("(max-width: 760px)").matches;
+      const isMobile = window.matchMedia("(max-width: 1000px)").matches;
       const infoW = isMobile ? 0 : 280;
       const chatReserve = chatCollapsed ? 64 : 480;
       const hGaps = isMobile ? 48 : 64; // gaps + паддинги + скроллбар
@@ -1396,19 +1396,23 @@ export default function PuzzlesPage({ user, onRegister, onOpenOnboarding }) {
           chatCollapsed ? " puzzles-layout--chat-collapsed" : ""
         }`}
       >
+      <div className="puzzle-brief">
+        <strong>{currentPuzzle?.daily ? "Задача дня" : themeInfo.label}</strong>
+        <span>Ход {sideToMove === "b" ? "чёрных" : "белых"}</span>
+      </div>
       <div className="puzzle-info-panel">
         <div className="puzzle-info-heading">
           <div className="puzzle-info-heading-copy">
             {currentPuzzle?.daily && (
               <span className="puzzle-daily-badge">Задача дня</span>
             )}
-            <span className="puzzle-theme-label">ТЕМА ЗАДАЧИ</span>
+
             <h2 className="puzzle-theme-name">{themeInfo.label}</h2>
           </div>
         </div>
 
         {user && <a className="club-link" href="/arena">На время или с другом ↗</a>}
-        <div className="puzzle-instruction">Найдите лучший ход</div>
+
 
         {/*
          * Повтор ошибок: сервер отдаёт пазлы, у которых истёк интервал

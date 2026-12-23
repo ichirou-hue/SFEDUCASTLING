@@ -1,0 +1,183 @@
+/* Shared interaction colours follow the selected chessboard theme. */
+:root {
+  --desk-paper: #fffdf6;
+  --desk-ink: #14332b;
+  --desk-note: #475f57;
+  --desk-accent: #714915;
+  --desk-edge: #c7d2c8;
+}
+:root[data-theme="dark"] {
+  --desk-paper: #102327;
+  --desk-ink: var(--sf-ink);
+  --desk-note: #c4d6ce;
+  --desk-accent: var(--sf-gold-bright);
+  --desk-edge: #38514d;
+}
+:where(.home-page,.training-page,.puzzles-page-shell,.main-page-scroll,.pvp-page,.club,
+  .game-mistakes-page,.user-profile-page,.gigacoin-shop-page,.level-test-page)
+  :is(button,a,input,select):focus-visible {
+  outline: 3px solid #53bce8;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px #102327;
+}
+
+/* Records and personal statistics */
+.home-hero .home-lead {max-width: 39ch; text-wrap: pretty; line-height: 1.55}
+.user-records .user-records__metrics {grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px}
+.user-records .user-record-card {min-width: 0; min-height: 0; overflow-wrap: anywhere}
+.user-records .user-record-card__value {font-size: clamp(20px,1.7vw,28px)}
+:root[data-theme="dark"] .user-records .user-record-card--purple {
+  background: linear-gradient(125deg,#332b41,#1b2731);
+  border-color: #726080;
+}
+.activity-start,.shop-earn {
+  display:flex; align-items:center; gap:18px; padding:18px 0;
+  border-block:1px solid var(--desk-edge); color:var(--desk-ink)
+}
+.activity-start > span {font: 54px Georgia; color: var(--desk-accent)}
+.activity-start p,.shop-earn p {margin:6px 0; color:var(--desk-note); line-height:1.45}
+.activity-start a,.shop-earn a,.review-empty a {
+  display:inline-flex; align-items:center; min-height:44px;
+  color:var(--desk-accent); font-weight:700; text-underline-offset:4px;
+}
+.shop-earn {justify-content:space-between; flex-wrap:wrap; gap:4px; margin-block:12px}
+.user-profile-page .user-profile-heading h1 {overflow-wrap:anywhere; text-wrap:balance}
+:root[data-theme] .achievements .achievement-card.is-locked {opacity:1; filter:none; background:var(--desk-paper)}
+:root[data-theme] .achievements .achievement-card.is-locked .achievement-card__title {color:var(--desk-ink)}
+:root[data-theme] .achievements .achievement-card.is-locked :is(.achievement-card__desc,.achievement-card__progress) {color:var(--desk-note)}
+
+/* Solve first, select another set below the board on compact screens. */
+.puzzle-brief {display:none}
+:root[data-theme] .puzzle-info-panel .puzzle-review {
+  background:var(--desk-paper); color:var(--desk-ink); border-color:var(--desk-edge)
+}
+:root[data-theme] .puzzle-review .puzzle-review-title {color:var(--desk-ink)}
+:root[data-theme] .puzzle-review.puzzle-review--empty {padding:8px; background:none; border:none; box-shadow:none; order:8}
+:root[data-theme] .puzzle-review--empty .puzzle-review-title {font: 14px/1.45 system-ui; color:var(--desk-note); margin:0}
+@media (min-width:1001px) and (max-width:1450px) {
+  .puzzles-layout:not(.puzzles-layout--chat-collapsed) {
+    grid-template-columns: minmax(250px,21vw) minmax(0,1fr) minmax(280px,24vw);
+    gap:14px; padding-inline:16px; align-items:start;
+  }
+  .puzzles-layout.puzzles-layout--chat-collapsed {grid-template-columns: minmax(280px,24vw) minmax(0,1fr) 48px; align-items:start}
+  .puzzles-layout .puzzle-chat-section {height:calc(100dvh - 130px)}
+}
+@media (max-width:1000px) {
+  .puzzles-layout.puzzles-layout {grid-template-columns:minmax(0,1fr); gap:10px; padding:10px 12px 24px}
+  .puzzle-brief {
+    display:flex; justify-content:space-between; align-items:center; gap:10px;
+    background:var(--desk-paper); color:var(--desk-ink); padding:12px 16px;
+    border-radius:12px; order:-2; max-width:620px; width:100%; justify-self:center;
+  }
+  .puzzle-brief span {color:var(--desk-accent); white-space:nowrap; font-size:14px}
+  .puzzles-layout .puzzle-board-section {order:-1; min-width:0}
+  .puzzles-layout .puzzle-info-panel {width:100%; max-width:620px; justify-self:center}
+  .puzzle-info-panel :is(.puzzle-info-heading,.puzzle-turn-indicator) {display:none}
+  .puzzle-info-panel .puzzle-nav-buttons {order:-1}
+  .puzzle-board-section .puzzle-ctrl-btn {min-height:44px}
+}
+
+/* Course map and review */
+:root[data-theme] .training-course-main .training-module-node {
+  opacity:1; filter:none; background:var(--desk-paper); color:var(--desk-ink);
+  border-color:var(--desk-edge); box-shadow:0 6px 20px #0003;
+}
+:root[data-theme] .training-course-main .training-module-node:not(.training-module-node--locked):not(.training-module-node--disabled) {
+  border-inline-start:5px solid #50b78a;
+}
+:root[data-theme] .training-module-node :is(.training-module-node-description,.training-module-meta,.training-module-level) {color:var(--desk-note)}
+:root[data-theme] .training-module-node .training-module-node-title {color:var(--desk-ink)}
+.game-mistakes-container .game-mistakes-hero {min-height:0; padding-block:18px}
+.game-mistakes-container .game-mistakes-hero-art span {font-size:72px}
+.archive-start,.game-mistakes-history .review-empty {
+  padding:clamp(20px,4vw,48px); background:var(--desk-paper); color:var(--desk-ink);
+  border-radius:18px; line-height:1.55
+}
+.archive-start h2 {margin:0; font:clamp(26px,3vw,42px)/1.13 Georgia,serif}
+.archive-start p {max-width:54ch; color:var(--desk-note)}
+.archive-start .gm-btn {margin:6px 8px 0 0; min-height:44px}
+.level-test-intro-card .level-test-note {font-size:16px; line-height:1.5; opacity:1}
+:root[data-theme="dark"] .level-test-intro-card .level-test-note {color:var(--desk-note)}
+.arena .arena-choice > section {
+  position:relative; isolation:isolate; overflow:hidden; padding:clamp(22px,3vw,48px);
+  display:flex; flex-direction:column; align-items:flex-start; gap:14px;
+}
+.arena .arena-choice > section::before {
+  width:clamp(150px,18vw,260px); height:100%; top:auto; bottom:-16%; right:-6%;
+  background-position:bottom right; opacity:.11; z-index:-1;
+}
+.arena-choice > section :is(h2,p) {margin:0; max-width:34ch; text-wrap:pretty}
+.arena-choice > section form {max-width:100%; width:100%}
+.arena-choice .arena-best {margin-top:auto; font-variant-numeric:tabular-nums}
+.arena-choice .club-hero {font-size:clamp(38px,5vw,76px); line-height:1}
+.arena-choice :is(button,input),.pvp-setup .pvp-enter > *,.bt-panel .bt-action,
+.chat-input-area button,.game-mistakes-tabs a,.level-test-primary-btn {min-height:44px}
+.pvp-setup > form:first-child {margin:0; padding:0 0 14px; border-top:0; border-bottom:1px solid var(--desk-edge)}
+.pvp-setup label:has(input:focus-visible) {outline:3px solid #53bce8; outline-offset:2px}
+@media(max-width:760px) {
+  .user-profile-card .user-profile-stats {display:grid; grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .user-profile-card .user-profile-heading h1 {font-size:clamp(22px,6.3vw,30px)}
+  .bt-root .bt-layout:not(.playing) .bt-panel {gap:12px}
+  .bt-root .bt-layout:not(.playing) .bt-list li {padding:10px;gap:4px}
+  .bt-root .bt-layout:not(.playing) .bt-list {gap:8px}
+  .arena .arena-choice > section {gap:10px}
+  .user-records .user-records__tabs button {min-height:40px}
+  .shop-earn a {width:100%}
+  .pvp-setup .pvp-presets label {min-height:44px}
+  .level-test-intro-card .level-test-rules span {font-size:14px; line-height:1.35}
+}
+
+/* Press feedback is immediate. Only one-off milestones get a flourish. */
+@media(prefers-reduced-motion:no-preference) {
+  :is(.home-primary,.pvp-create,.bt-action,.arena-choice button,.level-test-primary-btn,.puzzle-ctrl-btn,.chat-input-area button) {
+    transition:translate 160ms cubic-bezier(.2,.8,.25,1),box-shadow 160ms ease-out,background-color 120ms;
+  }
+  @media(hover:hover) {
+    :is(.home-primary,.pvp-create,.bt-action,.arena-choice button,.level-test-primary-btn):enabled:hover,
+    .home-primary:hover {translate:0 -2px;box-shadow:0 5px 14px #0003}
+  }
+  :is(.home-primary,.pvp-create,.bt-action,.arena-choice button,.level-test-primary-btn,.puzzle-ctrl-btn,.chat-input-area button):not(:disabled):active {
+    translate:0 1px;transition-duration:45ms
+  }
+  .puzzle-solved-overlay .puzzle-solved-checkmark,.bt-notice[role="status"] {
+    animation:finish-move 320ms cubic-bezier(.15,.7,.25,1) both;
+  }
+  .coach-pending {animation:coach-enter 140ms ease-out}
+}
+@keyframes finish-move {
+  from {opacity:.4;translate:-6px 5px;rotate:-3deg}
+  68% {opacity:1;translate:0 -2px;rotate:1deg}
+  to {translate:0 0;rotate:0deg}
+}
+@keyframes coach-enter {from {opacity:0;translate:0 4px}}
+@media(prefers-reduced-motion:reduce) {
+  .training-knight-hop,.training-knight-rider,.puzzle-solved-checkmark,.bt-notice,.coach-pending {
+    animation:none!important;transition:none!important
+  }
+}
+
+.game-mistakes-tabs h2 {margin:0; font:inherit}
+.game-mistakes-container .archive-start {text-align:left; border:none}
+.game-mistakes-container .archive-start p {margin:12px 0 20px; color:var(--desk-note)}
+:root[data-theme] .game-mistakes-history .review-empty {color:var(--desk-ink)}
+.user-profile-page .user-profile-stat strong {white-space:normal; overflow-wrap:anywhere}
+@media(min-width:761px) and (max-width:1450px) {
+  #root .top-bar {display:grid; grid-template-columns:auto 1fr auto; gap:12px; padding:6px 16px}
+  .top-bar .gigachess-logo {height:30px}
+  .top-bar .top-nav {gap:clamp(10px,1.3vw,18px)}
+  .top-bar .top-nav-link {display:flex; align-items:center; min-height:40px; font-size:11px;letter-spacing:.045em}
+  .top-bar .user-box {gap:8px}
+  .top-bar .user-name {max-width:110px}
+}
+@media(min-width:761px) and (max-width:1220px) {
+  #root .top-bar {grid-template-columns:1fr auto; gap:0; height:auto; padding-bottom:0}
+  .top-bar .top-nav {grid-column:1/-1; grid-row:2; justify-content:space-evenly}
+  .top-bar .top-nav-link {min-height:38px}
+  .top-bar .user-box,.top-bar .top-bar-actions {grid-column:2; grid-row:1}
+}
+
+/* Desktop views scroll inside the fixed app shell. On phones the document scrolls. */
+@media (min-width: 761px) {
+  html, body { overflow-y: clip; }
+  #root { position: relative; }
+}

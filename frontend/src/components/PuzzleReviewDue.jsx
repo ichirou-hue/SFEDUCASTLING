@@ -35,11 +35,13 @@ export default function PuzzleReviewDue({ onSelect }) {
 
   if (state === "loading") return null;
 
-  if (state === "error" || total === 0) {
+  if (state === "error") return <p role="status">Не удалось загрузить повторение</p>;
+
+  if (total === 0) {
     return (
-      <section className="puzzle-review" aria-label="Повторение ошибок">
+      <section className="puzzle-review puzzle-review--empty" aria-label="Повторение ошибок">
         <h3 className="puzzle-review-title">Нет задач на повтор</h3>
-        <p className="puzzle-review-hint">Ошибок нет или все повторы еще не подошли.</p>
+
       </section>
     );
   }

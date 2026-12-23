@@ -438,7 +438,7 @@ export function GameArchive() {
                 <MiniBoard fen={finalPosition(game)} width={Math.min(180, Math.max(130, window.innerWidth - 225))} />
               </div>
             </Link>
-          )) : <p className="review-empty">Завершённых партий пока нет. Сыграйте партию на странице «Игра» или «PvP».</p>}
+          )) : <p className="review-empty">Завершённых партий пока нет. <Link to="/play">Сыграть с ботом →</Link></p>}
         </section>
       )}
       {!loadingArchive && !error && next && (

@@ -44,6 +44,7 @@ import "./home.css";
 import "./mobile.css";
 import "./theme.css";
 import "./light.css";
+import "./workspace.css";
 import { getStoredTheme, setStoredTheme } from "./theme.js";
 import {
   AUTH_EXPIRED_EVENT,
@@ -314,8 +315,7 @@ function HomePage({ user, onRegister, onOpenOnboarding }) {
             <em>ИИ-гроссмейстер</em>
           </h1>
           <p className="home-lead">
-            Играй, решай задачи и учись вместе с ИИ-тренером. Персональный путь
-            к более сильной игре начинается здесь.
+            Сыграй партию с ботом, разбери ключевые ходы с тренером и потренируйся на своих ошибках.
           </p>
           <div className="home-actions">
             <Link className="home-primary" to="/play">
@@ -337,10 +337,7 @@ function HomePage({ user, onRegister, onOpenOnboarding }) {
               <Link className="home-secondary" to="/play?mode=tournament">Турнир за повышение</Link>
             )}
           </div>
-          <div className="home-proof">
-            <span className="home-proof-mark">♞</span>
-            <span>Твой темп. Твоя стратегия. Твой прогресс.</span>
-          </div>
+
         </div>
         <div className="home-hero-aside" aria-label="Статистика пользователя">
           {user ? (

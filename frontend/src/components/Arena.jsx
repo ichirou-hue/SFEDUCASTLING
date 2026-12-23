@@ -126,14 +126,14 @@ export default function Arena() {
       <Link to="/puzzles">← К задачам</Link>
       <h1>{game ? (game.duel ? "Дуэль" : "Три минуты") : "Тактика"}</h1>
       {!game ? (
-        <div className="club-grid">
+        <div className="club-grid arena-choice">
           <section>
             <strong className="club-hero">3:00</strong>
             <h2>Против часов</h2>
             <p>Решайте до первой ошибки. Каждая верная комбинация приносит очко.</p>
-            <p>Личный рекорд {best}</p>
+            <p className="arena-best">{best ? `Личный рекорд ${best}` : "Первый забег задаст твой рекорд"}</p>
             <button className="gold" disabled={pending} onClick={() => send(rush + "/start")}>
-              Начать забег
+              {pending ? "Подключаемся…" : "Начать забег"}
             </button>
           </section>
           <section>

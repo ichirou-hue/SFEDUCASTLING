@@ -536,9 +536,9 @@ test('history tab shows empty state without requesting mistakes', async ({ page 
     localHistory: { items: [], next_cursor: null },
   });
   await page.goto('/mistakes?tab=history');
-  await expect(page.locator('.review-empty')).toHaveText(
-    'Завершённых партий пока нет. Сыграйте партию на странице «Игра» или «PvP».',
-  );
+  const empty = page.locator('.review-empty');
+  await expect(empty).toContainText('Завершённых партий пока нет');
+  await expect(empty.getByRole('link', { name: /Сыграть с ботом/ })).toHaveAttribute('href', '/play');
   await expect(page.getByRole('button', { name: 'Показать ещё' })).toHaveCount(0);
   await expect(page.locator('.archive-tools')).toBeVisible();
   expect(requests.filter((r) => r.pathname.startsWith('/api/game/mistakes'))).toEqual([]);

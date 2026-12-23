@@ -914,3 +914,24 @@ test('profile avatar can be updated and removed without losing the profile', asy
   await expect(editor.locator('img')).toHaveCount(0);
   await expect(editor.getByRole('status')).toHaveText('Аватар удалён.');
 });
+
+test('wheel stops at footer without scrolling the desktop document', async ({ page, isMobile }) => {
+  await setupProfile(page);
+  for (const path of ['/rewards', '/profile', '/gigacoins', '/']) {
+    await page.goto(path);
+    const footer = page.locator('.site-footer').last();
+    await footer.waitFor({ state: 'attached' });
+    const { width, height } = page.viewportSize();
+    await page.mouse.move(width / 2, height * 0.7);
+    await expect(async () => {
+      await page.mouse.wheel(0, 10000);
+      await expect(footer).toBeInViewport({ timeout: 500 });
+    }).toPass({ timeout: 5000 });
+    for (let i = 0; i < 3; i++) await page.mouse.wheel(0, 10000);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const bottom = await footer.evaluate(node => node.getBoundingClientRect().bottom);
+    expect(bottom, path).toBeGreaterThanOrEqual(height - (isMobile ? 80 : 1));
+    expect(bottom, path).toBeLessThanOrEqual(height + 1);
+    if (!isMobile) expect(await page.evaluate(() => window.scrollY), path).toBe(0);
+  }
+});

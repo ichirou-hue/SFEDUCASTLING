@@ -282,7 +282,7 @@ export default function BandTournament({ onRegister }) {
     {!state && !error && <p role="status">Загружаем турнир…</p>}
     {state && <>
       <header className="bt-head">
-        <div><div className="bt-kicker">{state.name} · Корзина {state.band} из {state.thresholds.length}</div>
+        <div><div className="bt-kicker">{state.name} ({state.band} из {state.thresholds.length})</div>
           <h1>{title}</h1></div>
         <div className="bt-rating"><span>Твой рейтинг</span><strong>{state.rating}</strong></div>
       </header>
@@ -316,17 +316,18 @@ export default function BandTournament({ onRegister }) {
                 className={done ? "done" : current && !blocked ? "current" : "locked"}>
                 <span className="bt-figure" aria-hidden="true">{figures[i]}</span>
                 <div><small>{i === state.levels.length - 1 ? "Финал" : "Этап " + (i + 1)}</small>
-                  <strong>{opponents[i]} · {current ? level : rating} Elo</strong></div>
+                  <strong>{opponents[i]} {current ? level : rating} Elo</strong></div>
                 <span>{done ? "✓ Победа" : current && blocked ? "Нужно обучение" : current ? (playing ? "Maia3" : "Твой матч") : "Закрыто"}</span>
               </li>;
             })}</ol>
+            {!playing && !blocked && <button type="button" className="bt-action" disabled={busy} onClick={() => send("start")}>
+                {["draw", "loss", "resigned"].includes(last) ? "Реванш" : atFinal ? "Играть в финале" : "Играть"} против бота {level} →</button>}
             {!playing && access && <FinalRequirements access={access} busy={busy} onRefresh={() => send()} />}
             {blocked ? (access ? null : <p role="alert">Обнови сервер для проверки допуска к финалу.</p>) : !playing ? <>
               <p>{atFinal ? "Победи чемпиона, чтобы перейти на следующий уровень."
                 : access?.total ? "Играй и проходи модули в любом порядке. Для финала нужны три победы и все модули корзины."
                 : "Победи соперников по порядку. После ничьей или поражения ты останешься на текущем этапе."}</p>
-              <button type="button" className="bt-action" disabled={busy} onClick={() => send("start")}>
-                {["draw", "loss", "resigned"].includes(last) ? "Реванш" : atFinal ? "Играть в финале" : "Играть"} против бота {level} →</button>
+
             </> : <>
               <div className="bt-opponent">
                 <span>{state.stage === state.levels.length - 1 ? "Финал" : "Этап " + (state.stage + 1)} · {opponents[state.stage]}</span><strong>{level} Elo</strong>

@@ -235,16 +235,16 @@ export default function GameMistakesPage() {
       <div className="game-mistakes-container">
         <header className="game-mistakes-hero">
           <div className="game-mistakes-hero-content">
-            <div className="game-mistakes-eyebrow"><span className="game-mistakes-dot"/> ПЕРСОНАЛЬНЫЙ РАЗБОР</div>
+
             <h1>Разбор <em>партий</em></h1>
-            <p>История сыгранных партий и работа над ошибками: открывайте разбор, возвращайтесь к зевкам и превращайте их в сильные ходы.</p>
+
             {mistakeId && (
               <div className="game-mistakes-hero-actions">
                 <Link className="gm-btn gm-btn-primary" to={`/mistakes${suffix}`}>← К списку ошибок</Link>
               </div>
             )}
           </div>
-          <div className="game-mistakes-hero-art" aria-hidden="true"><span>♞</span><small>LEARN FROM EVERY MOVE</small></div>
+          <div className="game-mistakes-hero-art" aria-hidden="true"><span>♞</span></div>
         </header>
 
         {!mistakeId && (
@@ -261,7 +261,7 @@ export default function GameMistakesPage() {
               className={tab === "history" ? "is-active" : ""}
               aria-current={tab === "history" ? "page" : undefined}
             >
-              История партий
+              {isHistory ? <h2>История партий</h2> : "История партий"}
             </Link>
           </nav>
         )}
@@ -275,19 +275,20 @@ export default function GameMistakesPage() {
         )}
 
         {isHistory && (
-          <section className="game-mistakes-history" aria-labelledby="game-mistakes-history-title">
-            <div className="game-mistakes-history-head">
-              <div>
-                <p className="game-mistakes-eyebrow">АРХИВ</p>
-                <h2 id="game-mistakes-history-title">История партий</h2>
-              </div>
-              <p>Откройте партию, чтобы просмотреть ходы, оценки и ошибки.</p>
-            </div>
+          <section className="game-mistakes-history" aria-label="Архив">
             <GameArchive />
           </section>
         )}
 
         {!mistakeId && !isHistory && !loading && <>
+          {allCount === 0 && overview?.server_games === 0 && !localGames.length && !anonymousGames.length && !jobRunning ? (
+            <section className="archive-start game-mistakes-empty">
+              <h2>Разбери первую партию</h2>
+              <p>Здесь можно переиграть позиции, в которых ты ошибся. Подойдёт и партия из твоего архива.</p>
+              <Link className="gm-btn gm-btn-primary" to="/play">Играть с ботом</Link>
+              <Link className="gm-btn gm-btn-outline" to="/mistakes?tab=history">Открыть историю партий</Link>
+            </section>
+          ) : <>
           <section className="game-mistakes-kpis" aria-label="Статистика ошибок">
             <div className="gm-kpi"><span className="gm-kpi-icon" aria-hidden="true">♟</span><span className="gm-kpi-name">Всего ошибок</span><strong>{allCount}</strong><small>Сохранены для разбора</small></div>
             <div className="gm-kpi"><span className="gm-kpi-icon gm-kpi-icon--danger" aria-hidden="true">!</span><span className="gm-kpi-name">Зевки</span><strong>{blundersCount}</strong><small>Серьёзные ошибки</small></div>
@@ -366,6 +367,7 @@ export default function GameMistakesPage() {
               <button disabled={(page + 1) * LIMIT >= total} onClick={() => setSearchParams(listParams(filter, page + 1))}>Далее →</button>
             </nav>}
           </section>
+          </>}
         </>}
 
         {mistakeId && !isHistory && !loading && entry && <section className="game-mistakes-detail">

@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { Supplies } from "./Club.jsx";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -107,6 +108,14 @@ export default function GigacoinShop({ onUserChange }) {
           <span>Баланс</span><strong>✦ {Number(shop?.balance ?? 0).toLocaleString("ru-RU")}</strong>
         </div>
       </header>
+      {shop && Number(shop.balance) === 0 && (
+        <div className="shop-earn">
+          <div><strong>Как заработать GigaCoin</strong>
+            <p>Решай задачи без подсказки. Награда зависит от сложности задачи и дневного лимита.</p>
+          </div>
+          <Link to="/puzzles">Решить задачу →</Link>
+        </div>
+      )}
 
       <Supplies onUserChange={onUserChange} reload={load} />
       {notice && <p className="gigacoin-shop__notice" role="status">{notice}</p>}

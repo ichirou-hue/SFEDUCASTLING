@@ -158,6 +158,8 @@ test('desktop puzzles info panel scrolls internally instead of the page', async 
 test('narrow desktop and mobile keep fallback scrolling for the puzzles page', async ({ page }) => {
   await openFullPuzzlesPage(page, { width: 1440, height: 900 });
   const desktop = await readLayout(page);
+  expect(desktop.board.top).toBeGreaterThanOrEqual(0);
+  expect(desktop.board.bottom).toBeLessThan(desktop.viewportHeight);
   expect(desktop.shell.overflowY).toBe('auto');
   expect(desktop.shell.scrollHeight).toBeGreaterThan(desktop.shell.clientHeight);
   expect(desktop.info.overflowY).toBe('visible');
@@ -173,6 +175,8 @@ test('narrow desktop and mobile keep fallback scrolling for the puzzles page', a
 
   await openFullPuzzlesPage(page, { width: 390, height: 844 });
   const mobile = await readLayout(page);
+  expect(mobile.board.top).toBeGreaterThanOrEqual(0);
+  expect(mobile.controls.bottom).toBeLessThan(mobile.viewportHeight - 60);
   expect(mobile.shell.overflowY).toBe('visible');
   expect(mobile.info.overflowY).toBe('visible');
   expect(mobile.documentScrollHeight).toBeGreaterThan(mobile.viewportHeight);
