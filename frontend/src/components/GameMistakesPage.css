@@ -2,11 +2,12 @@
   --gm-gold:#e0c58e;--gm-paper:#f2eee4;--gm-muted:#a8b8b4;
   --gm-line:rgba(207,187,144,.18);--gm-panel:#0d2021;
   color:var(--gm-paper);min-height:calc(100vh - 60px);padding:36px 22px 84px;
-  overflow:auto;position:relative;isolation:isolate;
-  background:radial-gradient(ellipse at 87% 1%,rgba(45,99,87,.23),transparent 40%),
-    radial-gradient(ellipse at 3% 56%,rgba(175,133,66,.08),transparent 40%),#061314;
+  overflow:auto;position:relative;
+  background-color:#0b1b20;
+  background-image:linear-gradient(110deg,#07111691,#07111649 58%,#07111675),url("/backgrounds/training-rook.webp");
+  background-repeat:no-repeat;background-size:cover;background-position:center;
+  background-attachment:scroll;
 }
-.game-mistakes-page:before{content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;opacity:.25;background-image:linear-gradient(to right,rgba(228,202,150,.035) 1px,transparent 1px),linear-gradient(to bottom,rgba(228,202,150,.035) 1px,transparent 1px);background-size:72px 72px}
 .game-mistakes-container{max-width:1230px;margin:0 auto}
 .game-mistakes-hero{position:relative;overflow:hidden;display:flex;justify-content:space-between;align-items:center;gap:40px;padding:37px clamp(24px,4vw,55px);border-radius:24px;border:1px solid rgba(205,176,112,.26);background:linear-gradient(112deg,#0c2425 0%,#10292a 55%,#0a1a1b 100%);box-shadow:0 20px 70px #00000032}
 .game-mistakes-hero:before{content:"";position:absolute;width:480px;height:480px;right:-130px;top:-260px;border:1px solid #d6b87a23;border-radius:50%;box-shadow:0 0 0 68px #d6b87a07,0 0 0 135px #d6b87a05;pointer-events:none}
@@ -25,6 +26,33 @@
 .gm-btn-primary{color:#162625!important;background:linear-gradient(120deg,#eed7a1,#c8a667);border:1px solid #e6ca8e}.gm-btn-primary:hover:not(:disabled){background:linear-gradient(120deg,#f8e6bf,#ddbc80)}
 .gm-btn-outline{background:#152c2a;border:1px solid #bea36c91;color:#f0d7a2!important}.gm-btn-outline:hover:not(:disabled){background:#25403b}
 .gm-btn-quiet{background:#ffffff0b;border:1px solid #ffffff30;color:#ead6aa!important}.gm-btn-quiet:hover:not(:disabled){background:#ffffff18}
+.game-mistakes-tabs{display:inline-flex;gap:4px;padding:5px;margin:0 0 22px;border:1px solid var(--gm-line);border-radius:12px;background:#0d2122;max-width:100%}
+.game-mistakes-tabs a{padding:10px 16px;border-radius:9px;color:#9eb0a9;text-decoration:none;font:inherit;font-size:13px;font-weight:700;white-space:nowrap;transition:background .16s,color .16s}
+.game-mistakes-tabs a:hover{color:#fff}
+.game-mistakes-tabs a.is-active{background:#d6b77c;color:#162321}
+.game-mistakes-tabs a:focus-visible{outline:2px solid #e0c58e;outline-offset:2px}
+.game-mistakes-history{display:grid;gap:18px}
+.game-mistakes-history-head{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;flex-wrap:wrap}
+.game-mistakes-history-head h2{font-family:var(--font-display,Georgia,serif);font-size:clamp(25px,2.7vw,34px);line-height:1.2;font-weight:400;margin:0}
+.game-mistakes-history-head .game-mistakes-eyebrow{margin-bottom:5px}
+.game-mistakes-history-head>p{max-width:520px;margin:0;color:#b1c0b9;font-size:13px;line-height:1.55;text-align:right}
+.game-mistakes-history .archive-tools{max-width:none;margin:0;border-radius:16px;border-color:var(--gm-line);background:linear-gradient(112deg,#142c2c,#122628);color:var(--gm-paper)}
+.game-mistakes-history .archive-tools .club-choice button{border-color:var(--gm-line);background:#0b1b1d;color:var(--gm-paper)}
+.game-mistakes-history .archive-tools .club-choice button:hover,.game-mistakes-history .archive-tools .club-choice button[aria-pressed=true]{border-color:#d6b77c;background:#d6b77c;color:#162321}
+.game-mistakes-history .archive-tools form input{border-color:var(--gm-line);background:#0b1b1d;color:var(--gm-paper)}
+.game-mistakes-history .archive-tools a{color:#e0c58e}
+.game-mistakes-history .archive-tools>div[role="alert"],.game-mistakes-history .archive-tools p[role="alert"]{color:#ffd2c9}
+.game-mistakes-history .review-archive{width:100%}
+.game-mistakes-history .review-empty{padding:26px 0;text-align:center;color:#a9bab4}
+/* Вкладка истории живёт на тёмной странице /mistakes, поэтому в светлой
+   теме не даём общим правилам .review-* из light.css перекрасить её в бумагу. */
+:root[data-theme="light"] .game-mistakes-history .review-game-row{border-color:#ad986b80;background:#07191bef;color:#f4f1e9;box-shadow:none}
+:root[data-theme="light"] .game-mistakes-history .review-game-row:hover,
+:root[data-theme="light"] .game-mistakes-history .review-game-row:focus-visible{border-color:#d6b977;background:#102628}
+:root[data-theme="light"] .game-mistakes-history .review-game-info strong{color:#f4f1e9}
+:root[data-theme="light"] .game-mistakes-history .review-game-info span,
+:root[data-theme="light"] .game-mistakes-history .review-empty{color:#b5bfbb}
+:root[data-theme="light"] .game-mistakes-history .review-game-info .review-game-open{color:#d6b977}
 .game-mistakes-alert,.game-mistakes-notice{margin:18px 0;padding:13px 17px;border-radius:12px;border:1px solid #e08d7a80;background:#602c293d;color:#ffd2c9;font-size:14px;display:flex;align-items:center;gap:12px}
 .game-mistakes-alert span{font-weight:900;font-size:18px}.game-mistakes-notice{border-color:#9cbe9b66;background:#254b3b58;color:#cce9ce}
 .game-mistakes-loading{text-align:center;padding:80px 20px;color:var(--gm-muted)}
@@ -41,6 +69,8 @@
 .gm-spinner{display:inline-block;vertical-align:-2px;width:13px;height:13px;border:2px solid #d5b77b33;border-top-color:#e4c28a;border-radius:50%;animation:gm-spin .8s linear infinite}
 @keyframes gm-spin{to{transform:rotate(360deg)}}
 .game-mistakes-library{margin-top:24px}.gm-library-top{display:flex;justify-content:space-between;align-items:end;gap:18px;margin-bottom:19px;flex-wrap:wrap}
+.game-mistakes-library :is(.game-mistakes-grid,.game-mistakes-empty){transition:opacity .16s}
+.game-mistakes-library.is-refreshing :is(.game-mistakes-grid,.game-mistakes-empty){opacity:.55}
 .gm-library-top h2{font-family:var(--font-display,Georgia,serif);font-size:clamp(25px,2.7vw,34px);line-height:1.2;font-weight:400;margin:0}.gm-library-top .game-mistakes-eyebrow{margin-bottom:5px}
 .gm-filter{display:flex;gap:4px;padding:5px;border:1px solid var(--gm-line);border-radius:11px;background:#0d2122}.gm-filter button{border:0;border-radius:8px;padding:9px 13px;background:transparent;color:#9eb0a9;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}.gm-filter button:hover{color:#fff}.gm-filter button.is-active{background:#d6b77c;color:#162321;font-weight:800}
 .game-mistakes-empty{margin:0 auto;text-align:center;border:1px dashed #bda87c4f;border-radius:19px;padding:37px 20px 45px;background:linear-gradient(160deg,#102627ad,#071718bf)}
@@ -61,10 +91,12 @@
 .gm-detail-vals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;margin:24px 0}.gm-detail-vals>div{border:1px solid #ffffff15;background:#ffffff07;border-radius:11px;padding:14px;display:grid;gap:6px}.gm-detail-vals small{font-size:12px;color:#95aba2}.gm-detail-vals strong{font-size:26px;font-variant-numeric:tabular-nums;color:#f2dfb6}.gm-detail-explainer{font-size:13px;color:#a8b9b1;line-height:1.55}.gm-detail-explainer b{color:#e2c588}
 .gm-detail-link{color:#e1c48b;font-size:13px;text-decoration:none;display:inline-block;padding:10px 0}.gm-detail-link:hover{text-decoration:underline}
 .game-mistakes-result{margin-top:18px;padding:17px;border:1px solid #cfa86e51;border-radius:13px;background:#ca9f5b0d}.game-mistakes-result h3{font-size:19px;color:#ead4a6;margin:0 0 8px}.game-mistakes-result p{font-size:13px;line-height:1.6;color:#b8c7c0}.gm-result-success{border-color:#77c99a61;background:#3e88541a}.gm-result-success h3{color:#99dbb2}
-.game-mistakes-history{margin-top:24px;padding-top:10px;border-top:1px solid var(--gm-line)}.game-mistakes-history h3{font-size:16px;font-weight:600}.game-mistakes-history ul{padding:0;margin:0;list-style:none}.game-mistakes-history li{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #ffffff14;padding:11px 0;font-size:12px;color:#b9cbc2}
+.gm-history-status{display:flex;align-items:center;gap:9px;margin:0;padding:18px 20px;border:1px solid var(--gm-line);border-radius:14px;background:linear-gradient(112deg,#142c2c,#122628);color:#b5bfbb;font-size:14px}
+.game-mistakes-page :is(.gm-btn,.gm-filter button,.game-mistakes-pagination button,.game-mistakes-card,.game-mistakes-promotion select):focus-visible{outline:2px solid #e0c58e;outline-offset:2px}
+.game-mistakes-attempts{margin-top:24px;padding-top:10px;border-top:1px solid var(--gm-line)}.game-mistakes-attempts h3{font-size:16px;font-weight:600}.game-mistakes-attempts ul{padding:0;margin:0;list-style:none}.game-mistakes-attempts li{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #ffffff14;padding:11px 0;font-size:12px;color:#b9cbc2}
 @media(max-width:1050px){.game-mistakes-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.game-mistakes-recovery{grid-template-columns:50px 1fr}.gm-recovery-actions{grid-column:2;display:flex;flex-wrap:wrap}.game-mistakes-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.game-mistakes-hero-art{flex-basis:160px}.game-mistakes-hero-art span{font-size:150px}}
 @media(max-width:820px){.game-mistakes-detail{grid-template-columns:1fr}.game-mistakes-board-col{max-width:590px;width:100%;margin:auto}.game-mistakes-hero{padding:30px 24px}.game-mistakes-hero-art{flex:0 0 100px}.game-mistakes-hero-art span{font-size:115px}.game-mistakes-hero-art small{display:none}}
-@media(max-width:600px){.game-mistakes-page{padding:18px 13px 52px}.game-mistakes-hero{padding:26px 20px;min-height:205px;border-radius:17px}.game-mistakes-hero-content{max-width:100%}.game-mistakes-hero-content>p{font-size:13px}.game-mistakes-hero-art{display:none}.game-mistakes-kpis{gap:9px;margin:12px 0}.gm-kpi{padding:14px;border-radius:12px}.gm-kpi strong{font-size:32px}.gm-kpi-icon{width:31px;height:31px;font-size:18px}.gm-kpi small{font-size:10px}.game-mistakes-recovery{grid-template-columns:1fr;padding:19px;gap:10px;margin-bottom:30px}.gm-recovery-icon{display:none}.gm-recovery-actions{grid-column:1;flex-direction:column;align-items:stretch}.gm-recovery-stats{gap:7px}.gm-recovery-stats span{font-size:11px}.gm-library-top{align-items:stretch}.gm-filter{max-width:100%;overflow-x:auto}.gm-filter button{padding:9px 11px}.game-mistakes-grid{grid-template-columns:1fr}.game-mistakes-board-col,.game-mistakes-info{padding:14px}.gm-panel-heading{flex-wrap:wrap}.game-mistakes-info h2{font-size:31px}}
+@media(max-width:600px){.game-mistakes-tabs{display:flex;width:100%}.game-mistakes-tabs a{flex:1;padding:10px 8px;font-size:12px;text-align:center}.game-mistakes-history-head>p{text-align:left}.game-mistakes-page{padding:18px 13px calc(var(--mobile-footer-clearance, 74px) + 16px)}.game-mistakes-hero{padding:26px 20px;min-height:205px;border-radius:17px}.game-mistakes-hero-content{max-width:100%}.game-mistakes-hero-content>p{font-size:13px}.game-mistakes-hero-art{display:none}.game-mistakes-kpis{gap:9px;margin:12px 0}.gm-kpi{padding:14px;border-radius:12px}.gm-kpi strong{font-size:32px}.gm-kpi-icon{width:31px;height:31px;font-size:18px}.gm-kpi small{font-size:10px}.game-mistakes-recovery{grid-template-columns:1fr;padding:19px;gap:10px;margin-bottom:30px}.gm-recovery-icon{display:none}.gm-recovery-actions{grid-column:1;flex-direction:column;align-items:stretch}.gm-recovery-stats{gap:7px}.gm-recovery-stats span{font-size:11px}.gm-library-top{align-items:stretch}.gm-filter{max-width:100%;overflow-x:auto}.gm-filter button{padding:9px 11px}.game-mistakes-grid{grid-template-columns:1fr}.game-mistakes-board-col,.game-mistakes-info{padding:14px}.gm-panel-heading{flex-wrap:wrap}.game-mistakes-info h2{font-size:31px}}
 @media(prefers-reduced-motion:reduce){.gm-spinner{animation:none}.gm-btn,.game-mistakes-card{transition:none}}
 
 /* Понятное начинающим объяснение: текст основан на проверенных фактах позиции. */

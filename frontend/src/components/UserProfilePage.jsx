@@ -445,7 +445,7 @@ export default function UserProfilePage({ user, onUserChange, onOpenOnboarding }
           </div>
 
           <div className="user-profile-actions">
-            <button type="button" className="user-profile-level-test-btn" onClick={() => navigate("/review")}>
+            <button type="button" className="user-profile-level-test-btn" onClick={() => navigate("/mistakes?tab=history")}>
               Мои партии против бота
             </button>
             <button type="button" className="user-profile-level-test-btn" onClick={() => navigate("/play?mode=tournament")}>

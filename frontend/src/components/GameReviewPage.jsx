@@ -1,7 +1,7 @@
 import { ArchiveImport } from "./Club.jsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
-import { Link, useParams } from "react-router-dom";
+import { Link, Navigate, useParams } from "react-router-dom";
 import {
   requestPvpApi as api,
   fetchExplainMove,
@@ -341,12 +341,111 @@ function EvalChart({ plies, selected, onSelect }) {
   );
 }
 
+export function GameArchive() {
+  const storedUserId = getStoredUser()?.id;
+  const userId = storedUserId == null ? null : Number(storedUserId);
+  const [games, setGames] = useState(() => getLocalBotGames(userId));
+  const [kind, filter] = useState("all");
+  const [cursor, page] = useState("");
+  const [next, setNext] = useState(null);
+  const [revision, refresh] = useState(0);
+  const [loadingArchive, setLoadingArchive] = useState(() => Boolean(getAccessToken()));
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!getAccessToken()) return undefined;
+    let active = true;
+    setLoadingArchive(true);
+    api("GET", "/api/game/local-history?limit=20&kind=" + kind + (cursor ? "&cursor=" + cursor : ""))
+      .then((data) => {
+        if (!active) return;
+        const saved = (data.items || []).map(fromServerGame).filter(Boolean);
+        setGames((previous) => {
+          const local = kind === "pvp" ? [] : getLocalBotGames(userId);
+          const merged = cursor ? [...previous] : [...local];
+          const signatures = new Set(local.map(moveSignature).filter(Boolean));
+          for (const game of saved) {
+            if (game.engine !== "maia3" || !signatures.has(moveSignature(game))) merged.push(game);
+          }
+          return merged.sort((a, b) => new Date(b.playedAt) - new Date(a.playedAt));
+        });
+        setNext(data.next_cursor);
+        setError("");
+      })
+      .catch(() => {
+        if (active) setError("Не удалось загрузить архив.");
+      })
+      .finally(() => {
+        if (active) setLoadingArchive(false);
+      });
+    return () => { active = false; };
+  }, [userId, kind, cursor, revision]);
+
+  return (
+    <>
+      {getAccessToken() && (
+        <div className="club archive-tools">
+          <div className="club-choice">
+            {[["all", "Все"], ["bot", "С Maia"], ["pvp", "С людьми"]].map(([value, label]) => (
+              <button
+                type="button"
+                key={value}
+                aria-pressed={kind === value}
+                onClick={() => { filter(value); page(""); setNext(null); }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <ArchiveImport refresh={() => { filter("all"); page(""); refresh((v) => v + 1); }} />
+        </div>
+      )}
+      {loadingArchive ? (
+        <p className="gm-history-status" role="status" aria-busy="true">
+          <span className="gm-spinner" aria-hidden="true" /> Загружаем историю партий…
+        </p>
+      ) : error ? (
+        <div className="game-mistakes-alert" role="alert">{error}</div>
+      ) : (
+        <section className="review-archive">
+          {games.length ? games.map((game) => (
+            <Link
+              key={game.id}
+              className="review-game-row"
+              to={`/review/game/${encodeURIComponent(game.id)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <div className="review-game-info">
+                <strong>{resultLabel(game)}</strong>
+                <span>
+                  {game.engine === "pvp" ? `PvP · ${game.opponent || "соперник"}`
+                    : game.engine === "import" ? "Импорт" : `Maia ${game.elo ?? "—"}`} · {game.playerColor === "b" ? "игра чёрными" : "игра белыми"}
+                </span>
+                <span>{formatGameDate(game.playedAt)}</span>
+                <span className="review-game-open">Открыть разбор ↗</span>
+              </div>
+              <div className="review-game-board" aria-label="Финальная позиция партии">
+                <MiniBoard fen={finalPosition(game)} width={Math.min(180, Math.max(130, window.innerWidth - 225))} />
+              </div>
+            </Link>
+          )) : <p className="review-empty">Завершённых партий пока нет. Сыграйте партию на странице «Игра» или «PvP».</p>}
+        </section>
+      )}
+      {!loadingArchive && !error && next && (
+        <div className="club">
+          <button type="button" disabled={loadingArchive} onClick={() => page(next)}>Показать ещё</button>
+        </div>
+      )}
+    </>
+  );
+}
+
 export default function GameReviewPage() {
   const { gameId } = useParams();
   const detail = Boolean(gameId);
   const storedUserId = getStoredUser()?.id;
   const userId = storedUserId == null ? null : Number(storedUserId);
-  const [games, setGames] = useState(() => getLocalBotGames(userId));
   const [selectedGame, setSelectedGame] = useState(() =>
     getLocalBotGames(userId).find((game) => game.id === gameId) || null);
   const [parsed, setParsed] = useState(null);
@@ -380,43 +479,20 @@ export default function GameReviewPage() {
   const theoryMap = useMemo(() => theoryByPly(openingLayer), [openingLayer]);
   const explaining = selected >= 0 && explainingKey === selected;
 
-  const [kind,filter] = useState("all");
-  const [cursor,page] = useState("");
-  const [next,setNext] = useState(null);
-  const [revision,refresh] = useState(0);
-  const [loadingArchive,setLoadingArchive] = useState(false);
   useEffect(() => {
-    if (!getAccessToken()) return;
+    if (!getAccessToken() || !gameId) return undefined;
     let active = true;
-    if (gameId) {
-      if (!/^server-[0-9]+$/.test(gameId)) return;
-      api("GET","/api/game/"+gameId.slice(7)).then(row=>{
-        if (!active) return;
-        const game=fromServerGame({...row,moves:row.moves.map(move=>move.uci)});
-        if (!game) throw new Error();
-        setSelectedGame(game);
-      }).catch(()=>{if(active)setError("Не удалось открыть партию.")});
-      return ()=>{active=false};
-    }
-    setLoadingArchive(true);
-    api("GET","/api/game/local-history?limit=20&kind="+kind+(cursor?"&cursor="+cursor:"")).then(data=>{
-      if(!active)return;
-      const saved=(data.items||[]).map(fromServerGame).filter(Boolean);
-      setGames(previous=>{
-        const local=kind==="pvp"?[]:getLocalBotGames(userId);
-        const merged=cursor?[...previous]:[...local];
-        const signatures=new Set(local.map(moveSignature).filter(Boolean));
-        for(const game of saved){
-          if(game.engine!=="maia3" || !signatures.has(moveSignature(game)))merged.push(game);
-        }
-        return merged.sort((a,b)=>new Date(b.playedAt)-new Date(a.playedAt));
-      });
-      setNext(data.next_cursor);
-      setError("");
-    }).catch(()=>{if(active)setError("Не удалось загрузить архив.")})
-      .finally(()=>{if(active)setLoadingArchive(false)});
-    return ()=>{active=false};
-  }, [gameId,userId,kind,cursor,revision]);
+    if (!/^server-[0-9]+$/.test(gameId)) return undefined;
+    api("GET", "/api/game/" + gameId.slice(7)).then((row) => {
+      if (!active) return;
+      const game = fromServerGame({ ...row, moves: row.moves.map((move) => move.uci) });
+      if (!game) throw new Error();
+      setSelectedGame(game);
+    }).catch(() => {
+      if (active) setError("Не удалось открыть партию.");
+    });
+    return () => { active = false; };
+  }, [gameId]);
 
   useEffect(() => {
     if (!detail || !selectedGame) return;
@@ -736,29 +812,7 @@ export default function GameReviewPage() {
     return false;
   }
 
-  if (!detail) return <main className="review-page review-page--archive">
-    <header className="review-heading">
-      <h1>История партий</h1><p>Откройте партию, чтобы просмотреть ходы и оценки.</p></header>
-    {getAccessToken() && <div className="club archive-tools">
-      <div className="club-choice">{[["all","Все"],["bot","С Maia"],["pvp","С людьми"]].map(([value,label])=>
-        <button key={value} aria-pressed={kind===value} onClick={()=>{filter(value);page("");setNext(null)}}>{label}</button>)}</div>
-      <ArchiveImport refresh={()=>{filter("all");page("");refresh(v=>v+1)}}/>
-      {error && <p role="alert">{error}</p>}
-    </div>}
-    <section className="review-archive">
-      {games.length ? games.map((game) => <Link key={game.id} className="review-game-row"
-        to={`/review/game/${encodeURIComponent(game.id)}`} target="_blank" rel="noopener noreferrer">
-        <div className="review-game-info"><strong>{resultLabel(game)}</strong>
-          <span>{game.engine === "pvp" ? `PvP · ${game.opponent || "соперник"}` : game.engine==="import" ? "Импорт" : `Maia ${game.elo ?? "—"}`} · {game.playerColor === "b" ? "игра чёрными" : "игра белыми"}</span>
-          <span>{formatGameDate(game.playedAt)}</span>
-          <span className="review-game-open">Открыть разбор ↗</span></div>
-        <div className="review-game-board" aria-label="Финальная позиция партии">
-          <MiniBoard fen={finalPosition(game)} width={Math.min(180, Math.max(130, window.innerWidth - 225))} />
-        </div>
-      </Link>) : <p className="review-empty">Завершённых партий пока нет. Сыграйте партию на странице «Игра» или «PvP».</p>}
-    </section>
-    {next && <div className="club"><button disabled={loadingArchive} onClick={()=>page(next)}>Показать ещё</button></div>}
-  </main>;
+  if (!detail) return <Navigate to="/mistakes?tab=history" replace />;
 
   const boardWidth = Math.min(620, Math.max(250, window.innerWidth - 210));
   const currentMove = selected >= 0 ? parsed?.moves[selected] : null;
@@ -777,7 +831,7 @@ export default function GameReviewPage() {
     : "";
 
   return <main className="review-page review-page--detail">
-    <header className="review-heading"><Link className="review-back" to="/review">Все партии</Link>
+    <header className="review-heading"><Link className="review-back" to="/mistakes?tab=history">К истории партий</Link>
       <span className="review-kicker">РАЗБОР ПАРТИИ</span><h1>{selectedGame ? resultLabel(selectedGame) : "Загружаем партию"}</h1>
       {selectedGame && <p className="review-meta">
         <span className="review-meta-elo">{selectedGame.engine === "pvp"

@@ -3642,7 +3642,7 @@ const fetchBestMove = useCallback(
                     to={
                       reviewArchiveId
                         ? `/review/game/${reviewArchiveId}`
-                        : "/review"
+                        : "/mistakes?tab=history"
                     }
                     target="_blank"
                     rel="noopener noreferrer"
@@ -3722,7 +3722,7 @@ const fetchBestMove = useCallback(
           {gameResult && (
             <Link
               className="ctrl-btn ctrl-btn--review"
-              to={reviewArchiveId ? `/review/game/${reviewArchiveId}` : "/review"}
+              to={reviewArchiveId ? `/review/game/${reviewArchiveId}` : "/mistakes?tab=history"}
               target="_blank"
               rel="noopener noreferrer"
             >
