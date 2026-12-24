@@ -737,7 +737,7 @@
 
   .main-area .move-pair {
     height: 32px;
-    grid-template-columns: 26px minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: 26px repeat(2, minmax(0, 100px));
     /* Симметричный отступ справа, чтобы колонки ходов не уезжали влево
        относительно ромба заголовка (номер занимает 24px слева). */
     padding: 2px 24px 2px 0;

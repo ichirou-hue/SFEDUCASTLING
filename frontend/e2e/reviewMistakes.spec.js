@@ -221,7 +221,7 @@ test('review and mistakes tabs are merged into one «Разбор партий»
   const tabs = page.locator('.game-mistakes-tabs');
   await expect(tabs.getByRole('link', { name: 'Мои ошибки' })).toHaveAttribute('aria-current', 'page');
   await expect(tabs.getByRole('link', { name: 'История партий' })).not.toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('.game-mistakes-kpis')).toBeVisible();
+  await expect(page.locator('.gm-progress')).toBeVisible();
 
   await tabs.getByRole('link', { name: 'История партий' }).click();
   await expect(page).toHaveURL(/\/mistakes\?tab=history$/);
@@ -229,11 +229,11 @@ test('review and mistakes tabs are merged into one «Разбор партий»
   await expect(page.getByRole('heading', { name: 'История партий' })).toBeVisible();
   const row = page.locator('.review-game-row').filter({ hasText: 'PvP · Соперник' });
   await expect(row).toBeVisible();
-  await expect(page.locator('.game-mistakes-kpis')).toHaveCount(0);
+  await expect(page.locator('.gm-progress')).toHaveCount(0);
 
   await tabs.getByRole('link', { name: 'Мои ошибки' }).click();
   await expect(page).toHaveURL(/\/mistakes$/);
-  await expect(page.locator('.game-mistakes-kpis')).toBeVisible();
+  await expect(page.locator('.gm-progress')).toBeVisible();
 });
 
 test('old /review route opens the game history tab', async ({ page }) => {
@@ -246,7 +246,17 @@ test('old /review route opens the game history tab', async ({ page }) => {
   expect(requests.filter((r) => r.pathname.startsWith('/api/game/mistakes'))).toEqual([]);
 });
 
-test('mistakes tab shows KPIs and recovery controls', async ({ page }) => {
+test('move rows reflect progress and line up across statuses', async ({ page }) => {
+  const items = ['new', 'in_progress', 'solved'].map((status, i) => mistakeCard(i + 1, { status }));
+  await setup(page, { mistakes: { items, total: items.length } });
+  await page.goto('/mistakes');
+  const rows = page.locator('.game-mistakes-card');
+  await expect(rows.locator('.gm-action')).toHaveText([/Разобрать/, /Продолжить/, /Повторить/]);
+  const dates = await rows.locator('time').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().right));
+  expect(Math.max(...dates) - Math.min(...dates)).toBeLessThan(1);
+});
+
+test('mistakes show progress and the first move without a recovery prompt', async ({ page }) => {
   const { requests } = await setup(page, {
     mistakes: { items: [mistakeCard(1)], total: 1 },
     recovery: {
@@ -261,23 +271,12 @@ test('mistakes tab shows KPIs and recovery controls', async ({ page }) => {
   });
   await page.goto('/mistakes');
 
-  await expect(page.locator('.game-mistakes-kpis')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Сохранённые позиции' })).toBeVisible();
-  const kpi = (name) => page.locator('.gm-kpi').filter({ hasText: name });
-  await expect(kpi('Всего ошибок').locator('strong')).toHaveText('5');
-  await expect(kpi('Зевки').locator('strong')).toHaveText('3');
-  await expect(kpi('Ждут исправления').locator('strong')).toHaveText('3');
-  await expect(kpi('Исправлено').locator('strong')).toHaveText('2');
-
-  const recovery = page.locator('.game-mistakes-recovery');
-  await expect(recovery).toContainText('4 партий на сервере');
-  await expect(recovery).toContainText('1 без оценки Stockfish');
-  const serverButton = recovery.getByRole('button', { name: 'Проверить серверный архив' });
-  await expect(serverButton).toBeEnabled();
-  await expect(recovery.getByRole('button', { name: /Импортировать с устройства/ })).toBeDisabled();
-  await serverButton.click();
-  await expect(page.locator('.game-mistakes-notice')).toHaveText('Обработка архива запущена');
-  expect(requests.some((r) => r.pathname === '/api/game/mistakes/recovery' && r.method === 'POST')).toBe(true);
+  await expect(page.locator('.gm-progress')).toBeVisible();
+  await expect(page.locator('.gm-progress')).toContainText('2 из 5');
+  await expect(page.locator('.game-mistakes-card')).toBeInViewport();
+  await expect(page.getByText('Проверить серверный архив')).toHaveCount(0);
+  await expect(page.locator('.gm-filter')).toHaveValue('');
+  expect(requests.some(r => r.pathname === '/api/game/mistakes/recovery' && r.method === 'POST')).toBe(false);
   await expect(page.locator('.game-mistakes-card')).toHaveCount(1);
 });
 
@@ -304,15 +303,15 @@ test('mistakes filters and pagination request the expected pages', async ({ page
   await expect(pager.getByRole('button', { name: '← Назад' })).toBeDisabled();
 
   const filter = page.locator('.gm-filter');
-  await filter.getByRole('button', { name: 'Не разобрано' }).click();
+  await filter.selectOption('new');
   await expect(page.locator('.game-mistakes-card')).toHaveCount(3);
-  await expect(filter.getByRole('button', { name: 'Не разобрано' })).toHaveClass(/is-active/);
+  await expect(filter).toHaveValue('new');
   expect(
     requests.some((r) => r.pathname === '/api/game/mistakes' && r.search.includes('status=new')
       && r.search.includes('offset=0')),
   ).toBe(true);
 
-  await filter.getByRole('button', { name: 'Все' }).click();
+  await filter.selectOption('');
   await expect(page.locator('.game-mistakes-card')).toHaveCount(18);
   await expect(page.locator('.game-mistakes-pagination')).toContainText('1 / 2');
   await page.locator('.game-mistakes-pagination')
@@ -359,23 +358,17 @@ test('switching mistakes filter keeps scroll position and page content', async (
   const filter = page.locator('.gm-filter');
   await filter.evaluate((element) => element.scrollIntoView({ block: 'center' }));
   const before = await getScrollPosition(page);
-  expect(before).toBeGreaterThan(120);
-
-  const filterButton = filter.getByRole('button', { name: 'Не разобрано' });
-  const box = await filterButton.boundingBox();
-  expect(box).not.toBeNull();
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await filter.selectOption('new');
   const library = page.locator('.game-mistakes-library');
   await expect(library).toHaveAttribute('aria-busy', 'true');
   await expect(page.locator('.game-mistakes-card')).toHaveCount(18);
-  await expect(page.locator('.game-mistakes-recovery')).toBeAttached();
+  await expect(page.locator('.gm-progress')).toBeVisible();
   await expect(page.locator('.game-mistakes-loading')).toHaveCount(0);
   const during = await getScrollPosition(page);
   expect(Math.abs(during - before)).toBeLessThanOrEqual(2);
 
   await expect(library).not.toHaveAttribute('aria-busy', 'true');
-  await expect(filter.getByRole('button', { name: 'Не разобрано' }))
-    .toHaveAttribute('aria-pressed', 'true');
+  await expect(filter).toHaveValue('new');
   const after = await getScrollPosition(page);
   expect(Math.abs(after - before)).toBeLessThanOrEqual(2);
 });
@@ -892,13 +885,13 @@ test('weekly plan requests puzzles for the selected topic', async ({ page }) => 
 test('mistake status and page survive a visit to the source game', async ({ page }) => {
   await setup(page, { mistakes: { items: [mistakeCard(51)], total: 25 } });
   await page.goto('/mistakes');
-  await page.locator('.gm-filter').getByText('Не разобрано').click();
+  await page.locator('.gm-filter').selectOption('new');
   await page.getByRole('button', { name: /Далее/ }).click();
   await page.locator('.game-mistakes-card').click();
   await page.locator('.gm-detail-link').click();
   await page.locator('.review-back').click();
   await expect(page).toHaveURL(/\/mistakes\?status=new&page=2$/);
-  await expect(page.locator('.gm-filter').getByText('Не разобрано')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.gm-filter')).toHaveValue('new');
 });
 
 test('history filter survives a game opened in a separate tab', async ({ page }) => {

@@ -3246,7 +3246,9 @@ svg,
 /* --- Список ходов (чередование цветов как на макете) --- */
 .move-pair {
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: 24px repeat(2, minmax(0, 100px));
+  justify-content: center;
   align-items: center;
   height: auto;
   min-height: 36px;
@@ -3309,20 +3311,11 @@ svg,
   font-size: 13px;
   text-align: left;
 }
-.move-pair .move-w {
-  flex: 1 1 0;
-  min-width: 0;
-  white-space: nowrap;
-  justify-content: flex-start;
-  text-align: left; /* Белые ходы начинаются с одного x */
-  padding-inline: 4px;
-}
+.move-pair .move-w,
 .move-pair .move-b {
-  flex: 1 1 0;
   min-width: 0;
   white-space: nowrap;
-  justify-content: flex-end;
-  text-align: right; /* Чёрные ходы заканчиваются на одном x */
+  justify-content: center;
   padding-inline: 4px;
 }
 

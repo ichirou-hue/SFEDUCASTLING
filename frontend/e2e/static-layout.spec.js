@@ -281,13 +281,21 @@ test('party waiting and active rooms fit without any scroll', async ({ page }, t
   await setUp(page);
   const state = mockPvp(page, { active: false });
 
-  for (const viewport of viewports(testInfo)) {
+  const sizes = viewports(testInfo);
+  if (testInfo.project.name === 'desktop') sizes.push({ width: 1920, height: 1080 });
+  for (const viewport of sizes) {
     await page.setViewportSize(viewport);
     await page.goto('/play?mode=human');
     await page.getByRole('button', { name: 'Создать комнату' }).click();
     await expect(page).toHaveURL(/\/play\?mode=human#pvp\/ABCDE$/);
     await expect(page.getByLabel('Код комнаты ABCDE')).toBeVisible();
     await expectStatic(page, `pvp waiting ${viewport.width}x${viewport.height}`);
+
+    if (viewport.height > 700) {
+      const qr = await page.locator('.pvp-invite svg').boundingBox();
+      expect(qr.width).toBeGreaterThanOrEqual(viewport.width >= 761 ? (viewport.width >= 1920 ? 300 : 180) : 112);
+      expect(Math.abs(qr.width - qr.height)).toBeLessThan(1);
+    }
 
     Object.assign(state, pvpRoomState(true));
     await page.goto('about:blank');
