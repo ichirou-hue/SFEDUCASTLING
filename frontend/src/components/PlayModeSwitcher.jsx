@@ -50,7 +50,7 @@ export default function PlayModeSwitcher() {
             <circle cx="9" cy="8" r="3" />
             <path d="M3.5 20a5.5 5.5 0 0 1 11 0m3-15a3 3 0 0 1 0 6m1 3.5a5 5 0 0 1 2 4" />
           </svg>
-          <span>С человеком</span>
+          <span>PvP</span>
         </button>
         <button
           type="button"

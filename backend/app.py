@@ -87,6 +87,7 @@ from backend.api_gateway.routes.quests import router as quests_router
 from backend.api_gateway.routes.puzzle_review import router as puzzle_review_router
 from backend.api_gateway.routes.lichess_import import router as lichess_import_router
 from backend.api_gateway.routes.pvp import router as pvp_router
+from backend.api_gateway.routes.puzzle_duel import router as puzzle_duel_router
 from backend.api_gateway.routes.opening_review import router as opening_review_router
 
 if settings.is_production:
@@ -193,6 +194,7 @@ app.include_router(legal_documents_router)
 app.include_router(health_router)
 app.include_router(gigacoins_router)
 app.include_router(pvp_router)
+app.include_router(puzzle_duel_router)
 app.include_router(arena_router)
 app.include_router(progress_router)
 app.include_router(statistics_router)

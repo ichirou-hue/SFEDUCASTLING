@@ -1,0 +1,3762 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Вариант 1 — Классический PvP-контур · Дуэль задач</title>
+  <style>
+@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap");
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+:root {
+  --font-ui: "Manrope", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-display: "Calypso", Georgia, "Times New Roman", serif;
+}
+
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --page-bg: #ece6d8;
+  --page-glow-1: rgba(213, 180, 118, 0.38);
+  --page-glow-2: rgba(112, 158, 126, 0.22);
+  --surface: linear-gradient(145deg, #fffefa 0%, #fbf7ee 100%);
+  --surface-flat: #fffdf8;
+  --surface-2: rgba(48, 82, 61, 0.055);
+  --surface-3: rgba(48, 82, 61, 0.11);
+  --raised: linear-gradient(150deg, #fffefb 0%, #f8f3e8 100%);
+  --inset: rgba(255, 255, 255, 0.72);
+  --line: rgba(48, 82, 61, 0.15);
+  --line-strong: rgba(160, 124, 54, 0.4);
+  --ink: #20332d;
+  --ink-strong: #16261f;
+  --muted: #5f7067;
+  --muted-2: #7f8b83;
+  --gold: #a07c36;
+  --gold-bright: #b58733;
+  --gold-soft: rgba(169, 133, 63, 0.12);
+  --gold-line: rgba(160, 124, 54, 0.34);
+  --green: #3f7a51;
+  --green-soft: rgba(63, 122, 81, 0.1);
+  --green-line: rgba(63, 122, 81, 0.3);
+  --blue: #3f6f85;
+  --blue-soft: rgba(63, 111, 133, 0.1);
+  --blue-line: rgba(63, 111, 133, 0.28);
+  --danger: #9c3e36;
+  --danger-soft: rgba(164, 60, 53, 0.09);
+  --danger-line: rgba(164, 60, 53, 0.28);
+  --btn-gold: linear-gradient(110deg, #f8dd9f, #e2b25e);
+  --btn-gold-ink: #251c0b;
+  --btn-dark: #20332d;
+  --btn-dark-ink: #f6f4ef;
+  --shadow: 0 16px 40px rgba(48, 65, 52, 0.12);
+  --shadow-pop: 0 26px 64px rgba(32, 48, 40, 0.26);
+  --board-light: #f0ebdb;
+  --board-light-2: #e6e0cd;
+  --board-dark: #87a97b;
+  --board-dark-2: #7a9d6f;
+  --board-frame: linear-gradient(0deg, rgba(74, 178, 45, 0.5), rgba(74, 178, 45, 0.5)), linear-gradient(135deg, #5f8e50, #2f5732);
+  --board-line: rgba(226, 213, 124, 0.6);
+  --piece-white: #fdfbf3;
+  --piece-black: #1b2521;
+  --piece-stroke: #141b18;
+  --scrim: rgba(9, 22, 20, 0.62);
+  --scrim-strong: rgba(7, 18, 17, 0.78);
+  --selection: rgba(169, 133, 63, 0.24);
+  --focus: #a07c36;
+  --proto-bg: rgba(5, 14, 17, 0.94);
+  --proto-ink: #f6f4ef;
+  --proto-muted: rgba(246, 244, 239, 0.58);
+  --proto-active: #f0d39a;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page-bg: #071116;
+  --page-glow-1: rgba(213, 180, 118, 0.1);
+  --page-glow-2: rgba(62, 128, 103, 0.26);
+  --surface: linear-gradient(145deg, rgba(10, 26, 28, 0.97), rgba(7, 20, 23, 0.97));
+  --surface-flat: #0a1c1e;
+  --surface-2: rgba(246, 244, 239, 0.055);
+  --surface-3: rgba(246, 244, 239, 0.1);
+  --raised: linear-gradient(150deg, rgba(14, 32, 35, 0.97), rgba(10, 24, 27, 0.95));
+  --inset: rgba(4, 11, 12, 0.55);
+  --line: rgba(213, 180, 118, 0.22);
+  --line-strong: rgba(213, 180, 118, 0.5);
+  --ink: #f6f4ef;
+  --ink-strong: #fffdf8;
+  --muted: rgba(246, 244, 239, 0.72);
+  --muted-2: rgba(246, 244, 239, 0.48);
+  --gold: #d5b476;
+  --gold-bright: #e9cd97;
+  --gold-soft: rgba(213, 180, 118, 0.1);
+  --gold-line: rgba(213, 180, 118, 0.34);
+  --green: #9bd0a6;
+  --green-soft: rgba(102, 180, 128, 0.14);
+  --green-line: rgba(155, 208, 166, 0.32);
+  --blue: #9ac7df;
+  --blue-soft: rgba(154, 199, 223, 0.1);
+  --blue-line: rgba(154, 199, 223, 0.28);
+  --danger: #e8a094;
+  --danger-soft: rgba(220, 120, 100, 0.14);
+  --danger-line: rgba(232, 160, 148, 0.32);
+  --btn-gold: linear-gradient(110deg, #fce0a2, #e3b260);
+  --btn-gold-ink: #1b261e;
+  --btn-dark: #294239;
+  --btn-dark-ink: #f6f4ef;
+  --shadow: 0 20px 52px rgba(0, 0, 0, 0.32);
+  --shadow-pop: 0 28px 70px rgba(0, 0, 0, 0.52);
+  --board-light: #e9e4d4;
+  --board-light-2: #ddd7c4;
+  --board-dark: #7fa075;
+  --board-dark-2: #73946a;
+  --board-frame: linear-gradient(0deg, rgba(74, 178, 45, 0.43), rgba(74, 178, 45, 0.43)), linear-gradient(135deg, #4c7a44, #243f28);
+  --board-line: rgba(226, 213, 124, 0.5);
+  --piece-white: #fdfbf4;
+  --piece-black: #16211d;
+  --piece-stroke: #0f1512;
+  --scrim: rgba(4, 16, 14, 0.72);
+  --scrim-strong: rgba(3, 12, 11, 0.86);
+  --selection: rgba(213, 180, 118, 0.32);
+  --focus: #e9cd97;
+  --proto-bg: rgba(3, 10, 12, 0.95);
+  --proto-ink: #f6f4ef;
+  --proto-muted: rgba(246, 244, 239, 0.55);
+  --proto-active: #f0d39a;
+}
+
+html {
+  min-height: 100%;
+  background: var(--page-bg);
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+  background:
+    radial-gradient(1000px 520px at 82% -8%, var(--page-glow-1), transparent 62%),
+    radial-gradient(920px 620px at 2% 16%, var(--page-glow-2), transparent 64%),
+    var(--page-bg);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input {
+  font-family: inherit;
+}
+
+button {
+  color: inherit;
+}
+
+::selection {
+  background: var(--selection);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ── Служебная панель прототипа ─────────────────────────────────────── */
+
+.proto-bar {
+  position: sticky;
+  top: 0;
+  z-index: 300;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 7px 14px;
+  background: var(--proto-bg);
+  color: var(--proto-ink);
+  border-bottom: 1px solid rgba(213, 180, 118, 0.28);
+  backdrop-filter: blur(10px);
+  font-size: 12px;
+}
+
+.proto-bar__tag {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--proto-active);
+  white-space: nowrap;
+}
+
+.proto-bar__name {
+  color: var(--proto-muted);
+  font-size: 11px;
+  white-space: nowrap;
+  margin-right: 2px;
+}
+
+.proto-tabs,
+.proto-ctx {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  align-items: center;
+}
+
+.proto-tabs {
+  padding: 2px;
+  border: 1px solid rgba(213, 180, 118, 0.2);
+  border-radius: 9px;
+  background: rgba(213, 180, 118, 0.05);
+}
+
+.proto-tab,
+.proto-ctx button,
+.proto-theme {
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: rgba(246, 244, 239, 0.74);
+  font: 650 11.5px/1 var(--font-ui);
+  padding: 6px 9px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.proto-tab:hover,
+.proto-ctx button:hover,
+.proto-theme:hover {
+  color: #fff;
+  background: rgba(246, 244, 239, 0.08);
+}
+
+.proto-tab[aria-pressed="true"] {
+  background: rgba(213, 180, 118, 0.17);
+  border-color: rgba(213, 180, 118, 0.55);
+  color: var(--proto-active);
+}
+
+.proto-ctx {
+  padding-left: 8px;
+  border-left: 1px solid rgba(213, 180, 118, 0.22);
+}
+
+.proto-ctx:empty {
+  display: none;
+}
+
+.proto-ctx button {
+  border-color: rgba(213, 180, 118, 0.28);
+  background: rgba(213, 180, 118, 0.06);
+  color: var(--proto-active);
+  padding: 5px 8px;
+}
+
+.proto-ctx button[aria-pressed="true"] {
+  background: rgba(213, 180, 118, 0.24);
+  border-color: rgba(213, 180, 118, 0.65);
+  color: #fff3d6;
+}
+
+.proto-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.proto-note {
+  color: var(--proto-muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.proto-theme {
+  border-color: rgba(213, 180, 118, 0.32);
+  background: rgba(213, 180, 118, 0.08);
+  color: var(--proto-active);
+}
+
+@media (max-width: 900px) {
+  .proto-note {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .proto-bar {
+    padding: 6px 8px;
+    gap: 5px;
+  }
+  .proto-bar__name {
+    display: none;
+  }
+  .proto-tabs {
+    order: 3;
+    width: 100%;
+  }
+  .proto-right {
+    margin-left: auto;
+  }
+}
+
+/* ── Общие примитивы ────────────────────────────────────────────────── */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 9px 14px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  font: 750 13px/1.15 var(--font-ui);
+  cursor: pointer;
+  text-decoration: none;
+  transition: filter 0.16s ease, background-color 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: 0 0 16px;
+}
+
+.btn-gold {
+  background: var(--btn-gold);
+  color: var(--btn-gold-ink);
+  border-color: rgba(255, 240, 200, 0.5);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 6px 16px rgba(0, 0, 0, 0.18);
+}
+
+.btn-gold:hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+
+.btn-outline {
+  background: var(--inset);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+.btn-outline:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--gold-soft);
+}
+
+.btn-dark {
+  background: var(--btn-dark);
+  border-color: var(--btn-dark);
+  color: var(--btn-dark-ink);
+}
+
+.btn-dark:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.btn-green {
+  background: #286048;
+  border-color: #286048;
+  color: #effff7;
+}
+
+.btn-green:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.btn-danger {
+  background: var(--danger-soft);
+  border-color: var(--danger-line);
+  color: var(--danger);
+}
+
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--gold);
+  min-height: 34px;
+  padding: 6px 8px;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  color: var(--gold-bright);
+  text-decoration: underline;
+}
+
+.btn-sm {
+  min-height: 32px;
+  padding: 6px 10px;
+  font-size: 12px;
+  border-radius: 9px;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.badge--a {
+  color: var(--green);
+  border-color: var(--green-line);
+  background: var(--green-soft);
+}
+
+.badge--b {
+  color: var(--gold-bright);
+  border-color: var(--gold-line);
+  background: var(--gold-soft);
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  background: linear-gradient(145deg, #25584a, #0f2a25);
+  color: #f2d9a4;
+  font-weight: 800;
+  font-size: 14px;
+  line-height: 1;
+}
+
+:root[data-theme="light"] .avatar {
+  background: linear-gradient(145deg, #3f7a51, #234a35);
+}
+
+.avatar--opp {
+  background: linear-gradient(145deg, #35546a, #162c38);
+  color: #d7eaf5;
+}
+
+:root[data-theme="light"] .avatar--opp {
+  background: linear-gradient(145deg, #467a95, #23475b);
+}
+
+.avatar--sm {
+  width: 26px;
+  height: 26px;
+  flex-basis: 26px;
+  font-size: 11px;
+}
+
+.avatar--md {
+  width: 40px;
+  height: 40px;
+  flex-basis: 40px;
+  font-size: 15px;
+}
+
+.avatar--lg {
+  width: 56px;
+  height: 56px;
+  flex-basis: 56px;
+  font-size: 21px;
+}
+
+.qr {
+  display: inline-grid;
+  width: 148px;
+  padding: 8px;
+  border-radius: 11px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+}
+
+.qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* ── Доска ──────────────────────────────────────────────────────────── */
+
+.board-frame {
+  padding: 9px;
+  border-radius: 15px;
+  background: var(--board-frame);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.26), inset 0 0 0 1px rgba(226, 213, 124, 0.4);
+}
+
+.board {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 8px;
+  overflow: hidden;
+  container-type: inline-size;
+  user-select: none;
+  cursor: pointer;
+}
+
+.board.is-locked {
+  cursor: default;
+}
+
+.sq {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+}
+
+.sq.light {
+  background: linear-gradient(135deg, var(--board-light), var(--board-light-2));
+  box-shadow: inset 1px 0 0 var(--board-line), inset 0 1px 0 var(--board-line);
+}
+
+.sq.dark {
+  background: linear-gradient(135deg, var(--board-dark), var(--board-dark-2));
+  box-shadow: inset 1px 0 0 var(--board-line), inset 0 1px 0 var(--board-line);
+}
+
+.piece {
+  font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", "DejaVu Sans", "Arial Unicode MS", sans-serif;
+  font-size: 10.2cqw;
+  line-height: 1;
+  pointer-events: none;
+  transform: translateY(-1.5%);
+  transition: transform 0.12s ease;
+}
+
+.piece.w {
+  color: var(--piece-white);
+  -webkit-text-stroke: 1.4px var(--piece-stroke);
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.38);
+}
+
+.piece.b {
+  color: var(--piece-black);
+  -webkit-text-stroke: 0.6px rgba(255, 255, 255, 0.22);
+  text-shadow: 0 2px 3px rgba(0, 0, 0, 0.26);
+}
+
+.sq.is-sel {
+  box-shadow: inset 0 0 0 3px rgba(255, 210, 100, 0.96), inset 0 0 18px rgba(255, 210, 100, 0.35);
+}
+
+.sq.is-target::after {
+  content: "";
+  position: absolute;
+  width: 26%;
+  height: 26%;
+  border-radius: 50%;
+  background: rgba(20, 54, 40, 0.42);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.2);
+  pointer-events: none;
+}
+
+.sq.is-last {
+  box-shadow: inset 0 0 0 3px rgba(255, 210, 100, 0.55);
+}
+
+.sq.is-good {
+  box-shadow: inset 0 0 0 4px rgba(105, 205, 128, 0.96), inset 0 0 24px rgba(105, 205, 128, 0.45);
+}
+
+.sq.is-bad {
+  box-shadow: inset 0 0 0 4px rgba(235, 108, 88, 0.96), inset 0 0 24px rgba(235, 108, 88, 0.4);
+}
+
+.board.is-locked .sq {
+  cursor: default;
+}
+
+/* ── Тост ───────────────────────────────────────────────────────────── */
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 26px;
+  z-index: 500;
+  transform: translate(-50%, 16px);
+  max-width: min(92vw, 460px);
+  padding: 10px 16px;
+  border-radius: 11px;
+  background: #122622;
+  color: #f8f1e2;
+  border: 1px solid rgba(213, 180, 118, 0.5);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.4);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.toast.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.toast.is-win {
+  border-color: rgba(120, 200, 140, 0.7);
+}
+
+.toast.is-bad {
+  border-color: rgba(232, 140, 124, 0.7);
+}
+
+/* ── Переключатель соперника (как в приложении) ─────────────────────── */
+
+.play-mode-picker {
+  display: grid;
+  gap: 7px;
+  justify-items: center;
+  margin: 0 auto;
+  max-width: 560px;
+  width: 100%;
+}
+
+.play-mode-picker__label {
+  color: var(--muted);
+  font: 800 9px/1.2 var(--font-ui);
+  letter-spacing: 0.15em;
+}
+
+.play-mode-picker__options {
+  background: var(--inset);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+  display: grid;
+  gap: 4px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 4px;
+  width: 100%;
+}
+
+.play-mode-picker__button {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: var(--muted);
+  cursor: pointer;
+  display: flex;
+  font: 600 13px/1.2 var(--font-ui);
+  gap: 8px;
+  justify-content: center;
+  min-height: 40px;
+  padding: 7px 10px;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.play-mode-picker__button svg {
+  fill: none;
+  flex: 0 0 19px;
+  height: 19px;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+  width: 19px;
+}
+
+.play-mode-picker__button:hover {
+  color: var(--ink-strong);
+}
+
+.play-mode-picker__button[aria-pressed="true"] {
+  background: var(--gold-soft);
+  border-color: var(--line-strong);
+  color: var(--gold-bright);
+  box-shadow: inset 0 0 0 1px var(--gold-line);
+}
+
+/* ── Нижняя подпись прототипа ───────────────────────────────────────── */
+
+.proto-foot {
+  max-width: 1560px;
+  margin: 18px auto 0;
+  padding: 0 clamp(12px, 1.6vw, 28px) 28px;
+  color: var(--muted-2);
+  font-size: 11px;
+  text-align: center;
+}
+
+/* ── Трофей ─────────────────────────────────────────────────────────── */
+
+.trophy {
+  display: block;
+  width: 88px;
+  height: auto;
+  margin: 0 auto 4px;
+  filter: drop-shadow(0 6px 16px rgba(251, 193, 75, 0.35));
+}
+
+/* ===== Вариант 1 · Классический PvP-контур ===== */
+
+.v1-page [hidden] {
+  display: none !important;
+}
+
+.v1-page {
+  max-width: 1560px;
+  margin: 0 auto;
+  padding: 14px clamp(12px, 1.6vw, 28px) 8px;
+}
+
+.v1-topline {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  width: min(100%, 560px);
+  margin: 0 auto 10px;
+  text-align: center;
+}
+
+.v1-heading h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(26px, 2.4vw, 38px);
+  font-weight: 400;
+  line-height: 1.05;
+  letter-spacing: 0;
+  color: var(--ink);
+}
+
+.v1-heading h1 em {
+  color: var(--gold-bright);
+  font-style: normal;
+}
+
+.v1-heading p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.v1-subrow {
+  display: flex;
+  justify-content: center;
+  margin: 0 0 16px;
+}
+
+.subswitch {
+  display: inline-grid;
+  grid-auto-flow: column;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--inset);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+
+.subswitch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 7px 16px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font: 700 13px/1 var(--font-ui);
+  cursor: pointer;
+  transition: color 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.subswitch button svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.subswitch button:hover {
+  color: var(--ink-strong);
+}
+
+.subswitch button[aria-selected="true"] {
+  background: var(--gold-soft);
+  border-color: var(--line-strong);
+  color: var(--gold-bright);
+  box-shadow: inset 0 0 0 1px var(--gold-line);
+}
+
+.v1-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 380px);
+  gap: clamp(12px, 1.4vw, 24px);
+  align-items: start;
+  max-width: 1320px;
+  margin: 0 auto;
+}
+
+.v1-board-card,
+.v1-panel {
+  min-width: 0;
+  padding: clamp(14px, 1.5vw, 22px);
+  border: 1px solid var(--line-strong);
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.v1-board-card {
+  position: relative;
+}
+
+.v1-panel {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+
+.v1-panel h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.v1-panel__block {
+  display: grid;
+  gap: 10px;
+}
+
+/* ── Лобби ──────────────────────────────────────────────────────────── */
+
+.v1-stage__head {
+  max-width: 660px;
+  margin: 0 auto 18px;
+  text-align: center;
+}
+
+.v1-kicker {
+  display: inline-block;
+  margin-bottom: 8px;
+  color: var(--gold);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.v1-stage__head h2 {
+  margin: 0 0 6px;
+  font-family: var(--font-display);
+  font-size: clamp(22px, 2.2vw, 30px);
+  font-weight: 400;
+}
+
+.v1-stage__head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.v1-stage__head p b {
+  color: var(--gold-bright);
+  letter-spacing: 0.08em;
+}
+
+.v1-formats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.v1-format {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--raised);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.v1-format:hover {
+  border-color: var(--line-strong);
+  transform: translateY(-1px);
+}
+
+.v1-format.is-active {
+  border-color: var(--gold);
+  background: linear-gradient(160deg, var(--gold-soft), transparent 62%), var(--raised);
+  box-shadow: inset 0 0 0 1px var(--gold-line), 0 10px 24px rgba(0, 0, 0, 0.12);
+}
+
+.v1-format__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.v1-format__letter {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  border: 1px solid var(--gold-line);
+  border-radius: 11px;
+  background: var(--gold-soft);
+  color: var(--gold-bright);
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.v1-format__title {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.v1-format__badge {
+  color: var(--gold);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.v1-format h3 {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.2;
+}
+
+.v1-format__radio {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-left: auto;
+  flex: 0 0 18px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 50%;
+}
+
+.v1-format.is-active .v1-format__radio {
+  border-color: var(--gold);
+}
+
+.v1-format.is-active .v1-format__radio::after {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--gold);
+}
+
+.v1-format__desc {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.v1-format__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.v1-format__tags i {
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.v1-format__viz {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 34px;
+  margin-top: 2px;
+}
+
+.v1-viz-bar {
+  flex: 1;
+  min-height: 6px;
+  border-radius: 3px 3px 0 0;
+  background: var(--gold-line);
+}
+
+.v1-viz-bar.is-on {
+  background: var(--gold);
+}
+
+.v1-format__viz--b {
+  align-items: center;
+  gap: 5px;
+}
+
+.v1-viz-pair {
+  display: grid;
+  gap: 3px;
+}
+
+.v1-viz-dot {
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 50%;
+}
+
+.v1-viz-dot.is-you {
+  border-color: var(--gold);
+  background: var(--gold);
+}
+
+.v1-viz-dot.is-opp {
+  border-color: var(--green);
+}
+
+.v1-stage__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.v1-stage__hint {
+  color: var(--muted-2);
+  font-size: 11px;
+}
+
+.v1-panel__picked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.v1-param-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.v1-label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.v1-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.v1-chip {
+  position: relative;
+  cursor: pointer;
+}
+
+.v1-chip input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.v1-chip span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--inset);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+}
+
+.v1-chip input:checked + span,
+.v1-chip span.is-checked {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+  color: var(--gold-bright);
+  box-shadow: inset 0 0 0 1px var(--gold-line);
+}
+
+.v1-chip input:focus-visible + span {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.v1-wide {
+  width: 100%;
+}
+
+.v1-enter {
+  display: flex;
+  gap: 5px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--inset);
+}
+
+.v1-enter input {
+  flex: 1;
+  min-width: 0;
+  padding: 0 10px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--gold-bright);
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.v1-enter input::placeholder {
+  color: var(--muted-2);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.v1-enter .btn {
+  min-height: 36px;
+  padding: 6px 12px;
+}
+
+.v1-rooms {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.v1-rooms h3 small {
+  margin-left: 4px;
+  color: var(--muted-2);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.v1-room {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "head btn" "info btn";
+  gap: 2px 8px;
+  align-items: center;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--inset);
+}
+
+.v1-room__head {
+  grid-area: head;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.v1-room__head b {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v1-room__info {
+  grid-area: info;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.v1-room__info small {
+  color: var(--muted-2);
+  font-size: 10px;
+}
+
+.v1-room .btn {
+  grid-area: btn;
+  align-self: center;
+}
+
+.v1-note {
+  margin: 0;
+  color: var(--muted-2);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+/* ── Ожидание ───────────────────────────────────────────────────────── */
+
+.v1-waitboard {
+  position: relative;
+  width: min(100%, 380px);
+  margin: 0 auto 14px;
+}
+
+.v1-waitboard__veil {
+  position: absolute;
+  inset: 9px;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  border-radius: 8px;
+  background: var(--scrim);
+  color: #f6f4ef;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: center;
+  backdrop-filter: blur(1.5px);
+}
+
+.v1-rules {
+  display: grid;
+  gap: 6px;
+  max-width: 460px;
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.v1-rules li {
+  position: relative;
+  padding-left: 18px;
+  line-height: 1.45;
+}
+
+.v1-rules li::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--gold);
+}
+
+.v1-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.v1-meta span b {
+  margin-left: 5px;
+  color: var(--gold-bright);
+  letter-spacing: 0.12em;
+}
+
+.v1-meta > b {
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.v1-code-grid {
+  display: flex;
+  gap: 7px;
+}
+
+.v1-code-cell {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  min-width: 0;
+  height: 50px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--inset);
+  color: var(--gold-bright);
+  font-size: clamp(20px, 2vw, 26px);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.v1-room-status {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--gold);
+  border-radius: 11px;
+  background: var(--surface-2);
+  text-align: left;
+}
+
+.v1-room-status strong {
+  font-size: 17px;
+}
+
+.v1-room-status span {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.v1-room-status.is-mine {
+  border-left-color: var(--green);
+  background: var(--green-soft);
+}
+
+.v1-room-status.is-theirs {
+  border-left-color: var(--blue);
+  background: var(--blue-soft);
+}
+
+.v1-room-status.is-waiting {
+  border-left-color: var(--gold);
+}
+
+.v1-invite {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+}
+
+.v1-invite figure {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  margin: 0;
+}
+
+.v1-invite figcaption {
+  max-width: 160px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.v1-share-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.v1-share-actions .btn {
+  justify-content: flex-start;
+}
+
+.v1-linkline {
+  margin: 0;
+  overflow: hidden;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--inset);
+  color: var(--muted);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v1-cancel {
+  justify-self: center;
+}
+
+/* ── Игровые экраны ─────────────────────────────────────────────────── */
+
+.v1-board-card--play {
+  --v1-play-w: clamp(300px, calc(100vh - 500px), 580px);
+  display: grid;
+  justify-items: center;
+}
+
+.v1-player-bar {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: min(100%, var(--v1-play-w));
+  margin: 0 auto 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--raised);
+}
+
+.v1-board-card--play .v1-player-bar:last-child {
+  margin: 8px auto 0;
+}
+
+.v1-player-bar.is-ticking {
+  border-color: var(--line-strong);
+  box-shadow: inset 0 0 0 1px var(--gold-line);
+}
+
+.v1-player-copy {
+  display: grid;
+  min-width: 0;
+}
+
+.v1-player-copy b {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v1-player-copy small {
+  color: var(--muted-2);
+  font-size: 11px;
+}
+
+.v1-player-score {
+  display: grid;
+  justify-items: center;
+  min-width: 66px;
+  padding: 5px 10px;
+  border: 1px solid var(--gold-line);
+  border-radius: 8px;
+  background: var(--gold-soft);
+  color: var(--gold-bright);
+  font-size: 18px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.v1-player-score small {
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.v1-board-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: min(100%, var(--v1-play-w));
+  margin: 0 auto 8px;
+}
+
+.v1-ov-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--inset);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.v1-ov-chip b {
+  color: var(--ink-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.v1-board-wrap {
+  position: relative;
+  width: min(100%, var(--v1-play-w));
+  margin: 0 auto;
+}
+
+.v1-cover {
+  position: absolute;
+  inset: 9px;
+  z-index: 12;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  border-radius: 8px;
+  background: var(--scrim-strong);
+  color: #f6f4ef;
+  text-align: center;
+  backdrop-filter: blur(2.5px);
+}
+
+.v1-cover[hidden] {
+  display: none !important;
+}
+
+.v1-cover__inner {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  font-size: 12.5px;
+}
+
+.v1-cover__inner strong {
+  color: #ffe3a6;
+  font-family: var(--font-display);
+  font-size: clamp(22px, 3vw, 30px);
+  font-weight: 400;
+}
+
+.v1-cover__time {
+  padding: 4px 12px;
+  border: 1px solid rgba(213, 180, 118, 0.4);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 22px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.v1-pulse {
+  width: 42px;
+  height: 42px;
+  border: 2px solid rgba(233, 205, 151, 0.25);
+  border-top-color: #e9cd97;
+  border-radius: 50%;
+  animation: v1-spin 1s linear infinite;
+}
+
+@keyframes v1-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.v1-timer-box {
+  display: grid;
+  gap: 7px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--inset);
+}
+
+.v1-timer-box__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.v1-timer-box__label {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.v1-timer-box strong {
+  color: var(--ink-strong);
+  font-size: 34px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.v1-timer-box.is-low strong {
+  color: var(--danger);
+}
+
+.v1-bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--surface-3);
+}
+
+.v1-bar > i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--gold);
+  transition: width 0.3s linear;
+}
+
+.v1-dots {
+  display: flex;
+  gap: 4px;
+}
+
+.v1-dot {
+  flex: 1;
+  height: 8px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: var(--surface-3);
+}
+
+.v1-dot.is-ok {
+  border-color: var(--green-line);
+  background: var(--green);
+}
+
+.v1-dot.is-fail {
+  border-color: var(--danger-line);
+  background: var(--danger);
+}
+
+.v1-dot.is-cur {
+  border-color: var(--gold);
+  background: var(--gold);
+  box-shadow: 0 0 0 3px var(--gold-soft);
+}
+
+.v1-puzzle-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.v1-puzzle-meta--left {
+  justify-content: flex-start;
+}
+
+.v1-puzzle-meta b {
+  color: var(--ink);
+}
+
+.v1-points-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--gold-line);
+  border-radius: 7px;
+  background: var(--gold-soft);
+  color: var(--gold-bright);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.v1-actions {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+
+.v1-rounds {
+  display: grid;
+  gap: 5px;
+}
+
+.v1-round {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--inset);
+  font-size: 11.5px;
+}
+
+.v1-round.is-cur {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+}
+
+.v1-round--sd {
+  border-style: dashed;
+}
+
+.v1-round__label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.v1-round__cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.v1-round__cell i {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.v1-round__cell.is-ok i {
+  border-color: var(--green-line);
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.v1-round__cell.is-fail i {
+  border-color: var(--danger-line);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.v1-round__cell.is-wait i {
+  border-style: dashed;
+}
+
+/* ── Результат ──────────────────────────────────────────────────────── */
+
+.v1-result-board {
+  display: grid;
+  place-items: center;
+  min-height: 610px;
+  overflow: hidden;
+}
+
+.v1-result-bg {
+  width: min(100%, 520px);
+  opacity: 0.32;
+  filter: saturate(0.5);
+}
+
+.v1-finish {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--scrim);
+  backdrop-filter: blur(2px);
+}
+
+.v1-medal {
+  position: relative;
+  width: min(100%, 410px);
+  overflow: hidden;
+  padding: 22px 20px 18px;
+  border: 1px solid var(--gold-line);
+  border-radius: 20px;
+  background: radial-gradient(120% 80% at 50% 0%, var(--gold-soft), transparent 62%), var(--raised);
+  box-shadow: var(--shadow-pop);
+  text-align: center;
+}
+
+.v1-finish.is-win .v1-medal {
+  border-color: var(--gold);
+}
+
+.v1-finish.is-loss .v1-medal {
+  border-color: var(--danger-line);
+}
+
+.v1-medal__symbol {
+  margin-bottom: 4px;
+  color: var(--gold-bright);
+  font-family: var(--font-display);
+  font-size: 64px;
+  line-height: 1;
+}
+
+.v1-medal h2 {
+  margin: 4px 0 6px;
+  color: var(--ink-strong);
+  font-family: var(--font-display);
+  font-size: clamp(28px, 3vw, 38px);
+  font-weight: 400;
+}
+
+.v1-medal p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.v1-medal__score {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 14px 0 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.v1-medal__score b {
+  color: var(--ink-strong);
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+}
+
+.v1-medal__actions {
+  display: grid;
+  gap: 8px;
+}
+
+.v1-medal__actions .row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.v1-medal__fmt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 12px;
+  color: var(--muted-2);
+  font-size: 10.5px;
+}
+
+.v1-sparks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .v1-medal {
+    animation: v1-reveal 0.32s ease-out;
+  }
+  .v1-sparks i {
+    position: absolute;
+    top: -12px;
+    width: 5px;
+    height: 10px;
+    background: #ffe293;
+    animation: v1-fall 1.7s ease-in both;
+  }
+  .v1-sparks i:nth-child(3n) {
+    background: #91efd0;
+  }
+  .v1-sparks i:nth-child(3n + 1) {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #ff9a79;
+  }
+  @keyframes v1-reveal {
+    from {
+      opacity: 0;
+      transform: scale(0.94);
+    }
+  }
+  @keyframes v1-fall {
+    to {
+      transform: translate(10px, 460px) rotate(490deg);
+    }
+  }
+}
+
+.v1-result-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.v1-result-head h3 {
+  margin: 0;
+}
+
+.v1-breakdown {
+  display: grid;
+  gap: 4px;
+  max-height: 372px;
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.v1-brow {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) 62px 62px;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--inset);
+  font-size: 11.5px;
+}
+
+.v1-brow > b {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.v1-brow__theme {
+  display: grid;
+  line-height: 1.25;
+}
+
+.v1-brow__theme small {
+  color: var(--muted-2);
+  font-size: 10px;
+}
+
+.v1-brow__cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.v1-brow__cell i {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.v1-brow__cell i.ok {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.v1-brow__cell i.fail {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.v1-brow--head {
+  grid-template-columns: 22px minmax(0, 1fr) 62px 62px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted-2);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  padding-bottom: 0;
+  text-transform: uppercase;
+}
+
+.v1-brow--b {
+  grid-template-columns: 70px minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.v1-brow--b.is-sd {
+  border-style: dashed;
+  border-color: var(--gold-line);
+  background: var(--gold-soft);
+}
+
+/* ── Вкладка «Партия» и заглушка другого режима ─────────────────────── */
+
+.v1-party-boardwrap {
+  width: min(100%, 470px);
+  margin: 0 auto;
+}
+
+.v1-sides {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.v1-side {
+  padding: 10px 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--inset);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.v1-side.is-on {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+  color: var(--gold-bright);
+}
+
+.v1-other {
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  max-width: 520px;
+  margin: 28px auto;
+  padding: 28px;
+  border: 1px solid var(--line-strong);
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  text-align: center;
+}
+
+.v1-other h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 400;
+}
+
+.v1-other p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* ── Адаптив ────────────────────────────────────────────────────────── */
+
+@media (max-width: 900px) {
+  .v1-layout {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 660px;
+  }
+  .v1-invite {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 760px) {
+  .v1-page {
+    padding: 10px 12px 4px;
+  }
+  .v1-heading h1 {
+    font-size: clamp(23px, 6vw, 30px);
+  }
+  .v1-board-card,
+  .v1-panel {
+    padding: 13px;
+    border-radius: 15px;
+  }
+  .v1-formats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .v1-subrow {
+    margin-bottom: 12px;
+  }
+  .subswitch {
+    width: 100%;
+  }
+  .subswitch button {
+    justify-content: center;
+    padding: 8px 8px;
+  }
+  .v1-invite {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 10px;
+  }
+  .v1-invite figcaption {
+    display: none;
+  }
+  .v1-QR,
+  .v1-invite .qr {
+    width: 118px;
+  }
+  .v1-board-card--play {
+    --v1-play-w: 100%;
+  }
+  .v1-result-board {
+    min-height: 550px;
+  }
+  .v1-player-bar {
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+    gap: 7px;
+  }
+  .v1-player-score {
+    min-width: 58px;
+    font-size: 16px;
+  }
+  .v1-brow {
+    grid-template-columns: 20px minmax(0, 1fr) 56px 56px;
+  }
+  .v1-brow--head {
+    grid-template-columns: 20px minmax(0, 1fr) 56px 56px;
+  }
+  .v1-brow--b {
+    grid-template-columns: 62px minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .proto-foot {
+    padding-bottom: 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v1-pulse {
+    animation: none;
+  }
+}
+
+  </style>
+</head>
+<body>
+  <div class="proto-bar" id="protoBar"></div>
+  <div id="app"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script>
+/* ===== Общие данные, доска, QR и служебная панель прототипа ===== */
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const esc = (value) => String(value).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+
+const fmtTime = (seconds) => {
+  const safe = Math.max(0, Math.ceil(seconds));
+  return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, "0")}`;
+};
+
+/* 10 задач одной серии: сложность и цена растут. */
+const PUZZLES = [
+  { theme: "Мат в 1", rating: 820, points: 60, fen: "6k1/5ppp/8/8/8/8/5PPP/3Q2K1 w - - 0 1", sol: ["d1", "d8"], move: "Qd8#" },
+  { theme: "Мат в 1", rating: 960, points: 75, fen: "6kr/6pp/8/8/8/8/5PPP/3R2K1 w - - 0 1", sol: ["d1", "d8"], move: "Rd8#" },
+  { theme: "Вилка", rating: 1080, points: 90, fen: "4r1k1/5p1p/8/3N4/8/8/5PPP/6K1 w - - 0 1", sol: ["d5", "f6"], move: "Nf6+" },
+  { theme: "Устранение защиты", rating: 1210, points: 110, fen: "3r2k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1", sol: ["d1", "d8"], move: "Rxd8#" },
+  { theme: "Мат в 1", rating: 1340, points: 130, fen: "6k1/5ppp/8/8/8/8/5PPP/1Q4K1 w - - 0 1", sol: ["b1", "b8"], move: "Qb8#" },
+  { theme: "Оттеснение", rating: 1470, points: 150, fen: "6k1/6pp/8/8/8/8/6PP/4R1K1 w - - 0 1", sol: ["e1", "e8"], move: "Re8+" },
+  { theme: "Вилка", rating: 1600, points: 175, fen: "4r1k1/5p1p/8/3N4/8/8/5PPP/6K1 w - - 0 1", sol: ["d5", "f6"], move: "Nf6+" },
+  { theme: "Мат в 1", rating: 1740, points: 200, fen: "6k1/5ppp/8/8/8/8/5PPP/3Q2K1 w - - 0 1", sol: ["d1", "d8"], move: "Qd8#" },
+  { theme: "Мат в 2", rating: 1880, points: 230, fen: "6k1/6pp/8/8/8/8/6PP/4R1K1 w - - 0 1", sol: ["e1", "e8"], move: "Re8+" },
+  { theme: "Мат в 2", rating: 2020, points: 260, fen: "3r2k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1", sol: ["d1", "d8"], move: "Rxd8#" },
+];
+
+const MOCK = {
+  me: { name: "Алексей", initial: "А", elo: 1480 },
+  opp: { name: "Мария К.", initial: "М", elo: 1520 },
+  code: "D7K2M",
+  link: "https://sfeducastling.ru/play?mode=human#duel/D7K2M",
+  rooms: [
+    { id: "r1", host: "Игорь П.", elo: 1420, format: "a", meta: "10 задач · 8:00", wait: "ждёт 1 мин" },
+    { id: "r2", host: "Вера С.", elo: 1560, format: "b", meta: "5 раундов · 60 с", wait: "ждёт 2 мин" },
+    { id: "r3", host: "Тимур А.", elo: 1390, format: "a", meta: "10 задач · 5:00", wait: "ждёт 4 мин" },
+  ],
+};
+
+const FORMATS = {
+  a: {
+    id: "a",
+    letter: "A",
+    badge: "Формат A",
+    short: "Серия",
+    name: "Серия по нарастающей",
+    desc: "10 задач от простых к сложным, одинаковые для обоих. Каждый решает в своём темпе, а время на серию общее. За верные решения начисляются очки.",
+    tags: ["10 задач", "общий таймер", "очки"],
+    timeLabel: "Время на серию",
+    timeOptions: [[300, "5 мин"], [480, "8 мин"], [600, "10 мин"]],
+  },
+  b: {
+    id: "b",
+    letter: "B",
+    badge: "Формат B",
+    short: "Пенальти",
+    name: "Пенальти по очереди",
+    desc: "Раунды: игроки по очереди решают задачу. Решил — очко, ошибся или не успел — ноль. При ничьей после основных раундов — sudden death до первого промаха.",
+    tags: ["5 раундов", "по очереди", "sudden death"],
+    timeLabel: "Время на ход",
+    timeOptions: [[45, "45 с"], [60, "60 с"], [90, "90 с"]],
+  },
+};
+
+const ICON = {
+  arrow: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>',
+  join: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v16h-6M3 12h12m-5-5 5 5-5 5"/></svg>',
+  bolt: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 10-13h-8z"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>',
+  chess: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 3 2 2h-8l2-2zM7 9h10l1 8H6zM5 17h14v3H5z"/></svg>',
+  puzzle: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4a2 2 0 1 1 4 0v2h3a1 1 0 0 1 1 1v3h-2a2 2 0 1 0 0 4h2v3a1 1 0 0 1-1 1h-3v-2a2 2 0 1 0-4 0v2H6a1 1 0 0 1-1-1v-3h2a2 2 0 1 0 0-4H5V7a1 1 0 0 1 1-1h4z"/></svg>',
+};
+
+const TROPHY = `<svg class="trophy" viewBox="0 0 96 88" aria-hidden="true">
+  <defs><linearGradient id="trophy-gold"><stop stop-color="#b87924"/><stop offset=".25" stop-color="#fff2b6"/><stop offset=".53" stop-color="#f5bb48"/><stop offset=".85" stop-color="#cc812a"/><stop offset="1" stop-color="#ffdc79"/></linearGradient></defs>
+  <path d="M25 19H9Q9 46 34 46M71 19H87Q87 46 62 46" fill="none" stroke="#f8d782" stroke-width="5" stroke-linejoin="round"/>
+  <path fill="url(#trophy-gold)" d="M22 11H74Q73 50 52 54V63Q52 69 65 70V75H31V70Q44 69 44 63V54Q23 50 22 11Z"/>
+  <path d="M22 11H74M30 78H66" stroke="#ffe8a6" stroke-linecap="round" stroke-width="5"/>
+  <path d="m48 20 3.6 7.6 8.4 1.1-6.1 5.9 1.5 8.4-7.4-4-7.4 4 1.5-8.4-6.1-5.9 8.4-1.1Z" fill="#79501d"/>
+</svg>`;
+
+/* ── Доска ──────────────────────────────────────────────────────────── */
+
+const GLYPH = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
+
+function fenMap(fen) {
+  const map = {};
+  const rows = String(fen || "").trim().split(/\s+/)[0].split("/");
+  rows.forEach((row, r) => {
+    let file = 0;
+    for (const ch of row) {
+      if (/\d/.test(ch)) {
+        file += Number(ch);
+      } else {
+        const sq = "abcdefgh"[file] + (8 - r);
+        map[sq] = { t: ch.toLowerCase(), c: ch === ch.toUpperCase() ? "w" : "b" };
+        file++;
+      }
+    }
+  });
+  return map;
+}
+
+function boardHtml(fen) {
+  const map = fenMap(fen);
+  let html = "";
+  for (let rank = 8; rank >= 1; rank--) {
+    for (let file = 0; file < 8; file++) {
+      const sq = "abcdefgh"[file] + rank;
+      const isDark = (file + rank) % 2 === 1;
+      const piece = map[sq];
+      html += `<div class="sq ${isDark ? "dark" : "light"}" data-sq="${sq}">${piece ? `<span class="piece ${piece.c}">${GLYPH[piece.t]}</span>` : ""}</div>`;
+    }
+  }
+  return html;
+}
+
+class Board {
+  constructor(root, opts = {}) {
+    this.root = root;
+    this.onMove = opts.onMove || (() => {});
+    this.locked = true;
+    this.puzzle = null;
+    this.sel = null;
+    this.sol = null;
+    this.root.addEventListener("click", (event) => {
+      const sq = event.target.closest(".sq");
+      if (!sq || !this.root.contains(sq) || this.locked || !this.puzzle) return;
+      this.click(sq.dataset.sq);
+    });
+  }
+
+  setPuzzle(puzzle, opts = {}) {
+    this.puzzle = puzzle;
+    this.sol = puzzle.sol;
+    this.sel = null;
+    this.locked = !!opts.locked;
+    this.root.innerHTML = boardHtml(puzzle.fen);
+    this.paint();
+  }
+
+  setLocked(value) {
+    this.locked = !!value;
+    this.root.classList.toggle("is-locked", this.locked);
+  }
+
+  sqNode(sq) {
+    return this.root.querySelector(`.sq[data-sq="${sq}"]`);
+  }
+
+  clearMarks() {
+    this.root.querySelectorAll(".sq").forEach((node) => {
+      node.classList.remove("is-sel", "is-target", "is-good", "is-bad", "is-last");
+    });
+  }
+
+  paint() {
+    this.root.classList.toggle("is-locked", this.locked);
+    this.clearMarks();
+    if (this.sel) {
+      this.sqNode(this.sel)?.classList.add("is-sel");
+      if (this.sol && this.sel === this.sol[0]) this.sqNode(this.sol[1])?.classList.add("is-target");
+    }
+  }
+
+  click(sq) {
+    if (this.locked || !this.puzzle) return;
+    const map = fenMap(this.puzzle.fen);
+    const turn = this.puzzle.fen.split(" ")[1] || "w";
+    if (this.sel) {
+      const from = this.sel;
+      if (sq === from) {
+        this.sel = null;
+        this.paint();
+        return;
+      }
+      const ok = from === this.sol[0] && sq === this.sol[1];
+      this.locked = true;
+      this.sel = null;
+      this.markMove(from, sq, ok);
+      later(() => this.onMove(from, sq, ok), ok ? 460 : 720);
+      return;
+    }
+    if (map[sq] && map[sq].c === turn) {
+      this.sel = sq;
+      this.paint();
+    }
+  }
+
+  markMove(from, to, ok) {
+    this.clearMarks();
+    const a = this.sqNode(from);
+    const b = this.sqNode(to);
+    a?.classList.add("is-last");
+    b?.classList.add(ok ? "is-good" : "is-bad");
+    if (ok && a && b) {
+      const piece = a.querySelector(".piece");
+      if (piece) {
+        b.querySelector(".piece")?.remove();
+        b.appendChild(piece);
+      }
+    }
+    this.root.classList.add("is-locked");
+  }
+
+  playSolution() {
+    if (!this.puzzle || this.locked) return false;
+    const [from, to] = this.sol;
+    this.locked = true;
+    this.sel = null;
+    this.markMove(from, to, true);
+    later(() => this.onMove(from, to, true), 420);
+    return true;
+  }
+}
+
+/* ── Псевдо-QR (детерминированный, без внешних библиотек) ───────────── */
+
+function qrSvg(text) {
+  const n = 21;
+  let seed = 0;
+  for (let i = 0; i < text.length; i++) seed = (seed * 31 + text.charCodeAt(i)) >>> 0;
+  const rnd = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const cells = new Set();
+  const finder = (ox, oy) => {
+    for (let y = 0; y < 7; y++) {
+      for (let x = 0; x < 7; x++) {
+        const edge = x === 0 || y === 0 || x === 6 || y === 6;
+        const core = x >= 2 && x <= 4 && y >= 2 && y <= 4;
+        if (edge || core) cells.add(`${ox + x},${oy + y}`);
+      }
+    }
+  };
+  const reserved = (x, y) => {
+    const inFinder = (x < 8 && y < 8) || (x > n - 9 && y < 8) || (x < 8 && y > n - 9);
+    const inAlign = x >= n - 9 && x <= n - 5 && y >= n - 9 && y <= n - 5;
+    return inFinder || inAlign;
+  };
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      if (reserved(x, y)) continue;
+      if (x === 6 || y === 6) {
+        if ((x + y) % 2 === 0) cells.add(`${x},${y}`);
+      } else if (rnd() > 0.53) {
+        cells.add(`${x},${y}`);
+      }
+    }
+  }
+  finder(0, 0);
+  finder(n - 7, 0);
+  finder(0, n - 7);
+  for (let y = 0; y < 5; y++) {
+    for (let x = 0; x < 5; x++) {
+      const edge = x === 0 || y === 0 || x === 4 || y === 4;
+      const mid = x === 2 && y === 2;
+      if (edge || mid) cells.add(`${n - 9 + x},${n - 9 + y}`);
+    }
+  }
+  let rects = "";
+  cells.forEach((key) => {
+    const [x, y] = key.split(",").map(Number);
+    rects += `<rect x="${x}" y="${y}" width="1" height="1"/>`;
+  });
+  return `<svg viewBox="0 0 ${n} ${n}" role="img" aria-label="QR-код для входа в дуэль" shape-rendering="crispEdges"><rect width="${n}" height="${n}" fill="#fff"/><g fill="#0b1b1d">${rects}</g></svg>`;
+}
+
+/* ── Таймеры, тосты, копирование ────────────────────────────────────── */
+
+let timers = [];
+
+function later(fn, ms) {
+  const id = setTimeout(fn, ms);
+  timers.push({ kind: "t", id });
+  return id;
+}
+
+function every(fn, ms) {
+  const id = setInterval(fn, ms);
+  timers.push({ kind: "i", id });
+  return id;
+}
+
+function clearTimers() {
+  timers.forEach(({ kind, id }) => {
+    if (kind === "i") clearInterval(id);
+    else clearTimeout(id);
+  });
+  timers = [];
+}
+
+let toastTimer = null;
+
+function toast(message, tone = "") {
+  const node = document.getElementById("toast");
+  if (!node) return;
+  node.textContent = message;
+  node.className = `toast is-visible${tone ? ` is-${tone}` : ""}`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    node.className = "toast";
+  }, 2500);
+}
+
+async function copyText(text, message) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (error) {
+    /* file:// и приватный режим — просто показываем тост */
+  }
+  if (message) toast(message);
+}
+
+/* ── Служебная панель прототипа и тема ──────────────────────────────── */
+
+const SCREEN_TABS = [
+  ["party", "Партия"],
+  ["lobby", "Лобби"],
+  ["wait", "Ожидание"],
+  ["a", "Формат A"],
+  ["b", "Формат B"],
+  ["result", "Результат"],
+];
+
+const proto = {
+  variant: "1",
+  name: "",
+  activeTab: null,
+  ctx: [],
+  onScreen: () => {},
+  onCtx: () => {},
+  render() {
+    const bar = document.getElementById("protoBar");
+    if (!bar) return;
+    const dark = document.documentElement.dataset.theme !== "light";
+    bar.innerHTML = `
+      <span class="proto-bar__tag">Прототип · Вариант ${this.variant}</span>
+      <span class="proto-bar__name">${esc(this.name)}</span>
+      <div class="proto-tabs" role="group" aria-label="Экраны прототипа">
+        ${SCREEN_TABS.map(([id, label]) => `<button type="button" class="proto-tab" data-proto-screen="${id}" aria-pressed="${this.activeTab === id}">${label}</button>`).join("")}
+      </div>
+      ${this.ctx.length
+        ? `<div class="proto-ctx">${this.ctx.map((b) => `<button type="button" data-proto-ctx="${b.key}" aria-pressed="${!!b.active}">${b.label}</button>`).join("")}</div>`
+        : '<div class="proto-ctx"></div>'}
+      <div class="proto-right">
+        <span class="proto-note">мок-данные · без бэкенда</span>
+        <button type="button" class="proto-theme" data-proto-theme>${dark ? "☾ Тёмная" : "☀ Светлая"}</button>
+      </div>`;
+    bar.querySelectorAll("[data-proto-screen]").forEach((btn) => {
+      btn.addEventListener("click", () => this.onScreen(btn.dataset.protoScreen));
+    });
+    bar.querySelectorAll("[data-proto-ctx]").forEach((btn) => {
+      btn.addEventListener("click", () => this.onCtx(btn.dataset.protoCtx));
+    });
+    bar.querySelector("[data-proto-theme]").addEventListener("click", () => {
+      const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+      setTheme(next);
+      this.render();
+    });
+  },
+};
+
+function setTheme(theme) {
+  document.documentElement.dataset.theme = theme === "light" ? "light" : "dark";
+  try {
+    localStorage.setItem("sfedu_theme", document.documentElement.dataset.theme);
+  } catch (error) {
+    /* без сохранения тема всё равно применится */
+  }
+}
+
+function initTheme() {
+  let stored = "";
+  try {
+    stored = localStorage.getItem("sfedu_theme") || "";
+  } catch (error) {
+    stored = "";
+  }
+  document.documentElement.dataset.theme = stored === "light" ? "light" : "dark";
+}
+
+/* ── Верхнеуровневый PlayModeSwitcher (как в приложении) ────────────── */
+
+const PM_ICONS = {
+  robot: '<path d="M9 5V3m6 2V3M7 7h10a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-7a3 3 0 0 1 3-3Z"/><path d="M8.5 11h.01M15.5 11h.01M8 15h8"/>',
+  human: '<circle cx="9" cy="8" r="3"/><path d="M3.5 20a5.5 5.5 0 0 1 11 0m3-15a3 3 0 0 1 0 6m1 3.5a5 5 0 0 1 2 4"/>',
+  tournament: '<path d="M7 3h10v6a5 5 0 0 1-10 0zM7 5H3v2q0 5 5 5m9-7h4v2q0 5-5 5M12 14v6m-5 1h10"/>',
+};
+const PM_LABELS = { robot: "С роботом", human: "С человеком", tournament: "Турнир" };
+
+function playModeSwitcherHtml(active) {
+  return `<section class="play-mode-picker" aria-label="Выбор соперника">
+    <span class="play-mode-picker__label">ВЫБЕРИ СОПЕРНИКА</span>
+    <div class="play-mode-picker__options" role="group" aria-label="Режим игры">
+      ${["robot", "human", "tournament"].map((id) => `<button type="button" class="play-mode-picker__button" data-top-mode="${id}" aria-pressed="${active === id}"><svg viewBox="0 0 24 24" aria-hidden="true">${PM_ICONS[id]}</svg><span>${PM_LABELS[id]}</span></button>`).join("")}
+    </div>
+  </section>`;
+}
+
+function bindTopMode(root, handler) {
+  root.querySelectorAll("[data-top-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => handler(btn.dataset.topMode));
+  });
+}
+
+function otherModeText(mode) {
+  return {
+    title: mode === "robot" ? "Игра с роботом" : "Турнир",
+    text: "Этот раздел — вне прототипа. Верхнеуровневый переключатель «С роботом / С человеком / Турнир» остаётся на месте и работает: прототип показывает только ветку «С человеком» → «Дуэль задач».",
+  };
+}
+
+/* ── Мок-результаты ─────────────────────────────────────────────────── */
+
+function sumPoints(arr) {
+  return arr.reduce((total, ok, index) => total + (ok ? PUZZLES[index].points : 0), 0);
+}
+
+const RESULT_A = {
+  win: { me: [1, 1, 1, 0, 1, 1, 0, 1, 0, 0], opp: [1, 1, 0, 1, 1, 0, 1, 0, 0, 0] },
+  draw: { me: [1, 1, 1, 0, 1, 1, 0, 1, 0, 0], opp: [1, 1, 1, 0, 1, 1, 0, 1, 0, 0] },
+  loss: { me: [1, 1, 0, 1, 1, 0, 1, 0, 0, 0], opp: [1, 1, 1, 0, 1, 1, 0, 1, 0, 0] },
+};
+
+const RESULT_B = {
+  win: { rounds: [[1, 1], [0, 1], [1, 0], [1, 1], [1, 1]], sd: [[1, 0]] },
+  loss: { rounds: [[1, 1], [1, 0], [0, 1], [1, 1], [1, 1]], sd: [[0, 1]] },
+  draw: { rounds: [[1, 1], [0, 1], [1, 0], [1, 1], [1, 1]], sd: [[0, 0]] },
+};
+
+function presetResult(format, outcome) {
+  if (format === "a") {
+    const set = RESULT_A[outcome] || RESULT_A.win;
+    const me = set.me.slice();
+    const opp = set.opp.slice();
+    return { format: "a", outcome, me, opp, myScore: sumPoints(me), oppScore: sumPoints(opp), timeLeft: 412, source: "preset" };
+  }
+  const set = RESULT_B[outcome] || RESULT_B.win;
+  const rounds = set.rounds.map((pair) => pair.slice());
+  const sd = set.sd.map((pair) => pair.slice());
+  const count = (pairs, side) => pairs.reduce((total, pair) => total + (pair[side] ? 1 : 0), 0);
+  return {
+    format: "b",
+    outcome,
+    rounds,
+    sd,
+    myScore: count(rounds, 0) + count(sd, 0),
+    oppScore: count(rounds, 1) + count(sd, 1),
+    source: "preset",
+  };
+}
+
+function resultSubtitle(model) {
+  if (model.format === "a") {
+    const solvedMe = model.me.filter(Boolean).length;
+    const solvedOpp = model.opp.filter(Boolean).length;
+    return `Серия из 10 задач · решено ${solvedMe} у вас и ${solvedOpp} у соперника`;
+  }
+  const hasSd = Array.isArray(model.sd) && model.sd.length > 0;
+  if (model.outcome === "draw") return "Пенальти по очереди · sudden death: оба промахнулись";
+  return `Пенальти по очереди · 5 раундов${hasSd ? " + sudden death" : ""}`;
+}
+
+function outcomeTitle(outcome) {
+  return outcome === "win" ? "Победа!" : outcome === "draw" ? "Ничья" : "Поражение";
+}
+
+function resultBadge(outcome) {
+  return outcome === "win" ? "Вы выиграли" : outcome === "draw" ? "Равный счёт" : "Соперник сильнее";
+}
+
+/* ===== Вариант 1 · Классический PvP-контур ===== */
+
+const V1 = {
+  topMode: "human",
+  screen: "lobby",
+  format: "a",
+  timeA: 480,
+  roundsB: 5,
+  turnB: 60,
+  waitFormat: "a",
+  waitMode: "room",
+  waitTimeA: 480,
+  waitRoundsB: 5,
+  waitTurnB: 60,
+  lastResult: null,
+  resultFormat: "a",
+  resultOutcome: "win",
+  rematchPending: false,
+  a: null,
+  b: null,
+};
+
+let aBoard1 = null;
+let bBoard1 = null;
+
+function v1ShellHtml() {
+  return `<main class="v1-page">
+    <div class="v1-topline">
+      <header class="v1-heading" id="v1Heading">
+        <h1 id="v1Title">Дуэль <em>задач</em></h1>
+        <p id="v1Tagline">Задачи вместо партии · режим внутри PvP</p>
+      </header>
+      <div id="v1Switcher"></div>
+    </div>
+    <div class="v1-subrow" id="v1Subrow">
+      <div class="subswitch" role="tablist" aria-label="Режим PvP">
+        <button type="button" role="tab" data-pvp-tab="party" aria-selected="false">${ICON.chess}<span>Партия</span></button>
+        <button type="button" role="tab" data-pvp-tab="duel" aria-selected="true">${ICON.puzzle}<span>Дуэль задач</span></button>
+      </div>
+    </div>
+    <div id="v1Content"></div>
+    <p class="proto-foot">Прототип · Вариант 1 «Классический PvP-контур» · мок-данные, не подключён к приложению</p>
+  </main>`;
+}
+
+function v1VizA() {
+  return Array.from({ length: 10 }, (_, i) => `<span class="v1-viz-bar${i < 4 ? " is-on" : ""}" style="height:${30 + i * 7}%"></span>`).join("");
+}
+
+function v1VizB() {
+  return Array.from({ length: 5 }, (_, i) => `<span class="v1-viz-pair"><i class="v1-viz-dot ${i % 2 ? "is-opp" : "is-you"}"></i><i class="v1-viz-dot ${i % 2 ? "is-you" : "is-opp"}"></i></span>`).join("");
+}
+
+function v1FormatCard(id) {
+  const f = FORMATS[id];
+  const active = V1.format === id;
+  return `<button type="button" class="v1-format${active ? " is-active" : ""}" data-v1-format="${id}" aria-pressed="${active}">
+    <span class="v1-format__head">
+      <span class="v1-format__letter">${f.letter}</span>
+      <span class="v1-format__title"><span class="v1-format__badge">${f.badge}</span><h3>${f.name}</h3></span>
+      <span class="v1-format__radio" aria-hidden="true"></span>
+    </span>
+    <span class="v1-format__desc">${f.desc}</span>
+    <span class="v1-format__tags">${f.tags.map((t) => `<i>${t}</i>`).join("")}</span>
+    <span class="v1-format__viz v1-format__viz--${id}" aria-hidden="true">${id === "a" ? v1VizA() : v1VizB()}</span>
+  </button>`;
+}
+
+function v1ChipsHtml(name, options, value) {
+  return `<div class="v1-chips" role="radiogroup">${options.map(([val, label]) => `<label class="v1-chip"><input type="radio" name="${name}" value="${val}" ${Number(val) === Number(value) ? "checked" : ""}><span>${label}</span></label>`).join("")}</div>`;
+}
+
+function v1RoomsHtml() {
+  return MOCK.rooms.map((room) => {
+    const f = FORMATS[room.format];
+    return `<article class="v1-room">
+      <span class="v1-room__head"><b>${room.host}</b><span class="badge badge--${room.format}">${f.short}</span></span>
+      <span class="v1-room__info"><small>${room.elo} ELO · ${room.wait}</small><span>${room.meta}</span></span>
+      <button type="button" class="btn btn-sm btn-outline" data-join-room="${room.id}">Присоединиться</button>
+    </article>`;
+  }).join("");
+}
+
+function v1LobbyHtml() {
+  const f = FORMATS[V1.format];
+  const params = V1.format === "a"
+    ? `<span class="v1-label">${f.timeLabel}</span>${v1ChipsHtml("v1TimeA", f.timeOptions, V1.timeA)}`
+    : `<span class="v1-label">Раундов</span>${v1ChipsHtml("v1RoundsB", [[3, "3"], [5, "5"], [7, "7"]], V1.roundsB)}
+       <span class="v1-label">${f.timeLabel}</span>${v1ChipsHtml("v1TurnB", f.timeOptions, V1.turnB)}`;
+  return `<div class="v1-layout">
+    <section class="v1-board-card v1-stage">
+      <header class="v1-stage__head">
+        <span class="v1-kicker">Дуэль задач · новый режим в PvP</span>
+        <h2>Выберите формат</h2>
+        <p>Оба игрока решают задачи. Побеждает тот, кто наберёт больше очков.</p>
+      </header>
+      <div class="v1-formats">${v1FormatCard("a")}${v1FormatCard("b")}</div>
+      <div class="v1-stage__foot">
+        <span class="badge badge--${f.id}">${f.badge}</span>
+        <span>${V1.format === "a" ? "10 задач · 8:00 на серию" : "5 раундов · 60 с на ход"}</span>
+        <span class="v1-stage__hint">Выбор формата слева меняет условия комнаты справа</span>
+      </div>
+    </section>
+    <aside class="v1-panel">
+      <div class="v1-panel__block">
+        <h3>Создать дуэль</h3>
+        <div class="v1-panel__picked"><span class="badge badge--${f.id}">${f.badge}</span><b>${f.name}</b></div>
+        ${params}
+        <p class="v1-param-note">${V1.format === "a"
+          ? `Серия на ${Math.round(V1.timeA / 60)} мин: у каждого свой темп, таймер общий.`
+          : `${V1.roundsB} раунда по 2 хода · ${V1.turnB} с на задачу · sudden death при ничьей.`}</p>
+        <button type="button" class="btn btn-gold v1-wide" data-action="create">Создать комнату ${ICON.arrow}</button>
+      </div>
+      <div class="v1-panel__block">
+        <label class="v1-label" for="v1Code">Есть код от друга?</label>
+        <div class="v1-enter">
+          <input id="v1Code" maxlength="5" autocomplete="off" spellcheck="false" placeholder="Код из 5 знаков" aria-label="Код комнаты">
+          <button type="button" class="btn btn-green" data-action="join-code" disabled>Войти ${ICON.join}</button>
+        </div>
+      </div>
+      <button type="button" class="btn btn-outline v1-wide" data-action="quick">${ICON.bolt} Быстрый подбор</button>
+      <div class="v1-rooms">
+        <h3>Открытые дуэли <small>обновляются каждые 5 с</small></h3>
+        ${v1RoomsHtml()}
+      </div>
+      <p class="v1-note">Прототип: форматы, комнаты и коды — мок-данные.</p>
+    </aside>
+  </div>`;
+}
+
+function v1WireLobby() {
+  const content = $("#v1Content");
+  $$("[data-v1-format]", content).forEach((btn) => {
+    btn.addEventListener("click", () => {
+      V1.format = btn.dataset.v1Format;
+      v1RenderScreen();
+    });
+  });
+  $$('input[name="v1TimeA"]', content).forEach((input) => {
+    input.addEventListener("change", () => {
+      V1.timeA = Number(input.value);
+      v1RenderScreen();
+    });
+  });
+  $$('input[name="v1RoundsB"]', content).forEach((input) => {
+    input.addEventListener("change", () => {
+      V1.roundsB = Number(input.value);
+      v1RenderScreen();
+    });
+  });
+  $$('input[name="v1TurnB"]', content).forEach((input) => {
+    input.addEventListener("change", () => {
+      V1.turnB = Number(input.value);
+      v1RenderScreen();
+    });
+  });
+  const codeInput = $("#v1Code", content);
+  const joinBtn = $('[data-action="join-code"]', content);
+  codeInput?.addEventListener("input", () => {
+    codeInput.value = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 5);
+    joinBtn.disabled = codeInput.value.length !== 5;
+  });
+  joinBtn?.addEventListener("click", () => {
+    toast(`Подключаемся к комнате ${codeInput.value}…`);
+    V1.format = V1.format || "a";
+    v1StartGame(V1.format);
+  });
+  $('[data-action="create"]', content)?.addEventListener("click", () => {
+    V1.waitFormat = V1.format;
+    V1.waitTimeA = V1.timeA;
+    V1.waitRoundsB = V1.roundsB;
+    V1.waitTurnB = V1.turnB;
+    V1.waitMode = "room";
+    V1.screen = "wait";
+    v1RenderScreen();
+  });
+  $('[data-action="quick"]', content)?.addEventListener("click", () => {
+    V1.waitFormat = V1.format;
+    V1.waitTimeA = V1.timeA;
+    V1.waitRoundsB = V1.roundsB;
+    V1.waitTurnB = V1.turnB;
+    V1.waitMode = "quick";
+    V1.screen = "wait";
+    v1RenderScreen();
+  });
+  $$("[data-join-room]", content).forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const room = MOCK.rooms.find((r) => r.id === btn.dataset.joinRoom);
+      if (!room) return;
+      V1.format = room.format;
+      toast(`Вы вошли в комнату ${MOCK.code} · ${FORMATS[room.format].name}`);
+      v1StartGame(room.format);
+    });
+  });
+}
+
+function v1StartGame(format) {
+  clearTimers();
+  V1.a = null;
+  V1.b = null;
+  V1.lastResult = null;
+  V1.rematchPending = false;
+  V1.format = format;
+  if (format === "a") {
+    V1.screen = "a";
+  } else {
+    V1.b = v1FreshB("default");
+    V1.screen = "b";
+  }
+  v1RenderScreen();
+}
+
+function v1WaitHtml() {
+  const f = FORMATS[V1.waitFormat];
+  const isA = V1.waitFormat === "a";
+  const timeLabel = isA ? `${Math.round(V1.waitTimeA / 60)}:00 на серию` : `${V1.waitRoundsB} раундов · ${V1.waitTurnB} с на ход`;
+  const rules = isA
+    ? ["Одинаковые 10 задач для обоих — от простых к сложным", `Общий лимит времени: ${Math.round(V1.waitTimeA / 60)} мин на серию`, "Верная задача приносит очки, ошибка закрывает задачу"]
+    : [`${V1.waitRoundsB} раундов: игроки по очереди решают задачу`, `Верно за ${V1.waitTurnB} с — 1 очко, ошибка или 0:00 — 0`, "Ничья после раундов — sudden death до первого промаха"];
+  return `<div class="v1-layout">
+    <section class="v1-board-card v1-waitcard">
+      <header class="v1-stage__head">
+        <span class="badge badge--${f.id}">${f.badge} · ${f.name}</span>
+        <h2>Стол ждёт соперника</h2>
+        <p>${isA ? `Серия из 10 задач · ${timeLabel}` : timeLabel} · комната <b>${MOCK.code}</b></p>
+      </header>
+      <div class="v1-waitboard">
+        <div class="board-frame"><div class="board is-locked">${boardHtml(PUZZLES[0].fen)}</div></div>
+        <div class="v1-waitboard__veil"><span>${isA ? "Задачи откроются одновременно у обоих" : "Первая задача откроется, когда соперник войдёт"}</span></div>
+      </div>
+      <ul class="v1-rules">${rules.map((r) => `<li>${r}</li>`).join("")}</ul>
+    </section>
+    <aside class="v1-panel v1-panel--invite">
+      <div class="v1-meta"><span>Комната <b>${MOCK.code}</b></span><b>${isA ? `${Math.round(V1.waitTimeA / 60)} мин` : `${V1.waitRoundsB} раунд.`}</b></div>
+      <div class="v1-code-grid" aria-label="Код комнаты ${MOCK.code}">${[...MOCK.code].map((ch) => `<span class="v1-code-cell">${ch}</span>`).join("")}</div>
+      <div class="v1-room-status is-waiting" role="status">
+        <strong>${V1.waitMode === "quick" ? "Подбираем соперника" : "Ожидаем соперника"}</strong>
+        <span>${V1.waitMode === "quick" ? "Комната уже создана — как только игрок найдётся, дуэль начнётся." : "Отправьте другу код или ссылку — дуэль начнётся автоматически."}</span>
+      </div>
+      <div class="v1-invite">
+        <figure>
+          <div class="qr">${qrSvg(MOCK.link)}</div>
+          <figcaption>Наведите камеру телефона, чтобы войти в дуэль</figcaption>
+        </figure>
+        <div class="v1-share-actions">
+          <button type="button" class="btn btn-sm btn-outline" data-copy="code">${ICON.copy} Скопировать код</button>
+          <button type="button" class="btn btn-sm btn-gold" data-copy="link">${ICON.copy} Скопировать ссылку</button>
+        </div>
+      </div>
+      <p class="v1-linkline">${MOCK.link}</p>
+      <button type="button" class="btn btn-ghost v1-cancel" data-action="cancel-wait">Отменить комнату</button>
+    </aside>
+  </div>`;
+}
+
+function v1WireWait() {
+  const content = $("#v1Content");
+  $('[data-copy="code"]', content)?.addEventListener("click", () => copyText(MOCK.code, "Код скопирован."));
+  $('[data-copy="link"]', content)?.addEventListener("click", () => copyText(MOCK.link, "Ссылка скопирована."));
+  $('[data-action="cancel-wait"]', content)?.addEventListener("click", () => {
+    V1.screen = "lobby";
+    toast("Комната отменена.");
+    v1RenderScreen();
+  });
+}
+
+function v1PlayerBarHtml(side, opts) {
+  const p = side === "me" ? MOCK.me : MOCK.opp;
+  const isMe = side === "me";
+  return `<div class="v1-player-bar${opts.ticking ? " is-ticking" : ""}" data-bar="${side}">
+    <span class="avatar ${isMe ? "" : "avatar--opp"}">${p.initial}</span>
+    <span class="v1-player-copy"><b>${isMe ? `Вы, ${p.name}` : p.name}</b><small>${p.elo} ELO · <span data-progress="${side}">${opts.progress}</span></small></span>
+    <span class="v1-player-score"><small>очки</small><span data-score="${side}">${opts.score}</span></span>
+  </div>`;
+}
+
+/* ── Формат A ───────────────────────────────────────────────────────── */
+
+function v1EnterA() {
+  if (!V1.a) {
+    const time = V1.timeA === 480 ? 394 : Math.max(90, V1.timeA - 80);
+    V1.a = {
+      idx: 3,
+      time,
+      timeMax: V1.timeA,
+      results: [true, true, true, null, null, null, null, null, null, null],
+      oppResults: [true, true, null, null, null, null, null, null, null, null],
+      oppIdx: 2,
+      oppDone: false,
+    };
+  }
+  const st = V1.a;
+  const content = $("#v1Content");
+  content.innerHTML = `<div class="v1-layout has-room">
+    <section class="v1-board-card v1-board-card--play">
+      ${v1PlayerBarHtml("opp", { progress: "2 / 10 решено", score: v1AScore("opp"), ticking: false })}
+      <div class="v1-board-head">
+        <span class="v1-ov-chip">Задача <b id="aIdx">${st.idx + 1}</b> / 10</span>
+        <span class="v1-ov-chip">Рейтинг <b id="aRating">${PUZZLES[st.idx].rating}</b></span>
+      </div>
+      <div class="v1-board-wrap">
+        <div class="board-frame"><div class="board" id="aBoard"></div></div>
+      </div>
+      ${v1PlayerBarHtml("me", { progress: "3 / 10 решено", score: v1AScore("me"), ticking: true })}
+    </section>
+    <aside class="v1-panel">
+      <div class="v1-meta"><span>Комната <b>${MOCK.code}</b></span><b>Формат A</b></div>
+      <div class="v1-room-status is-mine" role="status">
+        <strong id="aStatusTitle">Ваш ход</strong>
+        <span id="aStatusText">Найдите лучший ход — задача 4 из 10</span>
+      </div>
+      <div class="v1-timer-box" id="aTimerBox">
+        <div class="v1-timer-box__row"><span class="v1-timer-box__label">Общий лимит серии</span><strong id="aTimer">${fmtTime(st.time)}</strong></div>
+        <div class="v1-bar"><i id="aTimerBar"></i></div>
+      </div>
+      <div class="v1-panel__block">
+        <span class="v1-label">Прогресс серии</span>
+        <div class="v1-dots" id="aDots">${Array.from({ length: 10 }, () => '<i class="v1-dot"></i>').join("")}</div>
+        <div class="v1-puzzle-meta">
+          <b id="aTheme">${PUZZLES[st.idx].theme}</b><span>·</span><span>рейтинг <b id="aRatingMeta">${PUZZLES[st.idx].rating}</b></span>
+          <span class="v1-points-pill">+<span id="aPts">${PUZZLES[st.idx].points}</span> очков</span>
+        </div>
+      </div>
+      <div class="v1-actions">
+        <button type="button" class="btn btn-danger" data-action="resign">Сдаться</button>
+        <button type="button" class="btn btn-ghost" data-action="leave">Выйти</button>
+      </div>
+    </aside>
+  </div>`;
+
+  aBoard1 = new Board($("#aBoard", content), {
+    onMove: (from, to, ok) => v1AMove(ok),
+  });
+  aBoard1.setPuzzle(PUZZLES[st.idx]);
+
+  $('[data-action="resign"]', content)?.addEventListener("click", () => toast("Сдача в прототипе отключена — используйте вкладки экранов."));
+  $('[data-action="leave"]', content)?.addEventListener("click", () => {
+    toast("Вы вернулись в PvP — вкладка «Партия».");
+    V1.a = null;
+    V1.screen = "party";
+    v1RenderScreen();
+  });
+
+  v1PaintA();
+  every(1000, () => {
+    if (!V1.a) return;
+    V1.a.time = Math.max(0, V1.a.time - 1);
+    v1PaintTimerA();
+    if (V1.a.time <= 0) v1FinishA("timeout");
+  });
+  every(11500, () => {
+    const cur = V1.a;
+    if (!cur || cur.oppDone) return;
+    const idx = cur.oppIdx;
+    if (idx >= 10) {
+      cur.oppDone = true;
+      return;
+    }
+    cur.oppResults[idx] = true;
+    cur.oppIdx++;
+    v1PaintA();
+    toast(`Соперник решил задачу ${idx + 1} · +${PUZZLES[idx].points} очков`);
+  });
+}
+
+function v1AScore(side) {
+  const st = V1.a;
+  if (!st) return 0;
+  const arr = side === "me" ? st.results : st.oppResults;
+  return arr.reduce((sum, value, i) => sum + (value === true ? PUZZLES[i].points : 0), 0);
+}
+
+function v1PaintTimerA() {
+  const st = V1.a;
+  if (!st) return;
+  const timer = $("#aTimer");
+  const bar = $("#aTimerBar");
+  const box = $("#aTimerBox");
+  if (timer) timer.textContent = fmtTime(st.time);
+  if (bar) bar.style.width = `${Math.max(0, Math.min(100, (st.time / st.timeMax) * 100))}%`;
+  box?.classList.toggle("is-low", st.time <= 30);
+}
+
+function v1PaintA() {
+  const st = V1.a;
+  if (!st) return;
+  const content = $("#v1Content");
+  const myScore = v1AScore("me");
+  const oppScore = v1AScore("opp");
+  const solvedMe = st.results.filter((v) => v === true).length;
+  const solvedOpp = st.oppResults.filter((v) => v === true).length;
+  const setScore = (side, value, progress) => {
+    const s = $(`[data-score="${side}"]`, content);
+    const p = $(`[data-progress="${side}"]`, content);
+    if (s) s.textContent = value;
+    if (p) p.textContent = `${progress} / 10 решено`;
+  };
+  setScore("me", myScore, solvedMe);
+  setScore("opp", oppScore, solvedOpp);
+
+  const dots = $$("#aDots .v1-dot", content);
+  dots.forEach((dot, i) => {
+    dot.className = "v1-dot" + (st.results[i] === true ? " is-ok" : st.results[i] === false ? " is-fail" : i === st.idx ? " is-cur" : "");
+  });
+  const idx = Math.min(st.idx, 9);
+  const p = PUZZLES[idx];
+  const setText = (sel, text) => { const node = $(sel, content); if (node) node.textContent = text; };
+  setText("#aIdx", Math.min(st.idx + 1, 10));
+  setText("#aRating", p.rating);
+  setText("#aRatingMeta", p.rating);
+  setText("#aTheme", p.theme);
+  setText("#aPts", p.points);
+  setText("#aStatusTitle", st.oppDone ? "Соперник завершил серию" : "Ваш ход");
+  setText("#aStatusText", st.oppDone
+    ? `У соперника ${oppScore} очков. Дорешайте серию, чтобы узнать итог.`
+    : `Найдите лучший ход — задача ${Math.min(st.idx + 1, 10)} из 10`);
+  v1PaintTimerA();
+}
+
+function v1AMove(ok) {
+  const st = V1.a;
+  if (!st) return;
+  const idx = st.idx;
+  st.results[idx] = ok;
+  if (ok) toast(`Верно! ${PUZZLES[idx].move} · +${PUZZLES[idx].points} очков`, "win");
+  else toast(`Неверно — задача ${idx + 1} закрыта`, "bad");
+  st.idx++;
+  if (st.idx >= 10) {
+    v1FinishA("completed");
+    return;
+  }
+  v1PaintA();
+  aBoard1?.setPuzzle(PUZZLES[st.idx]);
+}
+
+function v1FinishA(reason) {
+  const st = V1.a;
+  if (!st) return;
+  const myResults = st.results.map((v) => v === true);
+  const oppResults = st.oppResults.map((v) => v === true);
+  const myScore = v1AScore("me");
+  const oppScore = v1AScore("opp");
+  const outcome = myScore === oppScore ? "draw" : myScore > oppScore ? "win" : "loss";
+  V1.lastResult = { format: "a", outcome, me: myResults, opp: oppResults, myScore, oppScore, timeLeft: st.time, reason, source: "game" };
+  V1.a = null;
+  aBoard1 = null;
+  V1.resultFormat = "a";
+  V1.resultOutcome = outcome;
+  V1.rematchPending = false;
+  clearTimers();
+  V1.screen = "result";
+  v1RenderScreen();
+}
+
+/* ── Формат B ───────────────────────────────────────────────────────── */
+
+function v1FreshB(mode = "default") {
+  const base = {
+    round: 3, turn: "me", sd: false, sdRound: 0,
+    rounds: [[1, 1], [0, 1]],
+    curMe: null, curOpp: null,
+    scoreMe: 1, scoreOpp: 2,
+    sdHistory: [], turnTime: 60, timeMax: 60,
+  };
+  if (mode === "opp") {
+    return { ...base, turn: "opp", curMe: true, curOpp: null, scoreMe: 2, scoreOpp: 2 };
+  }
+  if (mode === "sd") {
+    return {
+      ...base,
+      round: 5, sd: true, sdRound: 1, rounds: [[1, 1], [0, 1], [1, 0], [1, 1], [1, 1]],
+      curMe: null, curOpp: null, scoreMe: 4, scoreOpp: 4, sdHistory: [], turn: "me",
+    };
+  }
+  return base;
+}
+
+function v1BPuzzle(st) {
+  if (st.sd) return PUZZLES[8 + ((st.sdRound - 1) % 2)];
+  return PUZZLES[Math.min(9, (st.round - 1) * 2)];
+}
+
+function v1BOppWillSucceed(st) {
+  if (st.sd) return st.curMe === false;
+  if (st.round === 3) return false;
+  return true;
+}
+
+function v1RoundCellHtml(label, res) {
+  const pending = res === null || res === undefined;
+  const cls = pending ? "is-wait" : res ? "is-ok" : "is-fail";
+  const mark = pending ? "…" : res ? "✓" : "✗";
+  return `<span class="v1-round__cell ${cls}"><i>${mark}</i>${label}</span>`;
+}
+
+function v1RoundsHtml(st) {
+  const rows = [];
+  for (let r = 1; r <= 5; r++) {
+    let me = null;
+    let opp = null;
+    if (r <= st.rounds.length) {
+      [me, opp] = st.rounds[r - 1];
+    } else if (!st.sd && r === st.round) {
+      me = st.curMe;
+      opp = st.curOpp;
+    }
+    const isCurrent = !st.sd && r === st.round;
+    rows.push(`<div class="v1-round${isCurrent ? " is-cur" : ""}">
+      <span class="v1-round__label">Раунд ${r}</span>
+      ${v1RoundCellHtml("Вы", me)}
+      ${v1RoundCellHtml("Соп", opp)}
+    </div>`);
+  }
+  if (st.sd) {
+    st.sdHistory.forEach((pair, i) => {
+      rows.push(`<div class="v1-round v1-round--sd">
+        <span class="v1-round__label">SD ${i + 1}</span>
+        ${v1RoundCellHtml("Вы", pair[0])}
+        ${v1RoundCellHtml("Соп", pair[1])}
+      </div>`);
+    });
+    rows.push(`<div class="v1-round v1-round--sd is-cur">
+      <span class="v1-round__label">SD ${st.sdRound}</span>
+      ${v1RoundCellHtml("Вы", st.curMe)}
+      ${v1RoundCellHtml("Соп", st.curOpp)}
+    </div>`);
+  }
+  return rows.join("");
+}
+
+function v1EnterB() {
+  if (!V1.b) V1.b = v1FreshB("default");
+  const st = V1.b;
+  const content = $("#v1Content");
+  content.innerHTML = `<div class="v1-layout has-room">
+    <section class="v1-board-card v1-board-card--play">
+      ${v1PlayerBarHtml("opp", { progress: "раунд 3", score: st.scoreOpp, ticking: st.turn === "opp" })}
+      <div class="v1-board-head">
+        <span class="v1-ov-chip" id="bHeadRound">Раунд 3 из 5</span>
+        <span class="v1-ov-chip" id="bHeadTurn">Ваш ход</span>
+      </div>
+      <div class="v1-board-wrap">
+        <div class="board-frame"><div class="board" id="bBoard"></div></div>
+        <div class="v1-cover" id="bCover" hidden>
+          <div class="v1-cover__inner">
+            <span class="v1-pulse" aria-hidden="true"></span>
+            <strong>Ход соперника</strong>
+            <span>${MOCK.opp.name} решает задачу…</span>
+            <span class="v1-cover__time" id="bCoverTime">1:00</span>
+          </div>
+        </div>
+      </div>
+      ${v1PlayerBarHtml("me", { progress: "раунд 3", score: st.scoreMe, ticking: st.turn === "me" })}
+    </section>
+    <aside class="v1-panel">
+      <div class="v1-meta"><span>Комната <b>${MOCK.code}</b></span><b>Формат B</b></div>
+      <div class="v1-room-status is-mine" id="bStatus" role="status">
+        <strong id="bStatusTitle">Ваш ход</strong>
+        <span id="bStatusText">Раунд 3 из 5 · решите задачу за 60 секунд</span>
+      </div>
+      <div class="v1-timer-box" id="bTimerBox">
+        <div class="v1-timer-box__row"><span class="v1-timer-box__label">Время на ход</span><strong id="bTimer">1:00</strong></div>
+        <div class="v1-bar"><i id="bTimerBar"></i></div>
+      </div>
+      <div class="v1-panel__block">
+        <div class="v1-puzzle-meta v1-puzzle-meta--left">
+          <b id="bTheme">Мат в 1</b><span>·</span><span>рейтинг <b id="bRating">1340</b></span>
+          <span class="v1-points-pill">+1 очко</span>
+        </div>
+      </div>
+      <div class="v1-panel__block">
+        <span class="v1-label">Ход дуэли</span>
+        <div class="v1-rounds" id="bRounds"></div>
+      </div>
+      <div class="v1-actions">
+        <button type="button" class="btn btn-danger" data-action="resign">Сдаться</button>
+        <button type="button" class="btn btn-ghost" data-action="leave">Выйти</button>
+      </div>
+    </aside>
+  </div>`;
+
+  bBoard1 = new Board($("#bBoard", content), {
+    onMove: (from, to, ok) => v1BMyMove(ok),
+  });
+
+  $('[data-action="resign"]', content)?.addEventListener("click", () => toast("Сдача в прототипе отключена — используйте вкладки экранов."));
+  $('[data-action="leave"]', content)?.addEventListener("click", () => {
+    toast("Вы вернулись в PvP — вкладка «Партия».");
+    V1.b = null;
+    V1.screen = "party";
+    v1RenderScreen();
+  });
+
+  v1SyncBBoard();
+  v1PaintB();
+
+  every(1000, () => {
+    const cur = V1.b;
+    if (!cur) return;
+    cur.turnTime = Math.max(0, cur.turnTime - 1);
+    if (cur.turn === "me" && cur.turnTime <= 0) {
+      v1BMyMove(false, true);
+      return;
+    }
+    v1PaintBTimer();
+  });
+
+  if (st.turn === "opp") v1ScheduleOppB();
+}
+
+function v1SyncBBoard() {
+  const st = V1.b;
+  if (!st) return;
+  const puzzle = v1BPuzzle(st);
+  if (!bBoard1) return;
+  if (bBoard1.puzzle !== puzzle) bBoard1.setPuzzle(puzzle, { locked: st.turn !== "me" });
+  else bBoard1.setLocked(st.turn !== "me");
+  const cover = $("#bCover");
+  if (cover) cover.hidden = st.turn !== "opp";
+}
+
+function v1PaintBTimer() {
+  const st = V1.b;
+  if (!st) return;
+  const timer = $("#bTimer");
+  const bar = $("#bTimerBar");
+  const box = $("#bTimerBox");
+  const coverTime = $("#bCoverTime");
+  if (timer) timer.textContent = fmtTime(st.turnTime);
+  if (bar) bar.style.width = `${Math.max(0, Math.min(100, (st.turnTime / st.timeMax) * 100))}%`;
+  box?.classList.toggle("is-low", st.turnTime <= 10);
+  if (coverTime) coverTime.textContent = fmtTime(st.turnTime);
+}
+
+function v1PaintB() {
+  const st = V1.b;
+  if (!st) return;
+  const content = $("#v1Content");
+  const p = v1BPuzzle(st);
+  const setText = (sel, text) => { const node = $(sel, content); if (node) node.textContent = text; };
+  setText('[data-score="me"]', st.scoreMe);
+  setText('[data-score="opp"]', st.scoreOpp);
+  setText('[data-progress="me"]', st.sd ? `SD ${st.sdRound}` : `раунд ${st.round}`);
+  setText('[data-progress="opp"]', st.sd ? `SD ${st.sdRound}` : `раунд ${st.round}`);
+  $$('[data-bar="me"]', content).forEach((n) => n.classList.toggle("is-ticking", st.turn === "me"));
+  $$('[data-bar="opp"]', content).forEach((n) => n.classList.toggle("is-ticking", st.turn === "opp"));
+
+  setText("#bHeadRound", st.sd ? `Sudden death · пара ${st.sdRound}` : `Раунд ${st.round} из 5`);
+  setText("#bHeadTurn", st.turn === "me" ? "Ваш ход" : "Ход соперника");
+  setText("#bTheme", p.theme);
+  setText("#bRating", p.rating);
+
+  const status = $("#bStatus");
+  if (status) {
+    status.classList.toggle("is-mine", st.turn === "me");
+    status.classList.toggle("is-theirs", st.turn === "opp");
+  }
+  if (st.turn === "me") {
+    setText("#bStatusTitle", st.sd ? "Sudden death · ваш ход" : "Ваш ход");
+    setText("#bStatusText", `${st.sd ? "Ошибка — и соперник победит" : `Раунд ${st.round} из 5`} · решите задачу за ${st.timeMax} секунд`);
+  } else {
+    setText("#bStatusTitle", st.sd ? "Sudden death · ход соперника" : "Ход соперника");
+    setText("#bStatusText", `${MOCK.opp.name} решает задачу…`);
+  }
+  const rounds = $("#bRounds");
+  if (rounds) rounds.innerHTML = v1RoundsHtml(st);
+
+  const cover = $("#bCover");
+  if (cover) cover.hidden = st.turn !== "opp";
+  v1SyncBBoard();
+  v1PaintBTimer();
+}
+
+function v1BMyMove(ok, timedOut = false) {
+  const st = V1.b;
+  if (!st || st.turn !== "me") return;
+  const p = v1BPuzzle(st);
+  st.curMe = ok;
+  if (ok) {
+    st.scoreMe++;
+    toast(`Верно! ${p.move} · +1 очко`, "win");
+  } else if (timedOut) {
+    toast("Время вышло — промах", "bad");
+  } else {
+    toast("Промах — без очка", "bad");
+  }
+  st.turn = "opp";
+  st.turnTime = st.timeMax;
+  v1PaintB();
+  v1ScheduleOppB();
+}
+
+function v1ScheduleOppB() {
+  later(() => {
+    const st = V1.b;
+    if (!st || st.turn !== "opp") return;
+    const oppOk = v1BOppWillSucceed(st);
+    st.curOpp = oppOk;
+    if (oppOk) st.scoreOpp++;
+    toast(oppOk ? `Соперник решил задачу · счёт ${st.scoreOpp} : ${st.scoreMe}` : "Соперник промахнулся", oppOk ? "" : "win");
+    v1CompleteRoundB();
+  }, 2400);
+}
+
+function v1CompleteRoundB() {
+  const st = V1.b;
+  if (!st) return;
+  if (st.sd) {
+    st.sdHistory.push([st.curMe, st.curOpp]);
+    if (st.curMe !== st.curOpp) {
+      v1FinishB();
+      return;
+    }
+    st.sdRound++;
+    st.curMe = null;
+    st.curOpp = null;
+    st.turn = "me";
+    st.turnTime = st.timeMax;
+    v1PaintB();
+    return;
+  }
+  st.rounds.push([st.curMe, st.curOpp]);
+  if (st.round < 5) {
+    st.round++;
+    st.curMe = null;
+    st.curOpp = null;
+    st.turn = "me";
+    st.turnTime = st.timeMax;
+    v1PaintB();
+    return;
+  }
+  if (st.scoreMe === st.scoreOpp) {
+    st.sd = true;
+    st.sdRound = 1;
+    st.sdHistory = [];
+    st.curMe = null;
+    st.curOpp = null;
+    st.turn = "me";
+    st.turnTime = st.timeMax;
+    toast("Ничья после 5 раундов — sudden death!", "win");
+    v1PaintB();
+    return;
+  }
+  v1FinishB();
+}
+
+function v1FinishB() {
+  const st = V1.b;
+  if (!st) return;
+  const myScore = st.scoreMe;
+  const oppScore = st.scoreOpp;
+  const outcome = myScore === oppScore ? "draw" : myScore > oppScore ? "win" : "loss";
+  V1.lastResult = {
+    format: "b",
+    outcome,
+    rounds: st.rounds.map((pair) => pair.map(Boolean)),
+    sd: st.sdHistory.map((pair) => pair.map(Boolean)),
+    myScore,
+    oppScore,
+    source: "game",
+  };
+  V1.b = null;
+  bBoard1 = null;
+  V1.resultFormat = "b";
+  V1.resultOutcome = outcome;
+  V1.rematchPending = false;
+  clearTimers();
+  V1.screen = "result";
+  v1RenderScreen();
+}
+
+/* ── Экран результата ───────────────────────────────────────────────── */
+
+function v1ResultModel() {
+  if (V1.lastResult && V1.lastResult.format === V1.resultFormat && V1.lastResult.outcome === V1.resultOutcome) {
+    return V1.lastResult;
+  }
+  return presetResult(V1.resultFormat, V1.resultOutcome);
+}
+
+function v1BreakdownHtml(model) {
+  if (model.format === "a") {
+    const rows = PUZZLES.map((p, i) => {
+      const me = !!model.me[i];
+      const opp = !!model.opp[i];
+      return `<div class="v1-brow">
+        <b>${i + 1}</b>
+        <span class="v1-brow__theme">${p.theme}<small>${p.rating} · +${p.points}</small></span>
+        <span class="v1-brow__cell"><i class="${me ? "ok" : "fail"}">${me ? "✓" : "✗"}</i>Вы</span>
+        <span class="v1-brow__cell"><i class="${opp ? "ok" : "fail"}">${opp ? "✓" : "✗"}</i>Соп</span>
+      </div>`;
+    }).join("");
+    return `<div class="v1-brow v1-brow--head"><span></span><span>Задача</span><span>Вы</span><span>Соперник</span></div><div class="v1-breakdown">${rows}</div>`;
+  }
+  const rows = [];
+  model.rounds.forEach((pair, i) => {
+    rows.push(`<div class="v1-brow v1-brow--b">
+      <b>Раунд ${i + 1}</b>
+      <span class="v1-brow__cell"><i class="${pair[0] ? "ok" : "fail"}">${pair[0] ? "✓" : "✗"}</i>Вы</span>
+      <span class="v1-brow__cell"><i class="${pair[1] ? "ok" : "fail"}">${pair[1] ? "✓" : "✗"}</i>Соп</span>
+    </div>`);
+  });
+  (model.sd || []).forEach((pair, i) => {
+    rows.push(`<div class="v1-brow v1-brow--b is-sd">
+      <b>SD ${i + 1}</b>
+      <span class="v1-brow__cell"><i class="${pair[0] ? "ok" : "fail"}">${pair[0] ? "✓" : "✗"}</i>Вы</span>
+      <span class="v1-brow__cell"><i class="${pair[1] ? "ok" : "fail"}">${pair[1] ? "✓" : "✗"}</i>Соп</span>
+    </div>`);
+  });
+  return `<div class="v1-breakdown">${rows.join("")}</div>`;
+}
+
+function v1ResultHtml() {
+  const model = v1ResultModel();
+  const fmt = FORMATS[model.format];
+  const outcome = model.outcome;
+  const reasonExtra = model.reason === "timeout" ? " · время серии вышло" : "";
+  return `<div class="v1-layout has-room">
+    <section class="v1-board-card v1-result-board">
+      <div class="v1-result-bg" aria-hidden="true"><div class="board-frame"><div class="board is-locked">${boardHtml(PUZZLES[9].fen)}</div></div></div>
+      <div class="v1-finish is-${outcome}">
+        <section class="v1-medal" role="status" aria-label="Итог дуэли">
+          ${outcome === "win"
+            ? `<div class="v1-sparks" aria-hidden="true">${Array.from({ length: 18 }, (_, i) => `<i style="left:${(i * 37) % 100}%;animation-delay:${(i % 6) * 0.08}s"></i>`).join("")}</div>${TROPHY}`
+            : `<div class="v1-medal__symbol" aria-hidden="true">${outcome === "draw" ? "½" : "♚"}</div>`}
+          <h2>${outcomeTitle(outcome)}</h2>
+          <p>${resultSubtitle(model)}${reasonExtra}</p>
+          <div class="v1-medal__score"><span>Вы</span><b>${model.myScore} : ${model.oppScore}</b><span>${MOCK.opp.name}</span></div>
+          ${V1.rematchPending
+            ? `<p class="v1-note">Реванш предложен. Ждём ответа соперника…</p>
+               <div class="v1-medal__actions">
+                 <button type="button" class="btn btn-gold" disabled>Ждём ответа…</button>
+                 <button type="button" class="btn btn-outline" data-action="cancel-rematch">Отменить реванш</button>
+               </div>`
+            : `<div class="v1-medal__actions">
+                 <button type="button" class="btn btn-gold" data-action="rematch">${ICON.refresh} Реванш</button>
+                 <div class="row">
+                   <button type="button" class="btn btn-outline" data-action="new-duel">Новая дуэль</button>
+                   <button type="button" class="btn btn-ghost" data-action="exit">Выйти</button>
+                 </div>
+               </div>`}
+          <p class="v1-medal__fmt"><span class="badge badge--${fmt.id}">${fmt.badge}</span> Комната ${MOCK.code}</p>
+        </section>
+      </div>
+    </section>
+    <aside class="v1-panel">
+      <div class="v1-meta"><span>Комната <b>${MOCK.code}</b></span><b>${fmt.short}</b></div>
+      <div class="v1-result-head">
+        <span class="badge badge--${fmt.id}">${fmt.badge}</span>
+        <h3>${model.format === "a" ? "Результаты по задачам" : "Ход дуэли"}</h3>
+      </div>
+      ${v1BreakdownHtml(model)}
+      <p class="v1-note">${model.format === "a"
+        ? "Сумма очков за верные задачи серии. Ошибка закрывает задачу без очков."
+        : "По 1 очку за решённую задачу. Sudden death идёт до первого промаха"}</p>
+      <button type="button" class="btn btn-sm btn-outline v1-wide" data-action="new-duel">Новая дуэль</button>
+    </aside>
+  </div>`;
+}
+
+function v1WireResult() {
+  const content = $("#v1Content");
+  const handlers = {
+    rematch: () => {
+      V1.rematchPending = true;
+      toast("Предложение реванша отправлено.");
+      v1RenderScreen();
+    },
+    "cancel-rematch": () => {
+      V1.rematchPending = false;
+      toast("Предложение реванша отозвано.");
+      v1RenderScreen();
+    },
+    "new-duel": () => {
+      V1.lastResult = null;
+      V1.rematchPending = false;
+      V1.screen = "lobby";
+      v1RenderScreen();
+    },
+    exit: () => {
+      V1.rematchPending = false;
+      V1.screen = "party";
+      toast("Вы вернулись в PvP — вкладка «Партия».");
+      v1RenderScreen();
+    },
+  };
+  Object.entries(handlers).forEach(([name, fn]) => {
+    $$(`[data-action="${name}"]`, content).forEach((btn) => btn.addEventListener("click", fn));
+  });
+}
+
+/* ── Партия (существующий PvP, мок) ─────────────────────────────────── */
+
+function v1PartyHtml() {
+  const fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w - - 0 1";
+  return `<div class="v1-layout">
+    <section class="v1-board-card v1-stage">
+      <header class="v1-stage__head">
+        <span class="v1-kicker">Существующий PvP · вкладка «Партия»</span>
+        <h2>Партия с другом</h2>
+        <p>Классическая шахматная партия. Переключатель «Партия / Дуэль задач» добавляет новый режим рядом и не меняет верхний PlayModeSwitcher.</p>
+      </header>
+      <div class="v1-party-boardwrap"><div class="board-frame"><div class="board is-locked">${boardHtml(fen)}</div></div></div>
+    </section>
+    <aside class="v1-panel">
+      <div class="v1-panel__block">
+        <h3>За кого играете?</h3>
+        <div class="v1-sides">
+          <button type="button" class="v1-side is-on" data-mock="Выбор стороны">♔ Белые</button>
+          <button type="button" class="v1-side" data-mock="Выбор стороны">Случайно</button>
+          <button type="button" class="v1-side" data-mock="Выбор стороны">♚ Чёрные</button>
+        </div>
+      </div>
+      <div class="v1-panel__block">
+        <h3>Время на игру</h3>
+        <div class="v1-chips">${["Пуля", "Блиц", "Рапид", "Классика"].map((x, i) => `<span class="v1-chip"><span class="${i === 1 ? "is-checked" : ""}">${x}</span></span>`).join("")}</div>
+        <p class="v1-param-note">3 мин каждому, +2 сек за ход</p>
+      </div>
+      <button type="button" class="btn btn-gold v1-wide" data-mock="Создание комнаты">Создать комнату ${ICON.arrow}</button>
+      <div class="v1-panel__block">
+        <label class="v1-label" for="v1PartyCode">Есть код от друга?</label>
+        <div class="v1-enter"><input id="v1PartyCode" maxlength="5" placeholder="Код из 5 знаков" autocomplete="off"><button type="button" class="btn btn-green" data-mock="Вход по коду">Войти ${ICON.join}</button></div>
+      </div>
+      <p class="v1-note">Мок существующего лобби. Перейдите на вкладку «Дуэль задач», чтобы открыть новый режим.</p>
+    </aside>
+  </div>`;
+}
+
+function v1WireParty() {
+  $$("[data-mock]", $("#v1Content")).forEach((btn) => {
+    btn.addEventListener("click", () => toast(`${btn.dataset.mock}: это мок существующего PvP.`));
+  });
+}
+
+/* ── Служебная панель и переключение экранов ────────────────────────── */
+
+function v1Ctx() {
+  if (V1.topMode !== "human") return [];
+  if (V1.screen === "wait") return [{ key: "join", label: "Соперник вошёл → старт" }];
+  if (V1.screen === "a") return [{ key: "solve", label: "▷ Показать верный ход" }];
+  if (V1.screen === "b") {
+    return [
+      { key: "my", label: "Ваш ход", active: !V1.b?.sd && V1.b?.turn === "me" },
+      { key: "opp", label: "Ход соперника", active: V1.b?.turn === "opp" },
+      { key: "sd", label: "Sudden death", active: !!V1.b?.sd },
+      { key: "solve", label: "▷ Показать верный ход" },
+    ];
+  }
+  if (V1.screen === "result") {
+    return [
+      { key: "fmtA", label: "Формат A", active: V1.resultFormat === "a" },
+      { key: "fmtB", label: "Формат B", active: V1.resultFormat === "b" },
+      { key: "win", label: "Победа", active: V1.resultOutcome === "win" },
+      { key: "draw", label: "Ничья", active: V1.resultOutcome === "draw" },
+      { key: "loss", label: "Поражение", active: V1.resultOutcome === "loss" },
+    ];
+  }
+  return [];
+}
+
+function v1ProtoScreen(tab) {
+  V1.topMode = "human";
+  if (tab === "party") {
+    V1.screen = "party";
+  } else if (tab === "lobby") {
+    V1.screen = "lobby";
+  } else if (tab === "wait") {
+    V1.waitFormat = V1.format;
+    V1.waitTimeA = V1.timeA;
+    V1.waitRoundsB = V1.roundsB;
+    V1.waitTurnB = V1.turnB;
+    V1.waitMode = "room";
+    V1.screen = "wait";
+  } else if (tab === "a") {
+    V1.a = null;
+    V1.screen = "a";
+  } else if (tab === "b") {
+    V1.b = v1FreshB("default");
+    V1.screen = "b";
+  } else if (tab === "result") {
+    if (V1.lastResult) {
+      V1.resultFormat = V1.lastResult.format;
+      V1.resultOutcome = V1.lastResult.outcome;
+    }
+    V1.rematchPending = false;
+    V1.screen = "result";
+  }
+  v1RenderScreen();
+}
+
+function v1ProtoCtx(key) {
+  if (V1.screen === "wait" && key === "join") {
+    V1.format = V1.waitFormat;
+    if (V1.waitFormat === "a") {
+      V1.a = null;
+      V1.screen = "a";
+    } else {
+      V1.b = v1FreshB("default");
+      V1.screen = "b";
+    }
+    toast("Соперник подключился — дуэль началась!");
+    v1RenderScreen();
+    return;
+  }
+  if (V1.screen === "a" && key === "solve") {
+    if (!aBoard1?.playSolution()) toast("Задача уже обрабатывается…");
+    return;
+  }
+  if (V1.screen === "b") {
+    if (key === "solve") {
+      if (V1.b?.turn === "me") {
+        if (!bBoard1?.playSolution()) toast("Задача уже обрабатывается…");
+      } else {
+        toast("Сейчас ход соперника — дождитесь своей очереди.");
+      }
+      return;
+    }
+    V1.b = v1FreshB(key === "opp" ? "opp" : key === "sd" ? "sd" : "default");
+    v1RenderScreen();
+    return;
+  }
+  if (V1.screen === "result") {
+    if (key === "fmtA") V1.resultFormat = "a";
+    if (key === "fmtB") V1.resultFormat = "b";
+    if (key === "win") V1.resultOutcome = "win";
+    if (key === "draw") V1.resultOutcome = "draw";
+    if (key === "loss") V1.resultOutcome = "loss";
+    V1.rematchPending = false;
+    v1RenderScreen();
+  }
+}
+
+let v1SubswitchWired = false;
+
+function v1RenderChrome() {
+  const isHuman = V1.topMode === "human";
+  const heading = $("#v1Heading");
+  const subrow = $("#v1Subrow");
+  if (heading) heading.hidden = !isHuman;
+  if (subrow) subrow.hidden = !isHuman;
+  if (isHuman) {
+    const isParty = V1.screen === "party";
+    const title = $("#v1Title");
+    if (title) title.innerHTML = isParty ? "Партия с <em>другом</em>" : "Дуэль <em>задач</em>";
+    const tag = $("#v1Tagline");
+    if (tag) tag.textContent = isParty ? "Классические партии с другом" : "Задачи вместо партии · режим внутри PvP";
+    $$("#v1Subrow [data-pvp-tab]").forEach((btn) => {
+      btn.setAttribute("aria-selected", String((btn.dataset.pvpTab === "party") === isParty));
+    });
+  }
+  const switcher = $("#v1Switcher");
+  if (switcher) {
+    switcher.innerHTML = playModeSwitcherHtml(isHuman ? "human" : V1.topMode);
+    bindTopMode(switcher, (mode) => {
+      V1.topMode = mode;
+      v1RenderScreen();
+    });
+  }
+  proto.activeTab = isHuman ? V1.screen : null;
+  proto.ctx = v1Ctx();
+  proto.render();
+}
+
+function v1RenderScreen() {
+  clearTimers();
+  aBoard1 = null;
+  bBoard1 = null;
+  if (V1.screen !== "a") V1.a = null;
+  if (V1.screen !== "b") V1.b = null;
+  v1RenderChrome();
+  const content = $("#v1Content");
+  if (V1.topMode !== "human") {
+    const info = otherModeText(V1.topMode);
+    content.innerHTML = `<div class="v1-other">
+      <span class="badge">Вне прототипа</span>
+      <h2>${info.title}</h2>
+      <p>${info.text}</p>
+      <button type="button" class="btn btn-gold" data-action="back-human">Вернуться в PvP</button>
+    </div>`;
+    $('[data-action="back-human"]', content)?.addEventListener("click", () => {
+      V1.topMode = "human";
+      v1RenderScreen();
+    });
+    return;
+  }
+  if (V1.screen === "party") {
+    content.innerHTML = v1PartyHtml();
+    v1WireParty();
+  } else if (V1.screen === "lobby") {
+    content.innerHTML = v1LobbyHtml();
+    v1WireLobby();
+  } else if (V1.screen === "wait") {
+    content.innerHTML = v1WaitHtml();
+    v1WireWait();
+  } else if (V1.screen === "a") {
+    v1EnterA();
+  } else if (V1.screen === "b") {
+    v1EnterB();
+  } else if (V1.screen === "result") {
+    content.innerHTML = v1ResultHtml();
+    v1WireResult();
+  }
+}
+
+function v1Init() {
+  initTheme();
+  proto.variant = "1";
+  proto.name = "Классический PvP-контур";
+  proto.onScreen = v1ProtoScreen;
+  proto.onCtx = v1ProtoCtx;
+  $("#app").innerHTML = v1ShellHtml();
+  if (!v1SubswitchWired) {
+    v1SubswitchWired = true;
+    $$("#v1Subrow [data-pvp-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        V1.topMode = "human";
+        if (btn.dataset.pvpTab === "party") V1.screen = "party";
+        else if (V1.screen === "party") V1.screen = "lobby";
+        v1RenderScreen();
+      });
+    });
+  }
+  v1RenderScreen();
+}
+
+v1Init();
+
+  </script>
+</body>
+</html>

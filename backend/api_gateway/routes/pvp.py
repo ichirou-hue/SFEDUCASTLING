@@ -5,16 +5,12 @@ from __future__ import annotations
 import asyncio
 import logging
 
-import jwt
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 
 from backend.api_gateway.usage import allow_social
-from backend.services.parental_consent import is_restricted
-from backend.api_gateway.security import decode_access_token
-from backend.db.session import async_session_factory as get_db_session
-from backend.models.user import AuthSession, User
-from backend.services.auth_sessions import session_is_idle
+from backend.api_gateway.ws_auth import authenticate_socket
+from backend.models.user import User
 from backend.services.pvp import PvpPlayer, PvpRoom, pvp_manager
 from backend.services.pvp_history import record_pvp_game
 
@@ -93,27 +89,7 @@ async def pvp_quick(user: User = Depends(allow_social), time_control: int | None
 
 
 async def _authenticate_socket(token: str | None) -> tuple[User | None, str]:
-    if not token:
-        return None, "Требуется авторизация"
-    try:
-        payload = decode_access_token(token)
-        user_id = int(payload["sub"])
-        session_id = payload.get("sid")
-        if not isinstance(session_id, str) or len(session_id) != 32:
-            return None, "Сессия завершена"
-    except (jwt.PyJWTError, KeyError, TypeError, ValueError):
-        return None, "Токен недействителен или истёк"
-    async with get_db_session() as db:
-        user = await db.get(User, user_id)
-        session = await db.get(AuthSession, session_id)
-        if (user is None or session is None or session.user_id != user_id or session.revoked
-                or payload.get("tv") != user.token_version):
-            return None, "Сессия завершена"
-        if session_is_idle(session.last_activity_at, user.effective_role):
-            return None, "Сессия истекла из-за неактивности"
-        if is_restricted(user):
-            return None, "Нужно согласие родителя"
-        return user, ""
+    return await authenticate_socket(token)
 
 
 @router.get("/api/pvp/rooms/{game_id}")
