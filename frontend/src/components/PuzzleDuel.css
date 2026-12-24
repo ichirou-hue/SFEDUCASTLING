@@ -1715,16 +1715,7 @@ html.pvp-static body {
   .pvp-page .pvp-layout.has-room { --bars: 100px; }
   .pvp-page .pvp-layout .pvp-panel { width: 100%; max-height: 100%; overflow-y: auto; }
 }
-@media (max-width: 760px) {
-  .pvp-page .pvp-layout:not(.has-room) { overflow-y: auto; align-items: center; }
-  .pvp-page .pvp-layout:not(.has-room) .pvp-board-card {
-    height: auto;
-    flex: none;
-    width: min(100%, 420px);
-    aspect-ratio: 1;
-  }
-  .pvp-page .pvp-layout:not(.has-room) .pvp-panel { width: 100%; height: auto; }
-}
+
 
 @media (max-width: 760px) and (max-height: 700px) {
   .pvp-layout.is-over .pvp-room-status { display: none; }
@@ -1874,7 +1865,7 @@ html.pvp-static .top-bar .mini-profile__trigger {
 }
 @media (max-height: 610px) {
   .duel-stage .duel-game { overflow-y: auto; justify-content: flex-start; }
-  .duel-game .duel-board-host { min-height: 208px; }
+  .duel-game .duel-board-host { min-height: 160px; }
   .duel-stage .duel-game { row-gap: 4px; }
   .duel-game .duel-player-card { padding: 3px 6px; }
   .duel-game .duel-timer strong { font-size: 20px; }
@@ -1890,12 +1881,21 @@ html.pvp-static .top-bar .mini-profile__trigger {
 }
 @media (max-width: 760px) and (max-height: 690px) {
   .pvp-page:has(.duel-game) .play-mode-picker { display: none; }
-  .duel-stage .duel-game { overflow-y: auto; }
-  .duel-game .duel-board-host { min-height: min(100cqw, 280px); }
+  .duel-stage .duel-game { row-gap: 4px; }
 }
 .duel-stage:has(.duel-game) .duel-alerts { pointer-events: none; }
 .duel-stage:has(.duel-game) .duel-alerts > * { pointer-events: none; }
 .duel-stage .duel-alerts button { pointer-events: auto; }
 @media (min-width: 850px) {
   .duel-stage:has(.duel-game) .duel-alerts { left: auto; right: 12px; max-width: var(--duel-rail); }
+}
+
+@media (max-width: 400px) {
+  .duel-lobby .duel-format-card { padding: 6px; min-width: 0; }
+  .duel-lobby .duel-format-top { flex-wrap: wrap; gap: 3px; }
+  .duel-lobby .duel-format-badge { white-space: normal; }
+  .duel-lobby .duel-lobby-buttons button { white-space: normal; padding-inline: 4px; min-width: 0; }
+}
+@media (max-height: 610px) {
+  .duel-game .duel-board-host { min-height: 120px; }
 }

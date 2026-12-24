@@ -318,7 +318,7 @@ test('duel lobby and waiting fit without any scroll', async ({ page }, testInfo)
   for (const viewport of viewports(testInfo)) {
     await page.setViewportSize(viewport);
     await page.goto('/play?mode=human&duel=series');
-    await expect(page.getByRole('heading', { name: 'Выберите формат дуэли' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Формат дуэли' })).toBeVisible();
     await expectStatic(page, `duel lobby ${viewport.width}x${viewport.height}`);
 
     await page.locator('.duel-lobby-views').getByRole('tab', { name: /Комнаты/ }).click();
