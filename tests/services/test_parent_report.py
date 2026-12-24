@@ -161,11 +161,11 @@ def test_build_report_weakest_topic():
 
 def test_build_report_active_days():
     """active_days считать по дням UserActivityDay."""
-    today = date(2026, 12, 21)
+    now = datetime(2026, 12, 21, 12, tzinfo=UTC)
 
     # 5 дней активности
     activity_days = [
-        _make_activity_day(activity_date=today - timedelta(days=i))
+        _make_activity_day(activity_date=now.date() - timedelta(days=i))
         for i in range(5)
     ]
 
@@ -175,7 +175,7 @@ def test_build_report_active_days():
         activity_days=activity_days,
         phase_report={},
         weak_topics={},
-        now=datetime.now(UTC),
+        now=now,
     )
 
     assert report["active_days"] == 5
