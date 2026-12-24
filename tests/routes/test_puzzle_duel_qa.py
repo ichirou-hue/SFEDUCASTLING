@@ -373,7 +373,8 @@ def test_delete_waiting_room_notifies_connected_host_and_removes_room(qa_env):
         assert host_ws.receive_json() == {"type": "room_closed", "reason": "cancelled"}
         assert code not in puzzle_duel_manager.rooms
         assert client.get(f"/api/pvp/puzzle-duels/rooms/{code}").status_code == 404
-        assert client.delete(f"/api/pvp/puzzle-duels/rooms/{code}").status_code == 204
+        deleted = client.delete(f"/api/pvp/puzzle-duels/rooms/{code}")
+        assert deleted.status_code == 204
 
 
 def test_series_late_move_rejected_after_deadline_without_attempt(qa_env):
@@ -689,7 +690,8 @@ def test_finished_room_allows_participant_reentry_and_rejects_outsiders(qa_env):
     assert rejoin.json()["phase"] == "over"
     assert rejoin.json()["result"]["winner_role"] == "host"
     assert client.get(f"/api/pvp/puzzle-duels/rooms/{code}").status_code == 200
-    assert client.delete(f"/api/pvp/puzzle-duels/rooms/{code}").status_code == 403
+    deleted = client.delete(f"/api/pvp/puzzle-duels/rooms/{code}")
+    assert deleted.status_code == 403
 
     # Outsiders are rejected everywhere.
     qa_env.current["id"] = 3

@@ -467,10 +467,6 @@ test('series game applies moves, shows result and rematch transitions', async ({
   page.on('pageerror', (error) => errors.push(error.message));
   await setUpPage(page);
   const state = seriesPlaying();
-  const afterMove = seriesPlaying({
-    revision: 2,
-    puzzle: { id: 'S1', fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1', rating: 800, themes: [] },
-  });
   const afterReply = seriesPlaying({
     revision: 3,
     puzzle: { id: 'S1', fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2', rating: 800, themes: [] },

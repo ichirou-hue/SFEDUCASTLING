@@ -384,10 +384,6 @@ test('qa: open duel rooms list follows the selected format and joins by button',
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await setUpPage(page);
-  const guestPlayers = {
-    host: { user_id: 52, display_name: 'Мария', elo: 1520, connected: true, score: 0, index: 0, finished: false, results: [...EMPTY_RESULTS] },
-    guest: { user_id: 41, display_name: user.nickname, elo: 1200, connected: true, score: 0, index: 0, finished: false, results: [...EMPTY_RESULTS] },
-  };
   const penaltyGuestPlayers = {
     host: { user_id: 52, display_name: 'Пётр', elo: 1620, connected: true, score: 0 },
     guest: { user_id: 41, display_name: user.nickname, elo: 1200, connected: true, score: 0 },

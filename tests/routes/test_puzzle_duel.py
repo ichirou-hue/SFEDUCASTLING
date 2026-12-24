@@ -130,7 +130,8 @@ def test_guest_and_restricted_are_rejected(duel_env):
     assert client.post("/api/pvp/puzzle-duels/quick", json={"format": "series"}).status_code == 401
     assert client.post("/api/pvp/puzzle-duels/rooms/ABCDE/join").status_code == 401
     assert client.get("/api/pvp/puzzle-duels/rooms/ABCDE").status_code == 401
-    assert client.delete("/api/pvp/puzzle-duels/rooms/ABCDE").status_code == 401
+    deleted = client.delete("/api/pvp/puzzle-duels/rooms/ABCDE")
+    assert deleted.status_code == 401
 
     duel_env.current["id"] = 4
     response = client.post("/api/pvp/puzzle-duels/rooms", json={"format": "series"})
@@ -192,17 +193,22 @@ def test_rest_room_lifecycle_join_delete_and_lobby_filters(duel_env):
     assert client.post(f"/api/pvp/puzzle-duels/rooms/{code}/join").status_code == 409
     assert client.get(f"/api/pvp/puzzle-duels/rooms/{code}").status_code == 404
     assert client.get("/api/pvp/puzzle-duels/rooms/NOPE9").status_code == 404
-    assert client.delete(f"/api/pvp/puzzle-duels/rooms/{code}").status_code == 403
+    deleted = client.delete(f"/api/pvp/puzzle-duels/rooms/{code}")
+    assert deleted.status_code == 403
 
     duel_env.current["id"] = 1
-    assert client.delete(f"/api/pvp/puzzle-duels/rooms/{code}").status_code == 403  # матч уже идёт
-    assert client.delete("/api/pvp/puzzle-duels/rooms/NOPE9").status_code == 204
+    deleted = client.delete(f"/api/pvp/puzzle-duels/rooms/{code}")
+    assert deleted.status_code == 403  # матч уже идёт
+    deleted = client.delete("/api/pvp/puzzle-duels/rooms/NOPE9")
+    assert deleted.status_code == 204
 
     waiting = client.post("/api/pvp/puzzle-duels/rooms", json={"format": "penalty"}).json()["game_id"]
     duel_env.current["id"] = 2
-    assert client.delete(f"/api/pvp/puzzle-duels/rooms/{waiting}").status_code == 403
+    deleted = client.delete(f"/api/pvp/puzzle-duels/rooms/{waiting}")
+    assert deleted.status_code == 403
     duel_env.current["id"] = 1
-    assert client.delete(f"/api/pvp/puzzle-duels/rooms/{waiting}").status_code == 204
+    deleted = client.delete(f"/api/pvp/puzzle-duels/rooms/{waiting}")
+    assert deleted.status_code == 204
     assert client.get(f"/api/pvp/puzzle-duels/rooms/{waiting}").status_code == 404
 
 

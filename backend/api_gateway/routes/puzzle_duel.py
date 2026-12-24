@@ -109,7 +109,7 @@ async def _send_error(
     try:
         await socket.send_json(payload)
     except Exception:
-        pass
+        logger.debug("Could not send duel update")
 
 
 async def _notify_room_closed(room: PuzzleDuelRoom) -> None:
@@ -292,7 +292,7 @@ async def puzzle_duel_socket(websocket: WebSocket, code: str):
             try:
                 await previous.close(code=4409, reason="Дуэль открыта в другой вкладке")
             except (RuntimeError, WebSocketDisconnect, OSError):
-                pass
+                logger.debug("Previous duel connection already closed")
 
         while True:
             try:
@@ -350,7 +350,7 @@ async def puzzle_duel_socket(websocket: WebSocket, code: str):
                 if outcome.error:
                     await _send_error(websocket, outcome.error, room, role, now)
     except WebSocketDisconnect:
-        pass
+        logger.debug("Duel client disconnected")
     finally:
         if role is not None and room is not None:
             async with puzzle_duel_manager.lock:
