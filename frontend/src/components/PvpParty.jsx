@@ -105,10 +105,17 @@ export default function PvpParty({ user, onRegister, active = true, onRoomCodeCh
   const [pending, setPending] = useState(false);
   const [socketConnected, setSocketConnected] = useState(false);
   const [notice, setNotice] = useState("");
+  useEffect(() => {
+    if (!notice || !room || room.waiting_opponent) return undefined;
+    const timeout = window.setTimeout(() => setNotice(""), 3200);
+    return () => window.clearTimeout(timeout);
+  }, [notice, room?.game_id, room?.waiting_opponent]);
   const [error, setError] = useState("");
   const [lobbyView, setLobbyView] = useState("play");
   const [movesPage, setMovesPage] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [showModes, setShowModes] = useState(false);
+  useEffect(() => { setShowModes(false); }, [active, location.hash]);
   const [isMobile, setIsMobile] = useState(() => window.matchMedia("(max-width: 760px)").matches);
   const [, setTick] = useState(0);
   const socketRef = useRef(null);
@@ -260,7 +267,7 @@ export default function PvpParty({ user, onRegister, active = true, onRoomCodeCh
       observer.disconnect();
       window.removeEventListener("resize", updateBoardSize);
     };
-  }, [active, room?.game_id]);
+  }, [active, location.hash]);
 
   useEffect(() => () => {
     requestId.current++;
@@ -504,6 +511,9 @@ export default function PvpParty({ user, onRegister, active = true, onRoomCodeCh
       )}
     </>
   );
+  const finish = active && result && myColor && !reviewing && dismissedRoom !== room?.game_id && (
+    <PvpResult outcome={result} reason={room?.reason} onClose={dismiss} score={score} />
+  );
   const layoutClass = `pvp-layout${room ? " has-room" : ""}${room?.waiting_opponent ? " is-waiting" : ""}${room?.game_over ? " is-over" : ""}${!room && lobbyView === "rooms" ? " is-rooms-view" : ""}`;
   return <div className={layoutClass} style={{ "--pvp-board-size": `${boardWidth}px` }}>
       <section className="pvp-board-card" aria-label="Шахматная доска PvP">
@@ -530,9 +540,7 @@ export default function PvpParty({ user, onRegister, active = true, onRoomCodeCh
             textShadow: "0 1px 2px rgba(255, 255, 255, 0.82)",
           }} />
           </div>
-          {active && result && myColor && !reviewing && dismissedRoom !== room.game_id &&
-            <PvpResult outcome={result} reason={room.reason} onClose={dismiss}
-              score={score} />}
+          {!isMobile && finish}
         </div>
         {room && <div className={`pvp-player-bar ${room.turn === bottomColor && room.clock_running ? "is-ticking" : ""}`}>
           <span className={`pvp-player-avatar is-${bottomColor}`} aria-hidden="true">♟</span><span className="pvp-player-copy"><b>{room[`${bottomColor}_player`].user_id == null ? "Ожидаем соперника" : room[`${bottomColor}_player`].display_name}</b><small>{room[`${bottomColor}_player`].user_id == null ? "Свободное место" : room[`${bottomColor}_player`].elo == null ? "Рейтинг не указан" : `${room[`${bottomColor}_player`].elo} ELO`}</small></span><span className="pvp-material">{(bottomColor === "white" ? balance : -balance) > 0 &&
@@ -616,8 +624,8 @@ export default function PvpParty({ user, onRegister, active = true, onRoomCodeCh
           {drawFromOpponent && !room.game_over && <div className="pvp-draw-offer"><b>Соперник предлагает ничью</b><div><button className="pvp-primary" disabled={!socketConnected} onClick={() => send("draw_accept")}>Принять</button><button className="pvp-secondary" disabled={!socketConnected} onClick={() => send("draw_decline")}>Отклонить</button></div></div>}
           {myColor && !room.game_over && !room.waiting_opponent && <div className="pvp-game-actions">
             {count > 0 && room.turn !== myColor && !room.draw_offered_by && !room.takeback_by &&
-              <button className="pvp-secondary pvp-undo" disabled={!socketConnected || reviewing}
-                onClick={() => send("takeback_offer")}>↶ Попросить отмену хода</button>}
+              <button className="pvp-secondary pvp-undo" aria-label="↶ Попросить отмену хода" disabled={!socketConnected || reviewing}
+                onClick={() => send("takeback_offer")}>{"↶ "}{isMobile ? "Отмена хода" : "Попросить отмену хода"}</button>}
             {!drawFromOpponent && !room.takeback_by && <button className="pvp-secondary" disabled={drawFromMe || !socketConnected} onClick={() => send("draw_offer")}>{drawFromMe ? "Ждём ответа на ничью" : "½ Предложить ничью"}</button>}
             <button className="pvp-danger" disabled={!socketConnected} onClick={() => { if (window.confirm("Сдаться в этой партии?")) send("resign"); }}>Сдаться</button>
           </div>}
@@ -631,11 +639,20 @@ export default function PvpParty({ user, onRegister, active = true, onRoomCodeCh
             {rematchIncoming && <button className="pvp-secondary" disabled={!socketConnected} onClick={() => send("rematch_decline")}>Отклонить</button>}
           </div>}
           {room.game_over && <button type="button" className="pvp-secondary" onClick={saveRoomPgn} disabled={!room.moves?.length}>Скачать PGN</button>}
-          <button className="pvp-text-button" onClick={() => resetToLobby()}>{room.game_over ? "Новая комната" : "← Вернуться в лобби"}</button>
+          {isMobile && !room.waiting_opponent && !room.game_over ? (
+            <div className="pvp-room-links">
+              <button className="pvp-text-button" onClick={() => resetToLobby()}>← Вернуться в лобби</button>
+              <button className="pvp-text-button pvp-modes-toggle" aria-expanded={showModes}
+                onClick={() => setShowModes(value => !value)}>Режимы</button>
+            </div>
+          ) : (
+            <button className="pvp-text-button" onClick={() => resetToLobby()}>{room.game_over ? "Новая комната" : "← Вернуться в лобби"}</button>
+          )}
         </>}
         {error && <div className="pvp-error" role="alert"><span>{error}</span>{room && !socketConnected && <button type="button" onClick={() => void openRoom(room.game_id).catch((reason) => setError(reason.message || "Не удалось подключиться к комнате"))}>Подключиться снова</button>}</div>}
         {notice && <p className="pvp-notice" role="status">{notice}</p>}
       </aside>
+      {isMobile && finish}
       {historyOpen && room && (
         <div
           className="duel-modal-backdrop pvp-history-backdrop"

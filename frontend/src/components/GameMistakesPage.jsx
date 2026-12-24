@@ -3,7 +3,7 @@ import { Chess } from "chess.js";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   fetchGameMistake, fetchGameMistakes, submitGameMistakeAttempt,
-  fetchMistakeRecoveryStatus, startMistakeRecovery, importLocalMistakeGames,
+  fetchMistakeRecoveryStatus, importLocalMistakeGames,
   getStoredUser,
 } from "../api.js";
 import { getLocalBotGames } from "../localBotGames.js";
@@ -15,6 +15,12 @@ const TOPICS = {
   tactics: "Тактика", "king-safety": "Безопасность короля", endgames: "Эндшпиль",
   openings: "Дебют", middlegame: "Миттельшпиль", pieces: "Шахматная азбука",
 };
+function pieceSymbol({ played_move_san: san, player_color: color }) {
+  const index = "KQRBN".indexOf(san?.[0] === "O" ? "K" : san?.[0]);
+  const pieces = color === "b" ? "♚♛♜♝♞♟" : "♔♕♖♗♘♙";
+  return san ? pieces[index < 0 ? 5 : index] : "";
+}
+
 const STATES = { new: "Не разобрано", in_progress: "В работе", solved: "Исправлено" };
 const QUALITY = {
   best: "Лучший", excellent: "Отличный", good: "Хороший",
@@ -169,9 +175,7 @@ export default function GameMistakesPage() {
       )) return;
       const response = kind === "local"
         ? await importLocalMistakeGames(localGames)
-        : kind === "anonymous"
-          ? await importLocalMistakeGames(anonymousGames)
-          : await startMistakeRecovery();
+        : await importLocalMistakeGames(anonymousGames);
       setNotice(response.message || "Обработка архива запущена");
       await refresh();
     } catch (err) { setError(errorText(err)); }
@@ -238,44 +242,34 @@ export default function GameMistakesPage() {
 
   const allCount = overview?.saved_mistakes ?? total;
   const solvedCount = overview?.solved_mistakes ?? items.filter((m) => m.status === "solved").length;
-  const blundersCount = overview?.blunders ?? items.filter((m) => m.classification === "blunder").length;
-  const remainingCount = overview?.remaining_mistakes ?? (allCount - solvedCount);
+  const actions = { new: "Разобрать", in_progress: "Продолжить", solved: "Повторить" };
 
   return (
     <main className="game-mistakes-page">
       <div className="game-mistakes-container">
         <header className="game-mistakes-hero">
-          <div className="game-mistakes-hero-content">
-
-            <h1>Разбор <em>партий</em></h1>
-
-            {mistakeId && (
-              <div className="game-mistakes-hero-actions">
-                <Link className="gm-btn gm-btn-primary" to={`/mistakes${suffix}`}>← К списку ошибок</Link>
-              </div>
-            )}
-          </div>
-          <div className="game-mistakes-hero-art" aria-hidden="true"><span>♞</span></div>
+          <h1>Разбор <em>партий</em></h1>
+          {mistakeId ? (
+            <Link className="gm-btn gm-btn-outline" to={`/mistakes${suffix}`}>← К списку ошибок</Link>
+          ) : (
+            <nav className="game-mistakes-tabs" aria-label="Разделы разбора">
+              <Link
+                to="/mistakes"
+                className={tab === "mistakes" ? "is-active" : ""}
+                aria-current={tab === "mistakes" ? "page" : undefined}
+              >
+                Мои ошибки
+              </Link>
+              <Link
+                to="/mistakes?tab=history"
+                className={tab === "history" ? "is-active" : ""}
+                aria-current={tab === "history" ? "page" : undefined}
+              >
+                {isHistory ? <h2>История партий</h2> : "История партий"}
+              </Link>
+            </nav>
+          )}
         </header>
-
-        {!mistakeId && (
-          <nav className="game-mistakes-tabs" aria-label="Разделы разбора">
-            <Link
-              to="/mistakes"
-              className={tab === "mistakes" ? "is-active" : ""}
-              aria-current={tab === "mistakes" ? "page" : undefined}
-            >
-              Мои ошибки
-            </Link>
-            <Link
-              to="/mistakes?tab=history"
-              className={tab === "history" ? "is-active" : ""}
-              aria-current={tab === "history" ? "page" : undefined}
-            >
-              {isHistory ? <h2>История партий</h2> : "История партий"}
-            </Link>
-          </nav>
-        )}
 
         {!isHistory && error && <div className="game-mistakes-alert" role="alert"><span>!</span>{error}</div>}
         {!isHistory && notice && <div className="game-mistakes-notice" role="status">{notice}</div>}
@@ -300,76 +294,44 @@ export default function GameMistakesPage() {
               <Link className="gm-btn gm-btn-outline" to="/mistakes?tab=history">Открыть историю партий</Link>
             </section>
           ) : <>
-          <section className="game-mistakes-kpis" aria-label="Статистика ошибок">
-            <div className="gm-kpi"><span className="gm-kpi-icon" aria-hidden="true">♟</span><span className="gm-kpi-name">Всего ошибок</span><strong>{allCount}</strong><small>Сохранены для разбора</small></div>
-            <div className="gm-kpi"><span className="gm-kpi-icon gm-kpi-icon--danger" aria-hidden="true">!</span><span className="gm-kpi-name">Зевки</span><strong>{blundersCount}</strong><small>Серьёзные ошибки</small></div>
-            <div className="gm-kpi"><span className="gm-kpi-icon gm-kpi-icon--amber" aria-hidden="true">↻</span><span className="gm-kpi-name">Ждут исправления</span><strong>{remainingCount}</strong><small>Позиции для практики</small></div>
-            <div className="gm-kpi"><span className="gm-kpi-icon gm-kpi-icon--success" aria-hidden="true">✓</span><span className="gm-kpi-name">Исправлено</span><strong>{solvedCount}</strong><small>Без подсказки</small></div>
-          </section>
-
-          <section className="game-mistakes-recovery" aria-label="Восстановление старых партий">
-            <div className="gm-recovery-icon" aria-hidden="true">♜</div>
-            <div className="gm-recovery-copy">
-              <h2>{allCount > 0 ? "Проверить старые партии" : "Партии есть, а ошибок нет?"}</h2>
-              <p>Ранее сыгранные партии не переносились автоматически. Восстанови ошибки из базы и из архива этого браузера.</p>
-              <div className="gm-recovery-stats">
-                <span><b>{overview?.server_games ?? "—"}</b> партий на сервере</span>
-                <span><b>{overview?.unscored_games ?? "—"}</b> без оценки Stockfish</span>
-                <span><b>{localGames.length}</b> на этом устройстве</span>
-                {anonymousGames.length > 0 && <span><b>{anonymousGames.length}</b> без авторизации</span>}
-              </div>
-              {jobRunning && <p className="gm-recovery-status" role="status"><span className="gm-spinner"/> {overview?.job?.message || "Идёт обработка…"} · обработано: {overview?.job?.processed || 0}</p>}
-              {jobState === "finished" && <p className="gm-recovery-status">{overview.job.message} Новых ошибок: {overview.job.added || 0}.</p>}
-            </div>
-            <div className="gm-recovery-actions">
-              <button type="button" className="gm-btn gm-btn-primary" onClick={() => recover("server")} disabled={syncBusy || jobRunning || !overview?.server_games}>
-                {syncBusy || jobRunning ? "Обработка…" : "Проверить серверный архив"}
-              </button>
-              <button type="button" className="gm-btn gm-btn-outline" onClick={() => recover("local")} disabled={syncBusy || jobRunning || localGames.length === 0}>
-                Импортировать с устройства {localGames.length ? `(${localGames.length})` : ""}
-              </button>
-              {anonymousGames.length > 0 && <button type="button" className="gm-btn gm-btn-quiet" onClick={() => recover("anonymous")} disabled={syncBusy || jobRunning}>
-                Привязать анонимные партии ({anonymousGames.length})
-              </button>}
-            </div>
-          </section>
-
           <section
             className={`game-mistakes-library${refreshing ? " is-refreshing" : ""}`}
             aria-busy={refreshing || undefined}
           >
             <div className="gm-library-top">
-              <div><p className="game-mistakes-eyebrow">ТРЕНАЖЁР</p><h2>Сохранённые позиции</h2></div>
-              <div className="gm-filter" role="group" aria-label="Фильтр по статусу">
-                {[["", "Все"], ["new", "Не разобрано"], ["in_progress", "В работе"], ["solved", "Исправлено"]].map(([value, name]) =>
-                  <button
-                    type="button"
-                    key={value}
-                    className={filter === value ? "is-active" : ""}
-                    aria-pressed={filter === value}
-                    onClick={() => { setSearchParams(listParams(value, 0), { replace: true }); }}
-                  >
-                    {name}
-                  </button>
-                )}
+              <div className="gm-progress">
+                <span>Исправлено <strong>{solvedCount} из {allCount}</strong></span>
+                {allCount > 0 && <progress aria-label="Исправлено" value={solvedCount} max={allCount} />}
               </div>
+              <select className="gm-filter" aria-label="Показать позиции" value={filter}
+                onChange={(event) => setSearchParams(listParams(event.target.value, 0), { replace: true })}>
+                <option value="">Все позиции</option>
+                <option value="new">Новые</option>
+                <option value="in_progress">Начатые</option>
+                <option value="solved">Исправленные</option>
+              </select>
             </div>
             {!items.length ? <div className="game-mistakes-empty">
-              <div className="gm-empty-illustration" aria-hidden="true"><span>♙</span><i/><b>?</b></div>
-              <h3>{allCount && filter ? "По этому фильтру позиций нет" : "Здесь появятся твои позиции"}</h3>
-              <p>{allCount && filter
-                ? "Выбери другой статус, чтобы увидеть сохранённые ошибки."
-                : overview?.server_games || localGames.length || anonymousGames.length
-                  ? "Найден архив партий. Нажми «Проверить серверный архив» или «Импортировать с устройства» выше, чтобы восстановить ошибки."
-                  : "Сыграй партию под своим аккаунтом. Если партии уже были, проверь, что ты вошёл в тот же аккаунт и используешь прежний браузер."}</p>
-              <Link to="/mistakes?tab=history" className="gm-btn gm-btn-quiet">Открыть историю партий ↗</Link>
+              {allCount && filter ? <>
+                <h3>Таких позиций пока нет</h3>
+                <button className="gm-btn gm-btn-outline" onClick={() => setSearchParams(listParams("", 0))}>Все позиции</button>
+              </> : <>
+                <h3>Пока нет ошибок для разбора</h3>
+                <Link to="/mistakes?tab=history" className="gm-btn gm-btn-outline">Открыть историю партий</Link>
+              </>}
             </div> : <div className="game-mistakes-grid">
               {items.map((item) => <Link className="game-mistakes-card" key={item.id} to={`/mistakes/${item.id}${suffix}`}>
-                <div className="gm-card-top"><span className={`gm-severity ${item.classification === "blunder" ? "gm-severity-blunder" : ""}`}>{item.classification === "blunder" ? "?? ЗЕВОК" : "? ОШИБКА"}</span><span className={`gm-status gm-status-${item.status}`}>{STATES[item.status] || item.status}</span></div>
-                <div className="gm-move-symbol" aria-hidden="true">{item.player_color === "w" ? "♘" : "♞"}</div>
-                <strong>Ход {Math.ceil(item.ply / 2)}{item.player_color === "b" ? "…" : "."} {item.played_move_san || item.played_move_uci}</strong>
-                <div className="gm-card-meta"><span>{TOPICS[item.topic_slug] || "Тема не определена"}</span><time dateTime={item.created_at || undefined}>{gameDate(item.created_at)}</time></div>
-                <div className="gm-card-bottom">Разобрать позицию <span aria-hidden="true">↗</span></div>
+                <span className="gm-piece" aria-hidden="true">{pieceSymbol(item)}</span>
+                <span className="gm-played">
+                  <strong>{Math.ceil(item.ply / 2)}{item.player_color === "b" ? "…" : "."} {item.played_move_san || item.played_move_uci}</strong>
+                  <span>{item.player_color === "b" ? "Чёрные" : "Белые"}</span>
+                </span>
+                <span className="gm-context">
+                  <span className={item.classification === "blunder" ? "gm-blunder" : ""}>{item.classification === "blunder" ? "Зевок" : "Ошибка"}</span>
+                  {TOPICS[item.topic_slug] && <span>{TOPICS[item.topic_slug]}</span>}
+                </span>
+                <time dateTime={item.created_at || undefined}>{gameDate(item.created_at)}</time>
+                <span className="gm-action">{actions[item.status] || "Разобрать"} <span aria-hidden="true">→</span></span>
               </Link>)}
             </div>}
             {total > LIMIT && <nav className="game-mistakes-pagination" aria-label="Страницы ошибок">
@@ -378,6 +340,16 @@ export default function GameMistakesPage() {
               <button disabled={(page + 1) * LIMIT >= total} onClick={() => setSearchParams(listParams(filter, page + 1))}>Далее →</button>
             </nav>}
           </section>
+          {jobRunning && <p role="status">{overview.job.message || "Загружаем партии…"}</p>}
+          {(localGames.length > 0 || anonymousGames.length > 0) && <details className="gm-import">
+            <summary>Импорт партий с устройства</summary>
+            {localGames.length > 0 && <button className="gm-btn gm-btn-outline" disabled={syncBusy || jobRunning} onClick={() => recover("local")}>
+              Импортировать ({localGames.length})
+            </button>}
+            {anonymousGames.length > 0 && <button className="gm-btn gm-btn-outline" disabled={syncBusy || jobRunning} onClick={() => recover("anonymous")}>
+              Привязать гостевые партии ({anonymousGames.length})
+            </button>}
+          </details>}
           </>}
         </>}
 

@@ -249,6 +249,9 @@ test('draw stays in the room and a confirmed rematch switches exactly once', asy
   await page.getByRole('button', { name: /Реванш/ }).click();
   await expect(page).toHaveURL(/FGHJK$/);
   await expect(page.locator('.pvp-meta')).toContainText('FGHJK');
+  if (testInfo.project.name === 'mobile') {
+    await page.getByRole('button', { name: 'Режимы' }).click();
+  }
   await page.getByRole('button', { name: 'С роботом', pressed: false }).click();
   await expect(page).toHaveURL(/\/play#pvp\/FGHJK$/);
   await expect(page.locator('.pvp-page')).toBeHidden();
@@ -367,4 +370,53 @@ test('legal targets, click capture, history, agreed takeback and victory', async
   await button('Посмотреть доску').click();
   await historyButton('Предыдущий ход');
   await expect(page.locator('.pvp-live')).toBeVisible();
+});
+
+test('a check and its reply keep the board and king in place', async ({ page }, testInfo) => {
+  const mobile = testInfo.project.name === 'mobile';
+  if (mobile) await page.setViewportSize({ width: 390, height: 600 });
+  const game = new Chess();
+  for (const move of ['d4', 'c6', 'e4']) game.move(move);
+  let publish;
+  await setUpSignedInPage(page, { active: true, onSocket(socket, state) {
+    publish = (type) => socket.send(JSON.stringify({ type, data: {
+      ...state, revision: game.history().length, fen: game.fen(), moves: game.history(),
+      is_check: game.isCheck(), turn: game.turn() === 'w' ? 'white' : 'black',
+    } }));
+    publish('game_state');
+  } });
+  await page.goto('/play?mode=human#pvp/ABCDE');
+  const status = page.locator('.pvp-room-status');
+  await expect(status).toContainText('Ход соперника');
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(300);
+  await page.evaluate(() => {
+    window.framesSeen = [];
+    function measure() {
+      const board = document.querySelector('.pvp-board-frame').getBoundingClientRect();
+      const king = document.querySelector('.pvp-board-host [data-square="e1"] img')?.getBoundingClientRect();
+      window.framesSeen.push([board.x, board.y, board.width, king?.x, king?.y]);
+      window.sampleId = requestAnimationFrame(measure);
+    }
+    measure();
+  });
+  game.move('Qa5+');
+  publish('move_made');
+  await expect(status).toContainText('Шах');
+  await page.waitForTimeout(300);
+  game.move('Bd2');
+  publish('move_made');
+  await expect(status).not.toContainText('Шах');
+  await page.waitForTimeout(300);
+  const frames = await page.evaluate(() => {
+    cancelAnimationFrame(window.sampleId);
+    return window.framesSeen;
+  });
+  expect(frames.length).toBeGreaterThan(2);
+  if (mobile) expect(frames[0][2]).toBeGreaterThan(310);
+  for (const index of [0, 1, 2, 3, 4]) {
+    const values = frames.map(row => row[index]);
+    expect(values.every(Number.isFinite)).toBe(true);
+    expect(Math.max(...values) - Math.min(...values)).toBeLessThanOrEqual(1);
+  }
 });
