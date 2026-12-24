@@ -57,16 +57,20 @@ test('legacy PvP route opens the human mode in the shared play screen', async ({
   await page.goto('/pvp');
   await expect(page).toHaveURL(/\/play\?mode=human$/);
   await expect(page.getByRole('heading', { name: /Партия с другом/ })).toBeVisible();
-  const heading = await page.locator('.pvp-heading h1').boundingBox();
+  const tabs = await page.locator('.pvp-mode-tabs').boundingBox();
   const picker = await page.locator('.pvp-topline .play-mode-picker__options').boundingBox();
   const center = await page.evaluate(() => document.documentElement.clientWidth / 2);
-  for (const box of [heading, picker]) {
-    expect(Math.abs(box.x + box.width / 2 - center)).toBeLessThan(2);
-  }
-  expect(picker.y).toBeGreaterThan(heading.y + heading.height);
+  const stacked = tabs.y >= picker.y + picker.height;
+    if (stacked) {
+      for (const box of [tabs, picker]) expect(Math.abs(box.x + box.width / 2 - center)).toBeLessThan(2);
+    } else {
+      expect(tabs.x).toBeGreaterThanOrEqual(picker.x + picker.width);
+      expect(Math.abs((picker.x + tabs.x + tabs.width) / 2 - center)).toBeLessThan(4);
+    }
+
   await expect(page.getByText('GIGACHESS · ИГРА ВДВОЁМ')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Игра' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'С человеком' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'PvP' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: 'Создать комнату' })).toBeVisible();
   await expect(page.locator('.pvp-board-host img[src="/pieces/white_king.svg"]')).toBeVisible();
   if (testInfo.project.name === 'desktop') {
@@ -108,11 +112,15 @@ test('signed-in player can create a room and gets invite controls', async ({ pag
   await expect(page.locator('.pvp-invite svg')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Скопировать ссылку' })).toBeVisible();
   await expect(page.getByRole('status').getByText('Ожидаем соперника')).toBeVisible();
-  await expect(page.locator('.pvp-player-copy small').filter({ hasText: 'Свободное место' })).toBeVisible();
+  if (testInfo.project.name === 'desktop') {
+    await expect(page.locator('.pvp-player-copy small').filter({ hasText: 'Свободное место' })).toBeVisible();
+    await expect(page.locator('.pvp-player-avatar').filter({ hasText: '♟' })).toHaveCount(2);
+    await expect(page.locator('.pvp-player-avatar').filter({ hasText: '♔' })).toHaveCount(0);
+    await expect(page.locator('.pvp-board-host')).toBeVisible();
+  } else {
+    await expect(page.locator('.pvp-board-card')).toBeHidden();
+  }
   await expect(page.getByText('1000 ELO')).toHaveCount(0);
-  await expect(page.locator('.pvp-player-avatar').filter({ hasText: '♟' })).toHaveCount(2);
-  await expect(page.locator('.pvp-player-avatar').filter({ hasText: '♔' })).toHaveCount(0);
-  await expect(page.locator('.pvp-board-host')).toBeVisible();
   if (testInfo.project.name === 'desktop') {
     const geometry = await page.evaluate(() => {
       const heading = document.querySelector('.pvp-heading').getBoundingClientRect();
@@ -207,7 +215,22 @@ test('draw stays in the room and a confirmed rematch switches exactly once', asy
   } });
   await page.route('**/api/pvp/rooms/FGHJK', route => route.fulfill({ json: next }));
   await page.goto('/play?mode=human#pvp/ABCDE');
-  await expect(page.locator('.pvp-moves li')).toHaveCount(25);
+  await expect(page.locator('.pvp-panel[data-connected=true]')).toBeVisible();
+  if (testInfo.project.name === 'mobile') {
+    await page.getByRole('button', { name: /^Ходы/ }).click();
+    const history = page.getByRole('dialog', { name: 'Ходы партии' });
+    await expect(history).toBeVisible();
+    const visibleRows = await history.locator('li').count();
+    expect(visibleRows).toBeGreaterThan(0);
+    expect(visibleRows).toBeLessThanOrEqual(4);
+    await expect(history.locator('.pvp-moves-pager')).toBeVisible();
+    await history.getByRole('button', { name: 'Закрыть' }).click();
+  } else {
+    const visibleRows = await page.locator('.pvp-moves li').count();
+    expect(visibleRows).toBeGreaterThan(0);
+    expect(visibleRows).toBeLessThanOrEqual(4);
+    await expect(page.locator('.pvp-moves-pager')).toBeVisible();
+  }
   await expect(page.getByRole('button', { name: /Предложить ничью/ })).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('draw.png'), fullPage: true });
   await page.getByRole('button', { name: 'Принять', exact: true }).click();
@@ -229,7 +252,7 @@ test('draw stays in the room and a confirmed rematch switches exactly once', asy
   await page.getByRole('button', { name: 'С роботом', pressed: false }).click();
   await expect(page).toHaveURL(/\/play#pvp\/FGHJK$/);
   await expect(page.locator('.pvp-page')).toBeHidden();
-  await page.getByRole('button', { name: 'С человеком', pressed: false }).click();
+  await page.getByRole('button', { name: 'PvP', pressed: false }).click();
   await expect(page).toHaveURL(/\/play\?mode=human#pvp\/FGHJK$/);
   await expect(page.locator('.pvp-meta')).toContainText('FGHJK');
   await expect(page.locator('.pvp-error')).toHaveCount(0);
@@ -299,19 +322,37 @@ test('legal targets, click capture, history, agreed takeback and victory', async
   await page.goto('/play?mode=human#pvp/ABCDE');
   const button = name => page.getByRole('button', {name});
   const square = sq => page.locator('.pvp-board-host [data-square="' + sq + '"]');
+  const mobile = testInfo.project.name === 'mobile';
+  const openHistory = async () => {
+    await page.getByRole('button', { name: /^Ходы/ }).click();
+    await expect(page.getByRole('dialog', { name: 'Ходы партии' })).toBeVisible();
+  };
+  const historyButton = async (name) => {
+    if (mobile) {
+      await openHistory();
+      await page.getByRole('dialog', { name: 'Ходы партии' }).getByRole('button', { name }).click();
+    } else {
+      await button(name).click();
+    }
+  };
   await expect(page.locator('.pvp-panel[data-connected=true]')).toBeVisible();
   await square('e4').click();
   await expect(square('e5').locator(':scope > div')).toHaveCSS('background-image', /radial-gradient/);
   await expect(square('d5').locator(':scope > div')).toHaveCSS('background-image', /radial-gradient/);
   await square('d5').click();
   await expect(page.locator('.pvp-material b')).toHaveText('+1');
-  await button('Предыдущий ход').click();
+  await historyButton('Предыдущий ход');
   await expect(page.locator('.pvp-material b')).toHaveCount(0);
-  await button('Начальная позиция').click();
+  await historyButton('Начальная позиция');
   await square('e2').click();
   await square('e4').click();
-  await button('Следующий ход').click();
-  await page.locator('.pvp-moves button').filter({hasText:'exd5'}).click();
+  await historyButton('Следующий ход');
+  if (mobile) {
+    await openHistory();
+    await page.getByRole('dialog', { name: 'Ходы партии' }).locator('.pvp-moves button').filter({hasText:'exd5'}).click();
+  } else {
+    await page.locator('.pvp-moves button').filter({hasText:'exd5'}).click();
+  }
   await button(/Попросить отмену/).click();
   await expect(button('Отозвать')).toBeVisible();
   expect(sent).toEqual([{ action:'move', move:'e4d5' }, {action:'takeback_offer', revision:3}]);
@@ -324,6 +365,6 @@ test('legal targets, click capture, history, agreed takeback and victory', async
   await expect(button(/Попросить отмену/)).toHaveCount(0);
   await page.screenshot({path:testInfo.outputPath('winner.png'),scale:'css'});
   await button('Посмотреть доску').click();
-  await button('Предыдущий ход').click();
+  await historyButton('Предыдущий ход');
   await expect(page.locator('.pvp-live')).toBeVisible();
 });
