@@ -85,7 +85,7 @@ export default function PuzzleDuelGame({
       const width = host.clientWidth;
       const height = host.clientHeight;
       if (width <= 0 || height <= 0) return;
-      setBoardWidth(Math.max(1, Math.min(560, width, height) - 2));
+      setBoardWidth(Math.max(1, Math.min(width, height) - 2));
     };
     update();
     if (typeof ResizeObserver === "undefined") {
@@ -127,7 +127,7 @@ export default function PuzzleDuelGame({
     });
   }, [pendingPromotion]);
 
-  const canPlay = Boolean(socketConnected && puzzle && chess && !movePending && room.phase === "playing");
+  const canPlay = Boolean(socketConnected && myTurn && puzzle && chess && !movePending && room.phase === "playing");
 
   const highlights = useMemo(() => {
     const styles = {};
@@ -208,7 +208,7 @@ export default function PuzzleDuelGame({
   const orientation = chess?.turn() === "b" ? "black" : "white";
   const lockedTitle = isSeries && series?.finished ? "Серия пройдена" : "Ход соперника";
   const lockedText = isSeries && series?.finished
-    ? "Вы решили все 10 задач. Ждём завершения серии."
+    ? `Решено ${room.players[myRole].score} из ${series.length}. Ждём соперника`
     : "Позиция скрыта до вашего хода";
 
   return (
@@ -233,8 +233,9 @@ export default function PuzzleDuelGame({
           {isSeries ? (
             <span>Задача <b>{(series?.puzzle_index ?? 0) + 1}</b> из {series?.length ?? 10}</span>
           ) : (
-            <span>{round?.sudden_death ? `Sudden death · раунд ${round?.number}` : `Раунд ${round?.number} из ${round?.regular_rounds ?? 5}`}</span>
+            <span>{round?.sudden_death ? `Дополнительный раунд ${round?.number}` : `Раунд ${round?.number} из ${round?.regular_rounds ?? 5}`}</span>
           )}
+          <span>{orientation === "white" ? "Ход белых" : "Ход чёрных"}</span>
           <span>Сложность <b>{puzzle.rating}</b></span>
         </div>
       )}
@@ -250,7 +251,7 @@ export default function PuzzleDuelGame({
           }
         }}
       >
-        {puzzle && chess ? (
+        {myTurn && puzzle && chess ? (
           <div className="duel-board-wrap" style={{ width: boardWidth, height: boardWidth }}>
             <Chessboard
               id={boardId}
@@ -273,6 +274,7 @@ export default function PuzzleDuelGame({
               customLightSquareStyle={LIGHT_SQUARE_STYLE}
               customNotationStyle={{
                 color: "#18382b",
+                lineHeight: 1.2,
                 fontFamily: "var(--font-ui)",
                 fontWeight: 700,
                 textShadow: "0 1px 2px rgba(255, 255, 255, 0.82)",
@@ -280,7 +282,7 @@ export default function PuzzleDuelGame({
             />
           </div>
         ) : (
-          <div className="duel-board-locked" style={{ width: boardWidth, height: boardWidth }} aria-label="Позиция соперника скрыта">
+          <div className="duel-board-locked" style={{ width: boardWidth, height: boardWidth }} aria-label={isSeries ? lockedTitle : "Позиция соперника скрыта"}>
             <span aria-hidden="true">♟</span>
             <strong>{lockedTitle}</strong>
             <small>{lockedText}</small>
@@ -328,7 +330,7 @@ export default function PuzzleDuelGame({
             return (
               <div className={`duel-track${role === myRole ? " is-me" : ""}`} key={role}>
                 <span className="duel-track-label">
-                  {role === myRole ? "Вы" : "Соперник"} <b>{player.score}</b>
+                  {player.display_name || "Игрок"}
                 </span>
                 <ol className="duel-track-cells">
                   {cells.map((value, index) => (
@@ -351,11 +353,11 @@ export default function PuzzleDuelGame({
         <div className="duel-penalty" role="group" aria-label="Лента раундов">
           <div className="duel-penalty-head">
             <span>Пенальти</span>
-            <span>{round.sudden_death ? `Sudden death · раунд ${round.number}` : `Раунд ${round.number} из ${round.regular_rounds}`}</span>
+            <span>{round.sudden_death ? `Дополнительный раунд ${round.number}` : `Раунд ${round.number} из ${round.regular_rounds}`}</span>
           </div>
           {[myRole, oppRole].map((role) => (
             <div className={`duel-penalty-row${role === myRole ? " is-me" : ""}`} key={role}>
-              <span className="duel-penalty-name">{role === myRole ? "Вы" : "Соперник"}</span>
+              <span className="duel-penalty-name">{room.players[role].display_name || "Игрок"}</span>
               <ol>
                 {roundRows.map((row) => {
                   const value = row[role];
@@ -364,9 +366,9 @@ export default function PuzzleDuelGame({
                     <li
                       key={row.round}
                       className={`${state}${row.current ? " is-current" : ""}`}
-                      aria-label={`Раунд ${row.round}${row.sudden_death ? " (sudden death)" : ""}: ${value === true ? "решено" : value === false ? "промах" : "ожидание"}`}
+                      aria-label={`Раунд ${row.round}${row.sudden_death ? " (дополнительный)" : ""}: ${value === true ? "решено" : value === false ? "промах" : "ожидание"}`}
                     >
-                      {value === true ? "✓" : value === false ? "✕" : "·"}
+                      {value === true ? "✓" : value === false ? "✕" : row.round}
                     </li>
                   );
                 })}

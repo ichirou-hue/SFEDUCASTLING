@@ -6,7 +6,7 @@ const POLL_MS = 5000;
 
 function waitingLabel(seconds) {
   const minutes = Math.max(0, Math.floor(Number(seconds || 0) / 60));
-  return `ждёт ${minutes} мин`;
+  return minutes ? `ждёт ${minutes} мин` : "только что";
 }
 
 function roomsPerPage() {
@@ -20,12 +20,17 @@ function RulesModal({ onClose }) {
   const closeRef = useRef(null);
 
   useEffect(() => {
-    closeRef.current?.focus();
+    const trigger = document.activeElement;
+    closeRef.current?.focus({ preventScroll: true });
     const onKeyDown = (event) => {
+      if (event.key === "Tab") event.preventDefault();
       if (event.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      trigger?.focus({ preventScroll: true });
+    };
   }, [onClose]);
 
   return (
@@ -69,6 +74,7 @@ export default function PuzzleDuelLobby({
   onRegister,
   active,
 }) {
+  const closeRules = useCallback(() => setRulesOpen(false), []);
   const [code, setCode] = useState("");
   const [rooms, setRooms] = useState([]);
   const [lobbyError, setLobbyError] = useState("");
@@ -98,34 +104,30 @@ export default function PuzzleDuelLobby({
     });
   };
 
-  const fetchRooms = useCallback(async () => {
-    if (!user) return;
-    try {
-      const data = await getDuelLobby(format);
-      setRooms(Array.isArray(data?.rooms) ? data.rooms : []);
-      setLobbyError("");
-    } catch (reason) {
-      setLobbyError(reason.message || "Не удалось загрузить список дуэлей");
-    }
-  }, [format, user]);
-
   useEffect(() => {
-    if (!user || !active) {
-      setRooms([]);
-      return undefined;
-    }
+    setRooms([]);
+    setLobbyError("");
+    if (!active || !user) return;
     let cancelled = false;
+    let timer;
     const load = async () => {
-      if (cancelled) return;
-      await fetchRooms();
+      try {
+        const data = await getDuelLobby(format);
+        if (cancelled) return;
+        setRooms(Array.isArray(data?.rooms) ? data.rooms : []);
+        setLobbyError("");
+      } catch (reason) {
+        if (!cancelled) setLobbyError(reason.message || "Не удалось загрузить список дуэлей");
+      } finally {
+        if (!cancelled) timer = window.setTimeout(load, POLL_MS);
+      }
     };
     void load();
-    const timer = window.setInterval(() => void load(), POLL_MS);
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
     };
-  }, [active, fetchRooms, user]);
+  }, [active, format, user]);
 
   useEffect(() => {
     const update = () => setPageSize(roomsPerPage());
@@ -145,7 +147,7 @@ export default function PuzzleDuelLobby({
     setRoomPage(0);
   }, [format]);
 
-  const info = DUEL_FORMAT_INFO[format] || DUEL_FORMAT_INFO.series;
+
 
   return (
     <div className="duel-lobby">
@@ -178,7 +180,7 @@ export default function PuzzleDuelLobby({
 
         {view === "play" ? (
           <div className="duel-lobby-panel duel-lobby-play">
-            <h2 id="duel-formats-title" className="duel-lobby-title">Выберите формат дуэли</h2>
+            <h2 id="duel-formats-title" className="duel-lobby-title">Формат дуэли</h2>
             <div className="duel-format-grid" role="radiogroup" aria-label="Формат дуэли" ref={formatGroupRef}>
               {DUEL_FORMAT_IDS.map((id, index) => {
                 const item = DUEL_FORMAT_INFO[id];
@@ -203,9 +205,7 @@ export default function PuzzleDuelLobby({
                       <span className="duel-format-badge">{item.badge}</span>
                     </span>
                     <span className="duel-format-summary" id={summaryId}>{item.summary}</span>
-                    <span className="duel-format-rules">
-                      {item.rules.map((rule) => <span key={rule}>· {rule}</span>)}
-                    </span>
+
                   </button>
                 );
               })}
@@ -217,7 +217,7 @@ export default function PuzzleDuelLobby({
                   Создать комнату
                 </button>
                 <button type="button" className="duel-secondary duel-quick" disabled={pending} onClick={() => onQuick(format)}>
-                  {pending ? "Подбираем соперника…" : "Быстрый подбор"}
+                  Быстрый подбор
                 </button>
               </div>
               <form
@@ -235,7 +235,7 @@ export default function PuzzleDuelLobby({
                     autoComplete="off"
                     autoCapitalize="characters"
                     spellCheck={false}
-                    placeholder="AAAAA"
+                    placeholder="Код или ссылка"
                     onChange={(event) => setCode(normalizeDuelCode(event.target.value))}
                   />
                   <button type="submit" className="duel-secondary" disabled={pending || code.length !== 5}>
@@ -245,7 +245,7 @@ export default function PuzzleDuelLobby({
               </form>
               {!user && (
                 <p className="duel-login-note">
-                  Чтобы создать комнату, войти по коду или запустить подбор,{" "}
+                  Для дуэли{" "}
                   <button type="button" onClick={onRegister}>войдите в аккаунт</button>.
                 </p>
               )}
@@ -270,14 +270,14 @@ export default function PuzzleDuelLobby({
                 ))}
               </div>
             </div>
-            <p className="duel-lobby-format-tag">{info.title} · обновляется раз в 5 секунд</p>
+
             {!user ? (
               <p className="duel-lobby-empty">Войдите в аккаунт, чтобы увидеть открытые дуэли и присоединиться.</p>
             ) : rooms.length === 0 ? (
               <div className="duel-rooms-empty">
                 <span className="duel-rooms-empty__icon" aria-hidden="true">♞</span>
                 <strong>Пока нет открытых дуэлей</strong>
-                <p>Создайте комнату или запустите быстрый подбор — соперник найдётся в выбранном формате.</p>
+                <p>Можно открыть свою комнату и пригласить друга.</p>
                 <div className="duel-rooms-empty__actions">
                   <button type="button" className="duel-primary" disabled={pending} onClick={() => onCreate(format)}>
                     Создать комнату
@@ -339,7 +339,7 @@ export default function PuzzleDuelLobby({
 
         {lobbyError && <div className="duel-inline-error" role="alert">{lobbyError}</div>}
       </section>
-      {rulesOpen && <RulesModal onClose={() => setRulesOpen(false)} />}
+      {rulesOpen && <RulesModal onClose={closeRules} />}
     </div>
   );
 }

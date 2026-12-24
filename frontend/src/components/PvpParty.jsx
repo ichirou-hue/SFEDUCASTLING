@@ -535,7 +535,7 @@ export default function PvpParty({ user, onRegister, active = true, onRoomCodeCh
               score={score} />}
         </div>
         {room && <div className={`pvp-player-bar ${room.turn === bottomColor && room.clock_running ? "is-ticking" : ""}`}>
-          <span className={`pvp-player-avatar is-${bottomColor}`} aria-hidden="true">♟</span><span className="pvp-player-copy"><b>{room[`${bottomColor}_player`].user_id == null ? "Ожидаем соперника" : `${myColor ? "Вы, " : ""}${room[`${bottomColor}_player`].display_name}`}</b><small>{room[`${bottomColor}_player`].user_id == null ? "Свободное место" : room[`${bottomColor}_player`].elo == null ? "Рейтинг не указан" : `${room[`${bottomColor}_player`].elo} ELO`}</small></span><span className="pvp-material">{(bottomColor === "white" ? balance : -balance) > 0 &&
+          <span className={`pvp-player-avatar is-${bottomColor}`} aria-hidden="true">♟</span><span className="pvp-player-copy"><b>{room[`${bottomColor}_player`].user_id == null ? "Ожидаем соперника" : room[`${bottomColor}_player`].display_name}</b><small>{room[`${bottomColor}_player`].user_id == null ? "Свободное место" : room[`${bottomColor}_player`].elo == null ? "Рейтинг не указан" : `${room[`${bottomColor}_player`].elo} ELO`}</small></span><span className="pvp-material">{(bottomColor === "white" ? balance : -balance) > 0 &&
             <b title="Материальный перевес" aria-label={`Материальный перевес +${Math.abs(balance)}`}>+{Math.abs(balance)}</b>}</span>
           <strong className="pvp-clock">{clockLabel(secondsFor(bottomColor))}</strong>
         </div>}

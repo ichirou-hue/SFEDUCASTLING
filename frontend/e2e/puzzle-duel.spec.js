@@ -224,11 +224,15 @@ test('play page has party and duel tabs; duel subtree keeps format in the URL', 
   expect(api.calls.create).toEqual([]);
   expect(api.calls.quick).toEqual([]);
   if (testInfo.project.name === 'desktop') {
-    const heading = await page.locator('.pvp-heading h1').boundingBox();
+    const tabs = await page.locator('.pvp-mode-tabs').boundingBox();
     const picker = await page.locator('.pvp-topline .play-mode-picker__options').boundingBox();
     const center = await page.evaluate(() => document.documentElement.clientWidth / 2);
-    for (const box of [heading, picker]) {
-      expect(Math.abs(box.x + box.width / 2 - center)).toBeLessThan(2);
+    const stacked = tabs.y >= picker.y + picker.height;
+    if (stacked) {
+      for (const box of [tabs, picker]) expect(Math.abs(box.x + box.width / 2 - center)).toBeLessThan(2);
+    } else {
+      expect(tabs.x).toBeGreaterThanOrEqual(picker.x + picker.width);
+      expect(Math.abs((picker.x + tabs.x + tabs.width) / 2 - center)).toBeLessThan(4);
     }
   }
   expect(errors).toEqual([]);
@@ -295,7 +299,7 @@ test('duel lobby creates rooms, shows invite controls and cancels', async ({ pag
   });
 
   await page.goto('/play?mode=human&duel=series');
-  await expect(page.getByRole('heading', { name: 'Выберите формат дуэли' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Формат дуэли' })).toBeVisible();
   await page.getByRole('button', { name: 'Создать комнату' }).click();
 
   await expect(page).toHaveURL(/\/play\?mode=human&duel=series#duel\/D7K2M$/);
@@ -323,7 +327,7 @@ test('duel lobby creates rooms, shows invite controls and cancels', async ({ pag
   await page.getByRole('button', { name: 'Отменить комнату' }).click();
   await expect(page).toHaveURL(/\/play\?mode=human&duel=series$/);
   expect(api.calls.delete).toEqual(['D7K2M']);
-  await expect(page.getByRole('heading', { name: 'Выберите формат дуэли' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Формат дуэли' })).toBeVisible();
   await expect(page.getByText('Комната отменена.')).toBeVisible();
   const noticeInView = await page.evaluate(() => {
     const notice = document.querySelector('.duel-notice')?.getBoundingClientRect();
@@ -348,7 +352,7 @@ test('duel lobby creates rooms, shows invite controls and cancels', async ({ pag
   await expect(page).toHaveURL(/\/play\?mode=human&duel=penalty#duel\/Q9K2M$/);
   expect(api.calls.quick).toEqual([{ format: 'penalty' }]);
   await expect(page.getByLabel('Код комнаты Q9K2M')).toBeVisible();
-  await expect(page.getByText('Пенальти по очереди · 5 раундов · 60 с')).toBeVisible();
+  await expect(page.getByText('Пенальти по очереди')).toBeVisible();
   await expectNoHorizontalScroll(page);
   expect(errors).toEqual([]);
 });
@@ -454,7 +458,7 @@ test('penalty game hides the opponent puzzle and follows turns and results', asy
 
   await page.getByRole('status', { name: 'Итог дуэли' }).getByRole('button', { name: 'Новая дуэль' }).click();
   await expect(page).toHaveURL(/\/play\?mode=human&duel=penalty$/);
-  await expect(page.getByRole('heading', { name: 'Выберите формат дуэли' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Формат дуэли' })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -498,12 +502,18 @@ test('series game applies moves, shows result and rematch transitions', async ({
   await expect(page).toHaveURL(/\/play\?mode=human&duel=series#duel\/D7K2M$/);
   await expectNoHorizontalScroll(page);
   if (testInfo.project.name === 'desktop') {
-    for (const viewport of [{ width: 1280, height: 720 }, { width: 1440, height: 900 }]) {
+    for (const viewport of [{ width: 1280, height: 720 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }]) {
       await page.setViewportSize(viewport);
       await expect.poll(async () => page.evaluate((height) => {
         const game = document.querySelector('.duel-game')?.getBoundingClientRect();
         const actions = document.querySelector('.duel-game-actions')?.getBoundingClientRect();
-        return Boolean(game && actions && Math.max(game.bottom, actions.bottom) <= height);
+        const board = document.querySelector('.duel-board-wrap')?.getBoundingClientRect();
+        const panel = document.querySelector('.duel-hud')?.getBoundingClientRect();
+        return Boolean(game && actions && board && panel
+          && Math.max(game.bottom, actions.bottom) <= height
+          && board.width >= height * 0.72
+          && board.left >= game.left && board.left - game.left < 24
+          && panel.left >= board.right && panel.left - board.right < 28);
       }, viewport.height)).toBe(true);
     }
     await page.setViewportSize({ width: 1280, height: 720 });
@@ -597,7 +607,7 @@ test('series game applies moves, shows result and rematch transitions', async ({
   expect(api.calls.join).toContain('R5K2M');
   await page.getByRole('button', { name: /Выйти в лобби/ }).click();
   await expect(page).toHaveURL(/\/play\?mode=human&duel=series$/);
-  await expect(page.getByRole('heading', { name: 'Выберите формат дуэли' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Формат дуэли' })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -664,7 +674,7 @@ test('guest sees the login prompt and reconnect restores the duel socket', async
   await page.goto('/play?mode=human&duel=series#duel/D7K2M');
   await expect(page.getByRole('heading', { name: /Дуэль задач/ })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Дуэль задач' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByText(/Чтобы создать комнату, войти по коду/)).toBeVisible();
+  await expect(page.getByText(/Для дуэли/)).toBeVisible();
   await expect(page).toHaveURL(/\/play\?mode=human&duel=series#duel\/D7K2M$/);
   expect(api.calls.join).toEqual([]);
   await expectNoHorizontalScroll(page);

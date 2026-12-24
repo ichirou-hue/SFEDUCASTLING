@@ -41,9 +41,9 @@ export default function PuzzleDuelWaiting({ room, user, pending, onCancel, onCop
   return (
     <section className="duel-card duel-waiting" aria-label="Ожидание соперника">
       <header className="duel-waiting-head">
-        <span className="duel-format-badge">{info.title} · {info.badge}</span>
+        <span className="duel-format-badge">{info.title}</span>
         <h2>Ожидаем соперника</h2>
-        <p role="status">{showInvite ? "Отправьте другу код или ссылку — матч начнётся сразу после входа." : "Подключаемся к комнате реванша…"}</p>
+        <p role="status">{showInvite ? "Отправьте другу код или ссылку. Дуэль начнётся после подключения." : "Подключаемся к комнате реванша…"}</p>
       </header>
 
       <div className="duel-seats">

@@ -41,6 +41,12 @@ export default function PuzzleDuelPage({
   const [movePending, setMovePending] = useState(false);
   const [snapshotAt, setSnapshotAt] = useState(() => performance.now());
 
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 3500);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
   const socketRef = useRef(null);
   const requestId = useRef(0);
   const connectedRoom = useRef("");
@@ -59,7 +65,6 @@ export default function PuzzleDuelPage({
   const applySnapshot = useCallback((next) => {
     setRoom(next);
     setSnapshotAt(performance.now());
-    setMovePending(false);
   }, []);
 
   const resetToLobby = useCallback((message = "") => {
@@ -93,12 +98,15 @@ export default function PuzzleDuelPage({
       return;
     }
     if (request !== requestId.current || snapshot.game_id !== roomCode) return;
+    setMovePending(false);
     applySnapshot(snapshot);
     socketRef.current?.close();
     setSocketConnected(false);
     const socket = connectDuelRoom(roomCode, (event) => {
       if (socketRef.current !== socket) return;
       if (event.data && event.data.game_id === roomCode) applySnapshot(event.data);
+      if (event.type === "move_accepted" || event.type === "game_over" ||
+          (event.type === "answer_result" && event.user_id === user?.id)) setMovePending(false);
       if (CLEAR_ERROR_EVENTS.has(event.type)) setError("");
       if (event.type === "error") {
         setMovePending(false);
@@ -153,7 +161,7 @@ export default function PuzzleDuelPage({
     const roomFormat = snapshot.format === "penalty" ? "penalty" : "series";
     formatRef.current = roomFormat;
     const hash = `#duel/${roomCode}`;
-    if (activeRef.current && window.location.hash !== hash && window.location.pathname === "/play") {
+    if (activeRef.current && (window.location.hash !== hash || new URLSearchParams(window.location.search).get("duel") !== roomFormat) && window.location.pathname === "/play") {
       navigate({
         pathname: "/play",
         search: searchWithDuel(window.location.search, roomFormat),

@@ -273,9 +273,13 @@ test('qa: guest sees duel rules and every action opens the auth dialog without r
 
   await page.goto('/play?mode=human&duel=series');
   await expect(page.getByRole('radiogroup', { name: 'Формат дуэли' }).getByRole('radio')).toHaveCount(2);
-  await expect(page.getByText('10 общих задач: рейтинг растёт от 800 к 1700')).toBeVisible();
-  await expect(page.getByText('Раунд — одна общая задача, по 60 секунд на попытку')).toBeVisible();
-  await expect(page.getByText(/Чтобы создать комнату, войти по коду или запустить подбор/)).toBeVisible();
+  const rules = page.getByRole('button', { name: 'Правила форматов' });
+  await rules.click();
+  await expect(page.getByText('Оба игрока получают одни и те же 10 задач')).toBeVisible();
+  await expect(page.getByText('У каждого игрока 60 секунд на решение')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(rules).toBeFocused();
+  await expect(page.getByText(/Для дуэли/)).toBeVisible();
 
   await page.getByRole('button', { name: 'Создать комнату' }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
@@ -490,7 +494,7 @@ test('qa: room_closed event returns the host to the duel lobby with a notice', a
 
   api.send({ type: 'room_closed', reason: 'cancelled' });
   await expect(page).toHaveURL(/\/play\?mode=human&duel=series$/);
-  await expect(page.getByRole('heading', { name: 'Выберите формат дуэли' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Формат дуэли' })).toBeVisible();
   await expect(page.getByText('Комната закрыта создателем.')).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -507,7 +511,7 @@ test('qa: host leaving a waiting duel cancels the room', async ({ page }) => {
   await expect.poll(() => api.calls.delete.length).toBe(1);
   expect(api.calls.delete[0]).toBe('D7K2M');
   await expect(page).toHaveURL(/\/play\?mode=human&duel=series$/);
-  await expect(page.getByRole('heading', { name: 'Выберите формат дуэли' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Формат дуэли' })).toBeVisible();
   await expect(page.getByText('Комната отменена.')).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -576,4 +580,41 @@ test('qa: result screen decline and accept rematch buttons send ws actions', asy
   await expect.poll(() => api.calls.moves.length).toBe(2);
   expect(api.calls.moves[1]).toEqual({ action: 'rematch' });
   expect(errors).toEqual([]);
+});
+
+test('late series response cannot replace penalty rooms', async ({ page }) => {
+  await setUpPage(page);
+  createDuelMock(page, { rooms: { penalty: [
+    { game_id: 'P0001', host_name: 'Лев', waiting_seconds: 5, format: 'penalty' },
+  ] } });
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route('**/puzzle-duels/lobby?format=series', async route => {
+    await gate;
+    await route.fulfill({ json: { rooms: [{ game_id: 'S0001', host_name: 'Анна' }] } });
+  });
+  const first = page.waitForRequest('**/puzzle-duels/lobby?format=series');
+  await page.goto('/play?mode=human&duel=series');
+  await first;
+  await page.getByRole('tab', { name: /Комнаты/ }).click();
+  await page.getByRole('radio', { name: /Пенальти/ }).click();
+  const row = page.locator('.duel-room-row');
+  await expect(row).toContainText('только что');
+  const late = page.waitForResponse('**/puzzle-duels/lobby?format=series');
+  release();
+  await (await late).finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(row).toContainText('P0001');
+});
+
+test('finishing a series shows actual score and no playable board', async ({ page }) => {
+  await setUpPage(page);
+  const state = seriesPlaying({
+    puzzle: null, players: playersPair({ hostScore: 4, hostIndex: 10 }),
+    series: { length: 10, finished: true, puzzle_index: 10, timer_running: true, remaining: 45 },
+  });
+  createDuelMock(page, { state, joinStates: { D7K2M: state } });
+  await page.goto('/play?mode=human&duel=series#duel/D7K2M');
+  await expect(page.getByText('Решено 4 из 10', { exact: false })).toBeVisible();
+  await expect(page.locator('.duel-board-wrap')).toHaveCount(0);
 });

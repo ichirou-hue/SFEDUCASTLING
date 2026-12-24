@@ -38,7 +38,7 @@ export default function PuzzleDuelResult({
         className={value === true ? "is-solved" : value === false ? "is-missed" : ""}
         aria-label={`Раунд ${roundNumber}: ${value === true ? "решено" : value === false ? "промах" : "не сыгран"}`}
       >
-        {roundNumber}: {value === true ? "✓" : value === false ? "✕" : "·"}
+        {value === true ? "✓" : value === false ? "✕" : roundNumber}
       </li>
     );
   };
@@ -72,7 +72,7 @@ export default function PuzzleDuelResult({
               const cells = seriesTrack(room.players[role], room.series?.length || 10);
               return (
                 <div className="duel-result-row duel-result-row--series" key={role}>
-                  <span>{role === myRole ? "Вы" : "Соперник"}</span>
+                  <span>{room.players[role].display_name || "Игрок"}</span>
                   <ol>
                     {cells.map((value, index) => (
                       <li
@@ -80,7 +80,7 @@ export default function PuzzleDuelResult({
                         className={value === true ? "is-solved" : value === false ? "is-missed" : ""}
                         aria-label={`Задача ${index + 1}: ${value === true ? "решена" : value === false ? "промах" : "не решена"}`}
                       >
-                        {value === true ? "✓" : value === false ? "✕" : "·"}
+                        {value === true ? "✓" : value === false ? "✕" : index + 1}
                       </li>
                     ))}
                   </ol>
@@ -92,7 +92,7 @@ export default function PuzzleDuelResult({
           <div className="duel-result-rows">
             {[myRole, oppRole].map((role) => (
               <div className="duel-result-row duel-result-row--penalty" key={role}>
-                <span>{role === myRole ? "Вы" : "Соперник"}</span>
+                <span>{room.players[role].display_name || "Игрок"}</span>
                 <ol>
                   {Array.from({ length: REGULAR_ROUNDS }, (_, index) => {
                     const roundNumber = index + 1;
@@ -107,7 +107,7 @@ export default function PuzzleDuelResult({
                         return `SD ${row.round}: ${value === true ? "решено" : value === false ? "промах" : "ожидание"}`;
                       }).join(", ")}
                     >
-                      SD ×{suddenDeathRows.length}
+                      Доп. ×{suddenDeathRows.length}
                     </li>
                   )}
                 </ol>

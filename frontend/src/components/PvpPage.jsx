@@ -83,7 +83,7 @@ export default function PvpPage({ user, onRegister, active = true }) {
   };
 
   return (
-    <main className="pvp-page pvp-page--unified">
+    <main className={`pvp-page pvp-page--unified${duelActive ? " is-duel" : ""}`}>
       <div className="pvp-topline">
         <header className="pvp-heading">
           <h1>{duelActive ? <>Дуэль <em>задач</em></> : <>Партия с <em>другом</em></>}</h1>
