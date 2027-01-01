@@ -1,3 +1,4 @@
+from tests.registration_data import register_and_login
 from io import BytesIO
 import uuid
 
@@ -12,11 +13,8 @@ client = TestClient(app)
 
 def _register_user() -> tuple[str, dict]:
     login = f"avatar_{uuid.uuid4().hex[:10]}"
-    response = client.post(
-        "/api/auth/register",
-        json={"login": login, "password": "Sup3rSecret!"},
-    )
-    assert response.status_code == 201, response.text
+    response = register_and_login(client, {"login": login, "password": "Sup3rSecret!"})
+    assert response.status_code == 200, response.text
     body = response.json()
     return body["access_token"], body["user"]
 

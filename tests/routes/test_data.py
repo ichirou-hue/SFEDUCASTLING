@@ -1,5 +1,6 @@
 """Тесты endpoint'ов данных: /api/save-move-to-dataset, /api/parse-pgn-text, /api/parse-pgn."""
 
+from tests.registration_data import register_and_login
 from unittest.mock import patch
 import asyncio
 import io
@@ -54,9 +55,7 @@ def auth_headers(cleanup):
     """Регистрирует пользователя и возвращает заголовок Authorization."""
 
     login = cleanup(f"data_{uuid.uuid4().hex[:8]}")
-    body = client.post(
-        "/api/auth/register", json={"login": login, "password": PASSWORD}
-    ).json()
+    body = register_and_login(client, {"login": login, "password": PASSWORD}).json()
     assert body.get("access_token"), body
     return {"Authorization": f"Bearer {body['access_token']}"}
 
@@ -135,9 +134,7 @@ class TestSaveMoveToDataset:
     def test_client_user_id_ignored(self, cleanup):
         """IDOR: переданный user_id игнорируется, берётся id из токена."""
         login = cleanup(f"data_{uuid.uuid4().hex[:8]}")
-        access = client.post(
-            "/api/auth/register", json={"login": login, "password": PASSWORD}
-        ).json()["access_token"]
+        access = register_and_login(client, {"login": login, "password": PASSWORD}).json()["access_token"]
         game_id = f"g_{uuid.uuid4().hex[:8]}"
         fake = ("e2e4", {"type": "cp", "value": 30})
         try:

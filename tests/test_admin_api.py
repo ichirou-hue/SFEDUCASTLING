@@ -5,6 +5,7 @@
 - admin: /api/admin/* → 200, видит список пользователей.
 """
 
+from tests.registration_data import register_and_login
 import uuid
 
 from fastapi.testclient import TestClient
@@ -23,21 +24,15 @@ def _unique(base: str) -> str:
 
 def _learner_token() -> str:
     login = _unique("learner")
-    r = client.post(
-        "/api/auth/register",
-        json={"login": login, "password": "Sup3rSecret!"},
-    )
-    assert r.status_code == 201, r.text
+    r = register_and_login(client, {"login": login, "password": "Sup3rSecret!"})
+    assert r.status_code == 200, r.text
     return r.json()["access_token"]
 
 
 def _create_learner() -> dict:
     login = _unique("learner")
-    r = client.post(
-        "/api/auth/register",
-        json={"login": login, "password": "Sup3rSecret!"},
-    )
-    assert r.status_code == 201, r.text
+    r = register_and_login(client, {"login": login, "password": "Sup3rSecret!"})
+    assert r.status_code == 200, r.text
     return r.json()
 
 

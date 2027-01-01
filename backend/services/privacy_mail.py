@@ -5,6 +5,7 @@ import ssl
 from email.message import EmailMessage
 
 SUBJECTS = {
+    "reset-password": "Сменить забытый пароль",
     "withdraw-consent": "Отозвать согласие и уничтожить данные без восстановления",
     "delete-account": "Закрыть аккаунт и удалить его через 30 дней",
     "restore-account": "Восстановить доступ к аккаунту",
@@ -26,6 +27,19 @@ def send_code(email: str, action: str, code: str) -> None:
         "Код действует 15 минут. Введите его только на сайте GigaChess. "
         "Если вы не отправляли запрос, проигнорируйте это письмо. Никому не передавайте код."
     )
+    _send(email, msg)
+
+
+def send_message(email: str, subject: str, body: str) -> None:
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = os.environ["PRIVACY_SMTP_FROM"]
+    msg["To"] = validate_email(email)
+    msg.set_content(body)
+    _send(email, msg)
+
+
+def _send(email: str, msg: EmailMessage) -> None:
     host = os.environ["PRIVACY_SMTP_HOST"]
     port = int(os.getenv("PRIVACY_SMTP_PORT", "465"))
     context = ssl.create_default_context()

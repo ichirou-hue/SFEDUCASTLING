@@ -22,6 +22,7 @@ const ADMIN_SECTIONS = [
   { to: "/admin/analytics", label: "Аналитика" },
   { to: "/admin/database", label: "База данных" },
   { to: "/admin/ai", label: "ИИ" },
+  { to: "/admin/consents", label: "Согласия" },
   { to: "/admin/logs", label: "Логи" },
 ];
 

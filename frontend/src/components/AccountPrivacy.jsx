@@ -5,6 +5,12 @@ import { LEGAL_DOCS } from "../legalDocs.js";
 import "./AccountPrivacy.css";
 
 const actions = {
+  "reset-password": {
+    status: "password_changed",
+    title: "Восстановить пароль",
+    text: "Укажите почту действующего аккаунта ученика. Код для смены пароля придёт только на этот адрес.",
+    button: "Сохранить новый пароль",
+  },
   "delete-account": {
     status: "scheduled",
     title: "Удалить аккаунт",
@@ -36,7 +42,8 @@ export default function AccountPrivacy({ user, onUserChange, onDismiss, profileA
   const inProfile = Boolean(profileAction);
   // Из ссылки разрешено открывать только восстановление, без отправки запроса.
   const restoreOnly = !inProfile && params.get("action") === "restore-account";
-  const fixedAction = profileAction || (restoreOnly ? "restore-account" : null);
+  const reset = !inProfile && params.get("action") === "reset-password";
+  const fixedAction = profileAction || (restoreOnly ? "restore-account" : reset ? "reset-password" : null);
   const dialog = useRef(null);
   useEffect(() => {
     const node = dialog.current;
@@ -46,7 +53,7 @@ export default function AccountPrivacy({ user, onUserChange, onDismiss, profileA
   }, []);
   const needsEmail = Boolean(user && !user.email);
   const [action, setAction] = useState(fixedAction || (needsEmail ? "link-email" : ""));
-  const [email, setEmail] = useState(restoreOnly ? "" : user?.email || "");
+  const [email, setEmail] = useState(restoreOnly || reset ? "" : user?.email || "");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
@@ -63,7 +70,7 @@ export default function AccountPrivacy({ user, onUserChange, onDismiss, profileA
   const link = action === "link-email";
   const irreversible = action === "withdraw-consent";
   const item = actions[action];
-  const options = Object.entries(actions).filter(([key]) => key !== "link-email" || needsEmail);
+  const options = Object.entries(actions).filter(([key]) => key !== "reset-password" && (key !== "link-email" || needsEmail));
   const title = profileAction === "delete-account" ? "Удалить мои данные"
     : fixedAction ? item.title : "Аккаунт и данные";
   function choose(next) {
@@ -81,6 +88,7 @@ export default function AccountPrivacy({ user, onUserChange, onDismiss, profileA
     try {
       const data = await privacyRequest(action, {
         email: email.trim(), ...(sent && {code: code.trim()}), ...(link && {password}),
+        ...(reset && sent && {new_password: password}),
       });
       if (data.status === "confirmation_required") {
         setSent(true);
@@ -123,11 +131,12 @@ export default function AccountPrivacy({ user, onUserChange, onDismiss, profileA
         </>}
         {result.status === "erased" && <p>Согласие отозвано. Данные аккаунта удалены без возможности восстановления.</p>}
         {result.status === "restored" && <p>Аккаунт восстановлен. Войдите заново, чтобы продолжить.</p>}
+        {result.status === "password_changed" && <p>Пароль изменён. Войдите заново с новым паролем.</p>}
         {result.status === "linked" && <><p>Адрес подтверждён.</p>{!inProfile && <a href="/privacy">Продолжить</a>}</>}
       </div> : <form onSubmit={submit}>
         <fieldset disabled={busy}>
           <legend>{sent ? "Подтвердите действие" : fixedAction ? item.text : "Выберите действие"}</legend>
-          {action !== "restore-account" && !link && <div className="privacy-deadline">
+          {action !== "restore-account" && !reset && !link && <div className="privacy-deadline">
             Срок обработки требования — <strong>не более 10 рабочих дней</strong> с момента подтверждения.
           </div>}
           {fixedAction && sent && <p>{item.text}</p>}
@@ -151,6 +160,11 @@ export default function AccountPrivacy({ user, onUserChange, onDismiss, profileA
                 <input ref={focus} autoComplete="one-time-code" autoCapitalize="off" spellCheck={false} required
                        value={code} onChange={e => setCode(e.target.value)} />
               </label>
+              {reset && <label className="privacy-field">Новый пароль
+                <input type="password" autoComplete="new-password" minLength={8} maxLength={72} required
+                       value={password} onChange={e => setPassword(e.target.value)} />
+                <small>От 8 до 72 символов, включая латинскую букву и цифру. Без пробелов.</small>
+              </label>}
               <button type="button" className="privacy-reset" onClick={() => choose(action)}>
                 {fixedAction ? "Запросить код ещё раз" : "Изменить действие, адрес или запросить код ещё раз"}
               </button>

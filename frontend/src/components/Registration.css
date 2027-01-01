@@ -1,0 +1,33 @@
+.auth-overlay .auth-card.registration { margin-block: auto; overflow: visible; }
+.registration .auth-side--brand { border-radius: 24px 0 0 24px; }
+.registration .auth-side--form { min-width: 0; padding-block: 34px 26px; }
+.registration .auth-input { max-width: 100%; }
+.registration .auth-label { margin-bottom: 12px; }
+.registration .registration-consent {
+  display: grid;
+  gap: 12px;
+  margin: 10px 0 16px;
+  line-height: 1.45;
+  font-size: 14px;
+  text-align: left;
+}
+.registration-consent label { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.registration-consent input { flex: 0 0 18px; width: 18px; height: 18px; margin: 2px 0 0; accent-color: #3a7856; }
+.registration-consent a { color: #15583d; text-underline-offset: 3px; }
+[data-theme=dark] .registration-consent a { color: #f0cc87; }
+.registration .auth-consent.registration-consent { color: inherit; }
+.registration-note, .registration-sent, .account-activation { line-height: 1.5; overflow-wrap: anywhere; }
+.registration-note p, .registration-sent p, .account-activation p { margin: 12px 0; }
+.account-activation button { display: block; margin-top: 16px; }
+.consent-log { padding: 22px; overflow-wrap: anywhere; }
+.consent-log p { margin: 8px 0; font-size: 14px; }
+.consent-log article { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; border-top: 1px solid #a68d5d66; padding: 16px 0; }
+.consent-log article div { min-width: 0; }
+.consent-log code { font-size: 12px; user-select: all; }
+.consent-log form { padding: 14px 0; }
+.consent-log textarea { display: block; width: 100%; margin: 10px 0; padding: 12px; border-radius: 10px; font: inherit; }
+@media (max-width: 760px) {
+  .registration .auth-side--brand { border-radius: 24px 24px 0 0; }
+  .registration-note { font-size: 14px; }
+  .registration-note p { margin: 6px 0; }
+}

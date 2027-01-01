@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import {
-  fetchCurrentUser,
   fetchPlayerProfile,
-  linkChessAccount,
   login as apiLogin,
   register as apiRegister,
+  registrationVersion,
 } from "../api.js";
 import { formatApiError } from "../apiErrors.js";
+import "./Registration.css";
 import { LEGAL_DOCS } from "../legalDocs.js";
 
 const PLATFORM_LABELS = {
@@ -34,10 +34,25 @@ export default function AuthModal({ isOpen, onClose, onSuccess, initialMode = "r
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [submitPhase, setSubmitPhase] = useState(""); // "" | "register" | "link"
   const [cooldown, setCooldown] = useState(0);
   const [authError, setAuthError] = useState("");
-  // Обязательное согласие с документами при регистрации (только UI).
+  const [age, setAge] = useState("");
+  const [guardian, setGuardian] = useState("");
+  const [child, setChild] = useState(false);
+  const [parent, setParent] = useState(false);
+  const [version, setVersion] = useState("");
+  const [pending, setPending] = useState(false);
+  const years = /^\d{1,3}$/.test(age) && Number(age) <= 120 ? Number(age) : null;
+  const minor = years !== null && years < 18;
+  const under14 = minor && years < 14;
+  function changeAge(value) {
+    setAge(value);
+    setConsentAccepted(false);
+    setParent(false);
+    setChild(false);
+    setGuardian("");
+    setAuthError("");
+  }
   const [consentAccepted, setConsentAccepted] = useState(false);
 
   // Подтягивание профиля с Lichess / Chess.com (предпросмотр до регистрации)
@@ -53,9 +68,31 @@ export default function AuthModal({ isOpen, onClose, onSuccess, initialMode = "r
     setAuthError(notice || "");
     setPassword("");
     setEmail("");
+    setUsername("");
+    setProfile(null);
+    setProfileError("");
+    setAge("");
+    setChild(false);
+    setParent(false);
+    setGuardian("");
+    setPending(false);
     setConsentAccepted(false);
     setCooldown(0);
   }, [isOpen, initialMode, notice]);
+
+  useEffect(() => {
+    if (!isOpen || mode !== "register") return;
+    let active = true;
+    setVersion("");
+    setConsentAccepted(false);
+    setParent(false);
+    registrationVersion().then(value => {
+      if (active) setVersion(value);
+    }).catch(() => {
+      if (active) setAuthError("Не удалось загрузить версию согласия. Откройте регистрацию заново.");
+    });
+    return () => { active = false; };
+  }, [isOpen, mode]);
 
   // Обратный отсчёт после 429: сервер вернул Retry-After, и повторять
   // запрос раньше срока бессмысленно — кнопка остаётся заблокированной.
@@ -77,11 +114,20 @@ export default function AuthModal({ isOpen, onClose, onSuccess, initialMode = "r
       setAuthError("Введите логин и пароль");
       return;
     }
-    if (isRegister && email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    if (isRegister && (years === null || !version)) {
+      setAuthError(years === null ? "Укажите количество полных лет целым числом" : "Дождитесь загрузки согласия");
+      return;
+    }
+    if (isRegister && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setAuthError("Проверьте адрес электронной почты");
       return;
     }
-    if (isRegister && !consentAccepted) {
+    if (isRegister && minor && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guardian.trim())
+        || email.trim().toLowerCase() === guardian.trim().toLowerCase())) {
+      setAuthError("Укажите отдельный адрес законного представителя");
+      return;
+    }
+    if (isRegister && (!consentAccepted || (minor && !child))) {
       setAuthError("Подтвердите согласие с условиями использования и документами по персональным данным");
       return;
     }
@@ -95,24 +141,17 @@ export default function AuthModal({ isOpen, onClose, onSuccess, initialMode = "r
         return;
       }
 
-      setSubmitPhase("register");
-      const user = await apiRegister(nick, password, email.trim() || null);
-
-      // После создания пользователя привязываем выбранный при регистрации
-      // профиль. Повторный экран привязки не нужен.
-      const importedNick = username.trim();
-      if (importedNick) {
-        setSubmitPhase("link");
-        try {
-          await linkChessAccount(importedNick, normalizePlatform(platform));
-        } catch {
-          // Регистрация завершена; повторная привязка доступна в профиле.
-        }
-      }
-
-      const fresh = await fetchCurrentUser().catch(() => null);
-      onSuccess?.(fresh || user);
-      onClose();
+      await apiRegister({
+        login: nick, password, email: email.trim(), age: years, document_version: version,
+        personal: !under14 && consentAccepted,
+        ...(minor && { guardian_email: guardian.trim(), child_mailbox: child,
+                       representative: under14 ? consentAccepted : parent }),
+        ...(!minor && username.trim() && {
+          chess_profile: { platform: normalizePlatform(platform), username: username.trim() },
+        }),
+      });
+      setPending({ email: email.trim(), minor });
+      setPassword("");
     } catch (e) {
       // Ошибки валидации бэкенда переводим на русский (см. apiErrors.js).
       const status = e?.response?.status;
@@ -126,14 +165,15 @@ export default function AuthModal({ isOpen, onClose, onSuccess, initialMode = "r
       setAuthError(formatApiError(e?.response?.data?.detail));
     } finally {
       setSubmitting(false);
-      setSubmitPhase("");
     }
   };
 
   const handleSwitchMode = () => {
+    setPending(false);
+    setPassword("");
     setMode(isRegister ? "login" : "register");
     setAuthError("");
-    // У режимов разные лимиты (регистрация не троттлится), поэтому снимаем паузу.
+    // Сервер проверяет лимиты для каждой операции.
     setCooldown(0);
   };
 
@@ -157,25 +197,33 @@ export default function AuthModal({ isOpen, onClose, onSuccess, initialMode = "r
     }
   };
 
+  if (pending) return (
+    <div className="auth-overlay">
+      <div className="auth-card auth-card--login" role="dialog" aria-modal="true" aria-label="Проверьте почту">
+        <button className="auth-close" onClick={onClose} aria-label="Закрыть">✕</button>
+        <div className="auth-side auth-side--form registration-sent">
+          <h2>{pending.minor ? "Проверьте детскую почту" : "Проверьте почту"}</h2>
+          <p>Письмо отправлено на <strong>{pending.email}</strong>. Откройте ссылку и подтвердите регистрацию в течение 24 часов.</p>
+          <p>До подтверждения войти нельзя. Если письма нет, проверьте спам или повторите регистрацию через минуту.</p>
+          <button type="button" className="auth-submit" onClick={handleSwitchMode}>Перейти ко входу</button>
+        </div>
+      </div>
+    </div>
+  );
+
   const ratings = profile?.perfs
     ? Object.entries(profile.perfs).filter(([, v]) => v && v.rating)
     : [];
 
 
   const submitLabel = submitting
-    ? submitPhase === "link"
-      ? "Привязываем профиль…"
-      : isRegister
-        ? "Создаём аккаунт…"
-        : "Входим…"
-    : isRegister
-      ? "Зарегистрироваться"
-      : "Войти";
+    ? (isRegister ? "Отправляем письмо…" : "Входим…")
+    : (isRegister ? "Зарегистрироваться" : "Войти");
 
   return (
     <div className="auth-overlay" onClick={onClose}>
       <div
-        className={`auth-card ${isRegister ? "" : "auth-card--login"}`}
+        className={`auth-card ${isRegister ? "registration" : "auth-card--login"}`}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -190,9 +238,15 @@ export default function AuthModal({ isOpen, onClose, onSuccess, initialMode = "r
         {isRegister && (
           <div className="auth-side auth-side--brand">
             <h2 className="auth-title">Регистрация</h2>
+            {minor ? <div className="registration-note">
+              <p>Для регистрации до 18 лет нужны два разных адреса.</p>
+              <p>Ссылка для активации придёт только на детскую почту. Представитель будет получать копии уведомлений без кодов и ссылок доступа.</p>
+              <p>Копии перестанут приходить в расчётную дату 18-летия. Её определяют по возрасту на день регистрации.</p>
+              <p>Привязать шахматный аккаунт можно в профиле после входа.</p>
+            </div> : <>
             <p className="auth-subtitle">
-              Создайте аккаунт и при желании привяжите шахматный профиль.
-              Привязка произойдёт сразу после регистрации.
+              На вашу почту придёт ссылка для подтверждения регистрации.
+              Если выберете шахматный профиль, он привяжется после активации.
             </p>
 
             <div className="auth-section">
@@ -228,7 +282,7 @@ export default function AuthModal({ isOpen, onClose, onSuccess, initialMode = "r
                 <input
                   type="text"
                   className="auth-input auth-import-input"
-                  placeholder="Ваш ник на платформе"
+                  placeholder="Ваш ник на платформе" maxLength={64}
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && handleFetchProfile()}
@@ -281,6 +335,7 @@ export default function AuthModal({ isOpen, onClose, onSuccess, initialMode = "r
                 </div>
               )}
             </div>
+            </>}
           </div>
         )}
 
@@ -302,13 +357,29 @@ export default function AuthModal({ isOpen, onClose, onSuccess, initialMode = "r
               </div>
             </label>
 
-            {isRegister && <label className="auth-label">
-              <span className="auth-label-text">Почта для восстановления и удаления</span>
-              <div className="auth-input-wrapper">
-                <input className="auth-input" type="email" autoComplete="email" maxLength={255}
-                  placeholder="Необязательно" value={email} onChange={e => setEmail(e.target.value)} />
-              </div>
-            </label>}
+            {isRegister && <>
+              <label className="auth-label">
+                <span className="auth-label-text">Количество полных лет</span>
+                <div className="auth-input-wrapper">
+                  <input className="auth-input" type="text" inputMode="numeric" maxLength={3}
+                  placeholder="Например, 15" value={age} required onChange={e => changeAge(e.target.value)} />
+                </div>
+              </label>
+              <label className="auth-label">
+                <span className="auth-label-text">{minor ? "Детская почта" : "Электронная почта"}</span>
+                <div className="auth-input-wrapper">
+                  <input className="auth-input" type="email" autoComplete="email" maxLength={255} required
+                  placeholder="Ваш адрес" value={email} onChange={e => setEmail(e.target.value)} />
+                </div>
+              </label>
+              {minor && <label className="auth-label">
+                <span className="auth-label-text">Почта законного представителя</span>
+                <div className="auth-input-wrapper">
+                  <input className="auth-input" type="email" autoComplete="off" maxLength={255} required
+                  placeholder="Отдельный адрес" value={guardian} onChange={e => setGuardian(e.target.value)} />
+                </div>
+              </label>}
+            </>}
             <label className="auth-label">
               <span className="auth-label-text">Пароль</span>
               <div className="auth-input-wrapper">
@@ -367,43 +438,26 @@ export default function AuthModal({ isOpen, onClose, onSuccess, initialMode = "r
           </div>
 
           {isRegister && (
-            <div className="auth-consent">
-              <input
-                id="auth-consent"
-                type="checkbox"
-                className="auth-consent-input"
-                checked={consentAccepted}
-                onChange={(e) => {
-                  setConsentAccepted(e.target.checked);
-                  if (e.target.checked) setAuthError("");
-                }}
-              />
-              <span className="auth-consent-text">
-                <label htmlFor="auth-consent">Я принимаю</label>{" "}
-                <a
-                  href={LEGAL_DOCS.terms.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  {LEGAL_DOCS.terms.label}
-                </a>
-                ,{" "}
-                <a
-                  href={LEGAL_DOCS.privacy.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  {LEGAL_DOCS.privacy.label.replaceAll(" ", "\u00A0")}
-                </a>{" "}
-                и даю{" "}
-                <a
-                  href={LEGAL_DOCS.consent.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  {LEGAL_DOCS.consent.label}
-                </a>
-              </span>
+            <div className="auth-consent registration-consent">
+              <div>
+                <a href={LEGAL_DOCS.terms.href} target="_blank" rel="noopener noreferrer">Условия</a>
+                {" · "}<a href={LEGAL_DOCS.privacy.href} target="_blank" rel="noopener noreferrer">Политика</a>
+                {" · "}<a href={LEGAL_DOCS.consent.href} target="_blank" rel="noopener noreferrer">Согласие</a>
+              </div>
+              {minor && <label>
+                <input type="checkbox" checked={child} onChange={e => setChild(e.target.checked)} />
+                <span>Подтверждаю, что указан детский почтовый ящик. Подойдут Яндекс Kids, Mail.ru, Google и другие сервисы.</span>
+              </label>}
+              <label>
+                <input type="checkbox" id="auth-consent" disabled={years === null || !version}
+                  checked={consentAccepted} onChange={e => setConsentAccepted(e.target.checked)} />
+                <span>{under14 ? "Как законный представитель принимаю условия и даю согласие на обработку данных ребёнка."
+                  : "Принимаю условия и лично даю согласие на обработку моих персональных данных."}</span>
+              </label>
+              {minor && !under14 && <label>
+                <input type="checkbox" checked={parent} disabled={!version} onChange={e => setParent(e.target.checked)} />
+                <span>Как законный представитель также даю согласие на обработку данных ребёнка (необязательно).</span>
+              </label>}
             </div>
           )}
 
@@ -411,13 +465,14 @@ export default function AuthModal({ isOpen, onClose, onSuccess, initialMode = "r
             className="auth-submit"
             onClick={handleSubmit}
             disabled={
-              submitting || cooldown > 0 || (isRegister && !consentAccepted)
+              submitting || cooldown > 0 || (isRegister && (!consentAccepted || !version || (minor && !child)))
             }
           >
             {cooldown > 0 ? `Подождите ${cooldown} с` : submitLabel}
           </button>
 
           {!isRegister && <p className="auth-footer auth-restore">
+            <a href="/privacy?action=reset-password">Забыли пароль?</a><br />
             Удалили аккаунт?{" "}
             <a href="/privacy?action=restore-account">Восстановить аккаунт</a>
           </p>}

@@ -268,14 +268,33 @@ api.interceptors.response.use(
   }
 );
 
-export async function register(login, password, email = null, elo = null) {
-  const { data } = await api.post("/api/auth/register", {
-    login,
-    password,
-    email,
-    elo,
-  });
-  return saveAuth(data, { newLogin: true });
+export async function registrationVersion() {
+  const { data } = await axios.get("/api/auth/consent-version");
+  return data.version;
+}
+
+export async function register(fields) {
+  const { data, status } = await api.post("/api/auth/register", fields);
+  if (status !== 202 || data?.status !== "confirmation_required") {
+    throw new Error("Сервер не подтвердил отправку письма.");
+  }
+  return data;
+}
+
+export async function confirmRegistration(token) {
+  const { data } = await axios.post("/api/auth/confirm-registration", { token });
+  if (data?.status !== "activated") throw new Error("Не удалось подтвердить адрес.");
+  return data;
+}
+
+export async function consentLog(before) {
+  const { data } = await api.get("/api/admin/consents", { params: { before } });
+  return data;
+}
+
+export async function notifyIncident(userId, details) {
+  const { data } = await api.post(`/api/admin/users/${userId}/notify-incident`, { details });
+  return data;
 }
 
 export async function login(loginOrEmail, password) {

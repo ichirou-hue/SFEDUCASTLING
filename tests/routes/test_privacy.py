@@ -1,4 +1,5 @@
 """Живые маршруты, изолированное хранилище, без отправки писем наружу."""
+from tests.registration_data import adult, register_and_login
 import asyncio
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -39,8 +40,10 @@ def case(tmp_path, monkeypatch):
     monkeypatch.setattr(privacy, "async_session_factory", factory)
     monkeypatch.setattr(session, "async_session_factory", factory)
     monkeypatch.setattr(auth, "record_audit_event", lambda *args, **kwargs: None)
+    monkeypatch.setattr(auth.registration, "record_audit_event", lambda *args, **kwargs: None)
     monkeypatch.setattr(avatar_service, "AVATAR_DIR", tmp_path / "avatars")
     monkeypatch.setattr(privacy_mail, "configured", lambda: True)
+    monkeypatch.setattr(privacy_mail, "send_message", lambda *args: None)
     client = TestClient(app)
     c = SimpleNamespace(client=client, db=factory, mail=[], now=datetime(2027, 1, 1, 12, 0, tzinfo=UTC))
     monkeypatch.setattr(privacy, "now_utc", lambda: c.now)
@@ -50,9 +53,17 @@ def case(tmp_path, monkeypatch):
         login = "privacy_" + uuid4().hex[:12]
         c.email = login + "@example.org"
         c.login = {"login": login, "password": PASSWORD}
-        r = client.post("/api/auth/register", json={**c.login, "email": c.email if email else None})
-        assert r.status_code == 201, r.text
+        r = register_and_login(client, {**c.login, "email": c.email})
+        assert r.status_code == 200, r.text
         c.uid = r.json()["user"]["id"]
+        if not email:
+            # Старый аккаунт до введения обязательной почты.
+            async def legacy():
+                async with c.db() as db:
+                    u = await db.get(User, c.uid)
+                    u.email = u.registration_age = None
+                    await db.commit()
+            asyncio.run(legacy())
         c.headers = {"Authorization": "Bearer " + r.json()["access_token"]}
         c.refresh = r.json()["refresh_token"]
 
@@ -144,7 +155,7 @@ def test_delete_restore_and_session_invalidation(case):
     assert c.client.get(f"/api/users/{c.uid}/public").status_code == 404
     assert c.client.get(f"/api/avatars/{c.uid}/{path.name}").status_code == 404
     assert c.login["login"] not in c.client.get("/api/leaderboard").text
-    assert c.client.post("/api/auth/register", json=c.login).status_code == 409
+    assert c.client.post("/api/auth/register", json=adult(c.login)).status_code == 409
     restore = c.start(RESTORE)
     assert c.post(RESTORE, restore).json()["status"] == "restored"
     assert c.post(RESTORE, restore).json()["status"] == "restored"
@@ -186,7 +197,7 @@ def test_withdraw_is_immediate_and_replay_cannot_touch_new_user(case):
     assert not path.exists()
     assert c.post(WITHDRAW, code).json() == first.json()
     assert c.post(RESTORE).status_code == 202 and len(c.mail) == 1
-    assert c.client.post("/api/auth/register", json={**c.login, "email": c.email}).status_code == 201
+    assert register_and_login(c.client, {**c.login, "email": c.email}).status_code == 200
     assert c.post(WITHDRAW, code).json() == first.json()
     assert len(c.rows(User)) == 1
 

@@ -10,6 +10,7 @@ from limits import parse
 from limits.storage import memory
 
 from backend.api_gateway import rate_limit as policy
+from tests.registration_data import adult
 from backend.api_gateway.dependecies import get_current_user
 from backend.api_gateway.routes import auth
 from backend.app import app
@@ -99,11 +100,11 @@ def test_source_block_includes_aliases_and_expires(clock, db):
 def test_expired_failures_and_registration_conflict(clock, db):
     db.scalar.return_value = object()
     for _ in range(2):
-        assert CLIENT.post(REGISTER, json=FORM).status_code == 409
+        assert CLIENT.post(REGISTER, json=adult(FORM)).status_code == 409
     clock.value += 10
-    assert CLIENT.post(REGISTER, json=FORM).status_code == 409
+    assert CLIENT.post(REGISTER, json=adult(FORM)).status_code == 409
     assert CLIENT.post(OLD_START).status_code == 401
-    assert CLIENT.post(REGISTER, json=FORM).status_code == 429
+    assert CLIENT.post(REGISTER, json=adult(FORM)).status_code == 429
     assert CLIENT.post(LOGIN, json=FORM).status_code == 429
     assert db.scalar.await_count == 4
 

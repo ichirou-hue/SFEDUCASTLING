@@ -1,6 +1,7 @@
 """Пароли, JWT access-токены и refresh-токены."""
 
 import hashlib
+import re
 import secrets
 from datetime import UTC, datetime, timedelta
 
@@ -11,6 +12,20 @@ from backend.config.settings import settings
 from backend.models.user import ROLE_ADMIN, ROLE_LEARNER
 
 _BCRYPT_ROUNDS = 12
+
+
+def validate_password(v: str) -> str:
+    if len(v) < 8:
+        raise ValueError("Пароль: минимум 8 символов")
+    if len(v) > 72:
+        raise ValueError("Пароль: максимум 72 символа")
+    if not re.fullmatch(r"[\x21-\x7E]+", v):
+        raise ValueError("Пароль: только латинские буквы, цифры и спецсимволы")
+    if not re.search(r"[A-Za-z]", v):
+        raise ValueError("Пароль: нужна хотя бы одна латинская буква")
+    if not re.search(r"\d", v):
+        raise ValueError("Пароль: нужна хотя бы одна цифра")
+    return v
 
 
 def hash_password(password: str) -> str:

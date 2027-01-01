@@ -7,6 +7,7 @@
   входом и отдельный порог на IP.
 """
 
+from tests.registration_data import activate_adult
 import asyncio
 import uuid
 
@@ -198,10 +199,8 @@ def cleanup():
 
 def _register(cleanup) -> str:
     login = cleanup(f"throttle_{uuid.uuid4().hex[:8]}")
-    resp = client.post(
-        "/api/auth/register", json={"login": login, "password": PASSWORD}
-    )
-    assert resp.status_code == 201, resp.text
+    resp = activate_adult(client, {"login": login, "password": PASSWORD})
+    assert resp.status_code == 200, resp.text
     return login
 
 

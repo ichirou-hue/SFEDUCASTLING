@@ -1,11 +1,7 @@
-"""Родительское согласие (методика, раздел 8).
+"""Проверки согласия представителя для чата и PvP.
 
-Функции проверок:
-- needs_consent(user) -> bool: True, если возраст u10 или age10_16
-  и parental_consent не задан.
-- is_restricted(user) -> bool: True, если needs_consent True.
-- apply_onboarding(user, payload): пишет parental_consent и
-  parental_contact в профиль пользователя.
+При регистрации до 14 лет отметка представителя обязательна. Старые
+аккаунты сохраняют прежние ограничения по ответам на анкету.
 """
 
 from typing import Any
@@ -35,6 +31,10 @@ def _get_q7(user: User) -> str | None:
 
 def needs_consent(user: User) -> bool:
     """An explicit refusal overrides older questionnaire data."""
+    age = getattr(user, "registration_age", None)
+    if age is not None:
+        # Для новых аккаунтов отметки проверены при регистрации, анкета их не меняет.
+        return age < 14 and getattr(user, "parental_consent", None) is not True
     if _get_q7(user) not in {"u10", "age10_16"}:
         return False
     granted = getattr(user, "parental_consent", None)
@@ -60,6 +60,8 @@ async def apply_onboarding(user: User, payload: dict[str, Any], db: AsyncSession
     Не падает, если parental_consent отсутствует в payload — оставляет
     колонки NULL.
     """
+    if getattr(user, "registration_age", None) is not None:
+        return
     pc = payload.get("parental_consent")
     if pc is not None:
         # pc может быть ParentalConsent Pydantic объектом или dict

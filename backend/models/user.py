@@ -4,10 +4,10 @@
 Поле `is_admin` в API вычисляется из role только для совместимости со старым frontend.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.db.base import Base, JsonType
@@ -71,10 +71,11 @@ class User(Base):
     assessment_completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    # Согласие родителя (методика, раздел 8): обязательно для групп
-    # «до 10» и «10-16» без него доступ к чату и PvP ограничен.
+    # Заявленный возраст при регистрации. Для прежних аккаунтов остаётся NULL.
+    registration_age: Mapped[int | None] = mapped_column(Integer)
+    majority_on: Mapped[date | None] = mapped_column(Date)
     parental_consent: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    # Контакт родителя (email/телефон) для уведомлений и подтверждения.
+    # Почта представителя. Старые записи могут содержать телефон.
     parental_contact: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     role: Mapped[str] = mapped_column(

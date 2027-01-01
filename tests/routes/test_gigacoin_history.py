@@ -1,5 +1,6 @@
 """Тесты для GET /api/gigacoins/history"""
 
+from tests.registration_data import register_and_login
 import asyncio
 import uuid
 
@@ -51,8 +52,8 @@ def cleanup():
 
 def _register(cleanup) -> tuple[str, int]:
     login = f"history_{uuid.uuid4().hex[:8]}"
-    r = client.post("/api/auth/register", json={"login": login, "password": PASSWORD})
-    assert r.status_code == 201, r.text
+    r = register_and_login(client, {"login": login, "password": PASSWORD})
+    assert r.status_code == 200, r.text
     body = r.json()
     return body["access_token"], body["user"]["id"]
 
@@ -146,8 +147,8 @@ def test_history_other_users_events_ignored(cleanup):
     # Register a second user and create events for them
     import uuid as _uuid
     other_login = f"other_{_uuid.uuid4().hex[:8]}"
-    r = client.post("/api/auth/register", json={"login": other_login, "password": PASSWORD})
-    assert r.status_code == 201, r.text
+    r = register_and_login(client, {"login": other_login, "password": PASSWORD})
+    assert r.status_code == 200, r.text
     other_user_id = r.json()["user"]["id"]
 
     async def _add_other_events():

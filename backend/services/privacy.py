@@ -9,11 +9,13 @@ from fastapi import HTTPException
 from sqlalchemy import delete, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.api_gateway.security import hash_password
 from backend.db.base import Base
 from backend.db.session import async_session_factory
 from backend.models import AdminDocument, AuditEvent, AvatarCleanup, Game, GameMove, PrivacyCode, User
-from backend.models.user import AuthSession, RefreshToken
-from backend.services import avatar_service, privacy_mail
+from backend.models.user import AuthSession, RefreshToken, ROLE_LEARNER
+from backend.services import account_mail, avatar_service, privacy_mail
+from backend.models.registration import PendingRegistration
 
 logger = logging.getLogger(__name__)
 CODE_TTL = timedelta(minutes=15)
@@ -23,6 +25,7 @@ STATUSES = {
     "withdraw-consent": "erased",
     "delete-account": "scheduled",
     "restore-account": "restored",
+    "reset-password": "password_changed",
     "link-email": "linked",
 }
 
@@ -52,6 +55,12 @@ async def serialize_sqlite(db):
             await db.execute(text("BEGIN IMMEDIATE"))
 
 
+def can_reset(user):
+    # Не открываем парольный вход для OAuth и не меняем порядок доступа администраторов.
+    return (user.role == ROLE_LEARNER and not user.deletion_due_at
+            and user.password_hash.startswith(("$2b$", "$2a$", "$2y$")))
+
+
 async def issue(db, action, email, background, owner_id=None):
     if not privacy_mail.configured():
         raise HTTPException(503, "Доставка писем не настроена. Обратитесь к оператору.")
@@ -66,7 +75,7 @@ async def issue(db, action, email, background, owner_id=None):
     else:
         query = query.where(User.email == email)
     user = await db.scalar(query)
-    if user is None:
+    if user is None or (action == "reset-password" and not can_reset(user)):
         return PENDING
     now = now_utc()
     due = utc(user.deletion_due_at) if user.deletion_due_at else None
@@ -159,7 +168,7 @@ def receipt(row):
             "delete_at": utc(row.delete_at) if row.delete_at else None}
 
 
-async def confirm(db, action, email, code, owner_id=None):
+async def confirm(db, action, email, code, owner_id=None, background=None, *, new_password=None):
     await serialize_sqlite(db)
     key = digest(action, email, code)
     invalid = HTTPException(400, "Код неверен или истёк. Запросите новый код.")
@@ -186,6 +195,7 @@ async def confirm(db, action, email, code, owner_id=None):
         raise invalid
     if not user:
         raise invalid
+    target = account_mail.recipients(user)
     due = utc(user.deletion_due_at) if user.deletion_due_at else None
     if action == "link-email":
         if user.id != owner_id or user.email or due:
@@ -193,6 +203,11 @@ async def confirm(db, action, email, code, owner_id=None):
         user.email = email
     elif email != user.email:
         raise invalid
+    elif action == "reset-password":
+        if not can_reset(user) or not new_password:
+            raise invalid
+        user.password_hash = await asyncio.to_thread(hash_password, new_password)
+        await invalidate(db, user)
     elif action == "withdraw-consent":
         # Исполнение сразу укладывается в предел 10 рабочих дней даже в праздники.
         await erase(db, user)
@@ -213,11 +228,20 @@ async def confirm(db, action, email, code, owner_id=None):
     if action == "delete-account":
         # Более строгий отзыв согласия остаётся доступен до конца срока кода.
         obsolete = obsolete.where(PrivacyCode.action != "withdraw-consent")
+    if action == "reset-password":
+        obsolete = obsolete.where(PrivacyCode.action == "reset-password")
+        # Одноразовый сброс не выдаёт квитанцию при повторе с другим паролем.
+        await db.delete(row)
     await db.execute(obsolete)
     result = receipt(row)
     uid = user.id
     await db.commit()
-    if action in ("withdraw-consent", "delete-account"):
+    if action in account_mail.NOTICES:
+        if background is not None:
+            background.add_task(account_mail.notify, target, action)
+        else:
+            await account_mail.notify(target, action)
+    if action in ("withdraw-consent", "delete-account", "reset-password"):
         await close_rooms(uid)
     if action == "withdraw-consent":
         await clean_avatars()
@@ -241,6 +265,7 @@ async def clean_avatars():
 async def purge_due():
     now = now_utc()
     async with async_session_factory() as db:
+        await db.execute(delete(PendingRegistration).where(PendingRegistration.expires_at <= now))
         await db.execute(delete(PrivacyCode).where(PrivacyCode.expires_at <= now))
         await db.commit()
         ids = (await db.scalars(select(User.id).execution_options(include_pending=True)

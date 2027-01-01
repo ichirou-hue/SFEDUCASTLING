@@ -1,7 +1,7 @@
 """Endpoint'ы регистрации, авторизации, сессий и ролей.
 
 Контракт для фронтенда (RegisterModal, OnboardingModal):
-- POST /api/auth/register {login, password, email?, elo?} → токены + пользователь
+- POST /api/auth/register → 202 без сессии, активация через /api/auth/confirm-registration
 - POST /api/auth/login {login, password} → токены + пользователь (login или email)
 - POST /api/auth/refresh {refresh_token} → новая пара токенов (ротация)
 - POST /api/auth/logout {refresh_token} → отзыв refresh-токена
@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import math
 import re
 from uuid import uuid4
@@ -21,7 +22,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import StrictBool, BaseModel, Field, field_validator, model_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,12 +40,15 @@ from backend.api_gateway.security import (
     generate_refresh_token,
     hash_password,
     hash_refresh_token,
+    validate_password,
     refresh_expiry,
     verify_password,
 )
 from backend.db.session import get_db
+from backend.api_gateway.routes import registration
+from backend.api_gateway.routes.chess_profile import LinkChessAccountRequest
 from backend.models.gigacoin_event import GigacoinEvent
-from backend.models.user import ROLE_ADMIN, ROLE_LEARNER, AuthSession, RefreshToken, User
+from backend.models.user import ROLE_ADMIN, AuthSession, RefreshToken, User
 from backend.services.auth_sessions import session_is_idle
 from backend.models.user_chess_account import (
     UserChessAccount,
@@ -86,15 +90,40 @@ def _too_many_attempts(retry_after: float) -> HTTPException:
 class RegisterRequest(BaseModel):
     login: str
     password: str
-    email: str | None = Field(default=None, max_length=255)
+    email: str = Field(max_length=255)
+    age: int = Field(strict=True, ge=0, le=120)
+    guardian_email: str | None = Field(default=None, max_length=255)
+    chess_profile: LinkChessAccountRequest | None = None
+    child_mailbox: StrictBool = False
+    personal: StrictBool = False
+    representative: StrictBool = False
+    document_version: str = Field(pattern=r"^[a-f0-9]{64}$")
     # Совместимость с прежними клиентами. Игровой рейтинг назначает сервер.
     elo: int | None = Field(default=None, ge=100, le=3500)
 
-    @field_validator("email")
+    @field_validator("email", "guardian_email")
     @classmethod
     def email_valid(cls, value):
         from backend.services.privacy_mail import validate_email
-        return validate_email(value) if value else None
+        return validate_email(value) if value is not None else None
+
+    @model_validator(mode="after")
+    def check_age_and_consent(self):
+        if self.age < 18:
+            if self.chess_profile is not None:
+                raise ValueError("До 18 лет шахматный профиль можно привязать после входа")
+            if not self.guardian_email or self.guardian_email.casefold() == self.email.casefold():
+                raise ValueError("Укажите отдельный адрес законного представителя")
+            if not self.child_mailbox:
+                raise ValueError("Подтвердите, что указан детский почтовый ящик")
+        elif self.guardian_email is not None or self.child_mailbox or self.representative:
+            raise ValueError("Для совершеннолетнего нужен только его адрес и личное согласие")
+        if self.age < 14:
+            if self.personal or not self.representative:
+                raise ValueError("До 14 лет согласие даёт законный представитель")
+        elif not self.personal:
+            raise ValueError("С 14 лет требуется личное согласие")
+        return self
 
     @field_validator("login")
     @classmethod
@@ -113,17 +142,7 @@ class RegisterRequest(BaseModel):
     @field_validator("password")
     @classmethod
     def password_valid(cls, v: str) -> str:
-        if len(v) < 8:
-            raise ValueError("Пароль: минимум 8 символов")
-        if len(v) > 72:
-            raise ValueError("Пароль: максимум 72 символа")
-        if not re.fullmatch(r"[\x21-\x7E]+", v):
-            raise ValueError("Пароль: только латинские буквы, цифры и спецсимволы")
-        if not re.search(r"[A-Za-z]", v):
-            raise ValueError("Пароль: нужна хотя бы одна латинская буква")
-        if not re.search(r"\d", v):
-            raise ValueError("Пароль: нужна хотя бы одна цифра")
-        return v
+        return validate_password(v)
 
 
 class LoginRequest(BaseModel):
@@ -161,7 +180,6 @@ Q3_CHOICES = {"family", "online_rating", "tournaments", "child"}
 Q4_CHOICES = {"lt1", "h1_3", "h3_5", "h5plus"}
 Q5_CHOICES = {"puzzles", "games", "lessons"}
 Q6_CHOICES = {"always", "stuck", "never"}
-Q7_CHOICES = {"u10", "age10_16", "age17plus"}
 Q8_CHOICES = {"coach", "friends", "internet", "school"}
 
 # prior_band и «сырая» оценка теперь считаются в services.assessment
@@ -187,12 +205,7 @@ Q8_CHOICES = {"coach", "friends", "internet", "school"}
 #      users.skill_band   int 1..4   - открытая в турнире корзина.
 #    Пока эти колонок нет - источник истины users.onboarding (см. public()).
 #
-# 3) parental_consent: сейчас только валидация ответа в JSON. Нужно:
-#      - отдельный флаг + контакт для PII-логики (раздел 8 методики);
-#      - детский режим (упрощённый UI, короткие сессии, минимум логов)
-#        и гостевой режим без согласия;
-#      - 10-16: уведомление родителя рекомендовано (уточнить по юрисдикции).
-#
+
 # 4) prior_band используется ТОЛЬКО для флага расхождения с результатом
 #    входного теста (|assess - prior| >= 3 -> «перепройти», кулдаун 7 дней).
 #    Для отбора задач он НЕ применяется - тест фиксированный.
@@ -203,11 +216,6 @@ class Q2Answer(BaseModel):
     login: str = Field(min_length=1, max_length=64)
     time_control: str = Field(pattern="^(blitz|rapid|bullet)$")
     rating: int | None = Field(default=None, ge=0, le=4000)
-
-
-class ParentalConsent(BaseModel):
-    granted: bool
-    contact: str | None = Field(default=None, max_length=255)
 
 
 class OnboardingRequest(BaseModel):
@@ -221,9 +229,7 @@ class OnboardingRequest(BaseModel):
     q4: str
     q5: list[str] = Field(min_length=3, max_length=3)
     q6: str
-    q7: str
     q8: str | None = None
-    parental_consent: ParentalConsent | None = None
 
     @field_validator("q1")
     @classmethod
@@ -271,29 +277,12 @@ class OnboardingRequest(BaseModel):
             raise ValueError(f"q6: допустимы {sorted(Q6_CHOICES)}")
         return v
 
-    @field_validator("q7")
-    @classmethod
-    def _q7(cls, v: str) -> str:
-        if v not in Q7_CHOICES:
-            raise ValueError(f"q7: допустимы {sorted(Q7_CHOICES)}")
-        return v
-
     @field_validator("q8")
     @classmethod
     def _q8(cls, v: str | None) -> str | None:
         if v is not None and v not in Q8_CHOICES:
             raise ValueError(f"q8: допустимы {sorted(Q8_CHOICES)}")
         return v
-
-    @model_validator(mode="after")
-    def _check_parental_consent(self) -> OnboardingRequest:
-        # Младше 13 (группа «до 10») - обязательно согласие родителя/опекуна.
-        if self.q7 == "u10":
-            if not self.parental_consent:
-                raise ValueError("parental_consent обязателен для возрастной группы «до 10»")
-            if not self.parental_consent.granted:
-                raise ValueError("Без согласия родителя анкету принять нельзя")
-        return self
 
 
 class RoleUpdateRequest(BaseModel):
@@ -344,48 +333,20 @@ async def _issue_tokens(
     }
 
 
-@router.post("/register", name="register", status_code=status.HTTP_201_CREATED)
+@router.post("/register", name="register", status_code=status.HTTP_202_ACCEPTED)
 async def register(
     req: RegisterRequest,
+    response: Response,
     db: AsyncSession = Depends(get_db),
 ):
-    # login становится стартовым никнеймом, поэтому проверяем занятость
-    # и по логинам, и по отображаемым именам (без учёта регистра).
-    existing = await db.scalar(
-        select(User).execution_options(include_pending=True).where(
-            or_(
-                User.login == req.login,
-                func.lower(User.nickname) == req.login.lower(),
-            )
-        )
-    )
-    if existing:
-        raise HTTPException(status_code=409, detail="Логин уже занят")
-    if req.email:
-        existing_email = await db.scalar(select(User).execution_options(include_pending=True).where(User.email == req.email))
-        if existing_email:
-            raise HTTPException(status_code=409, detail="Email уже занят")
-
-    user = User(
-        login=req.login,
-        nickname=req.login,
-        email=req.email or None,
-        elo=RATING_FLOOR,
-        skill_band=rating_group_for(RATING_FLOOR)["id"],
-        password_hash=hash_password(req.password),
-        role=ROLE_LEARNER,
-    )
-    db.add(user)
-    await db.flush()
-    # День регистрации сразу считается первым днём серии.
-    await record_user_visit(db, user.id)
-    tokens = await _issue_tokens(db, user)
-    record_audit_event(
-        "auth.register",
-        actor=user,
-        summary=f"Зарегистрирован аккаунт: {user.login}",
-    )
-    return {"message": "Аккаунт создан", **tokens}
+    await registration.ensure_available(db, req.login, req.email)
+    if req.document_version != await registration.consent_version(db):
+        raise HTTPException(409, "Согласие изменилось. Откройте регистрацию заново.")
+    now = datetime.now(UTC)
+    password_hash = await asyncio.to_thread(hash_password, req.password)
+    await registration.stage_registration(db, req, password_hash, now)
+    response.headers["Cache-Control"] = "no-store"
+    return {"status": "confirmation_required", "expires_in": 86400}
 
 
 @router.post("/login", name="login")
@@ -784,8 +745,12 @@ async def save_onboarding(
         onboarding["linked_account"] = linked_account
     if placement:
         onboarding["placement"] = placement
-    from backend.services.parental_consent import apply_onboarding
-    await apply_onboarding(user, payload, db, commit=False)
+    # Старые ответы сохраняем только для ограничения доступа ранее созданных аккаунтов.
+    if user.registration_age is None:
+        old = previous.get("answers") or {}
+        for key in ("q7", "parental_consent"):
+            if key in old:
+                payload[key] = old[key]
     user.onboarding = onboarding
     user.prior_band = prior_band
     user.rating_estimate = rating_estimate

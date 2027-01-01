@@ -1,5 +1,6 @@
 """Тесты вкладки «Логи»: файловый журнал сервера и журнал действий."""
 
+from tests.registration_data import activate_adult
 import asyncio
 import logging
 import uuid
@@ -587,12 +588,11 @@ def test_auth_routes_record_audit_events(monkeypatch):
         captured.append((event_type, kwargs))
 
     monkeypatch.setattr(auth_routes, "record_audit_event", fake_record)
+    monkeypatch.setattr(auth_routes.registration, "record_audit_event", fake_record)
     client = TestClient(app)
     try:
-        response = client.post(
-            "/api/auth/register", json={"login": login, "password": "Sup3rSecret!"}
-        )
-        assert response.status_code == 201, response.text
+        response = activate_adult(client, {"login": login, "password": "Sup3rSecret!"})
+        assert response.status_code == 200, response.text
         assert captured[-1][0] == "auth.register"
         assert captured[-1][1]["actor"].login == login
 
@@ -660,6 +660,7 @@ def test_admin_role_change_records_audit_event(monkeypatch):
 
     target_id = asyncio.run(seed())
     monkeypatch.setattr(auth_routes, "record_audit_event", fake_record)
+    monkeypatch.setattr(auth_routes.registration, "record_audit_event", fake_record)
     client = TestClient(app)
     try:
         response = client.post(

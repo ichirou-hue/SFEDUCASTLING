@@ -5,6 +5,7 @@
 (refresh_tokens удаляются каскадом по FK ON DELETE CASCADE).
 """
 
+from tests.registration_data import adult, register_and_login
 import asyncio
 import uuid
 
@@ -28,7 +29,6 @@ ONBOARDING = {
     "q4": "lt1",
     "q5": ["puzzles", "games", "lessons"],
     "q6": "stuck",
-    "q7": "age10_16",
     "q8": "internet",
 }
 
@@ -94,10 +94,8 @@ def cleanup():
 class TestRegister:
     def test_register_ok_and_duplicate(self, cleanup):
         login = cleanup(_unique("user"))
-        r = client.post(
-            "/api/auth/register", json={"login": login, "password": PASSWORD}
-        )
-        assert r.status_code == 201, r.text
+        r = register_and_login(client, {"login": login, "password": PASSWORD})
+        assert r.status_code == 200, r.text
         body = r.json()
         assert body["user"]["login"] == login
         assert body["user"]["is_admin"] is False
@@ -105,21 +103,21 @@ class TestRegister:
         assert body["token_type"] == "bearer"
 
         r2 = client.post(
-            "/api/auth/register", json={"login": login, "password": PASSWORD}
+            "/api/auth/register", json=adult({"login": login, "password": PASSWORD})
         )
         assert r2.status_code == 409
 
     def test_register_short_password(self, cleanup):
         r = client.post(
             "/api/auth/register",
-            json={"login": cleanup(_unique("u")), "password": "short"},
+            json=adult({"login": cleanup(_unique("u")), "password": "short"}),
         )
         assert r.status_code == 422
 
     def test_register_bad_login_chars(self):
         r = client.post(
             "/api/auth/register",
-            json={"login": "bad login!", "password": PASSWORD},
+            json=adult({"login": "bad login!", "password": PASSWORD}),
         )
         assert r.status_code == 422
 
@@ -127,7 +125,7 @@ class TestRegister:
         """Кириллица в логине не принимается."""
         r = client.post(
             "/api/auth/register",
-            json={"login": "игрокваня", "password": PASSWORD},
+            json=adult({"login": "игрокваня", "password": PASSWORD}),
         )
         assert r.status_code == 422
         assert "латинск" in r.json()["detail"][0]["msg"]
@@ -135,17 +133,15 @@ class TestRegister:
     def test_register_special_symbols_login_allowed(self, cleanup):
         """Спецсимволы из безопасного набора принимаются."""
         login = cleanup(f"u.{uuid.uuid4().hex[:8]}@!")
-        r = client.post(
-            "/api/auth/register", json={"login": login, "password": PASSWORD}
-        )
-        assert r.status_code == 201, r.text
+        r = register_and_login(client, {"login": login, "password": PASSWORD})
+        assert r.status_code == 200, r.text
         assert r.json()["user"]["login"] == login
 
     def test_register_unsafe_login_chars_rejected(self):
         """Пробелы, кавычки и национальная пунктуация не принимаются."""
         for bad in ['bad"login', "bad'login", "bad login", "bad«login"]:
             r = client.post(
-                "/api/auth/register", json={"login": bad, "password": PASSWORD}
+                "/api/auth/register", json=adult({"login": bad, "password": PASSWORD})
             )
             assert r.status_code == 422, f"{bad!r} -> {r.status_code}"
 
@@ -153,7 +149,7 @@ class TestRegister:
         """Пароль без цифр не проходит."""
         r = client.post(
             "/api/auth/register",
-            json={"login": cleanup(_unique("u")), "password": "OnlyLetters"},
+            json=adult({"login": cleanup(_unique("u")), "password": "OnlyLetters"}),
         )
         assert r.status_code == 422
 
@@ -161,13 +157,13 @@ class TestRegister:
         """Пароль без букв не проходит."""
         r = client.post(
             "/api/auth/register",
-            json={"login": cleanup(_unique("u")), "password": "12345678"},
+            json=adult({"login": cleanup(_unique("u")), "password": "12345678"}),
         )
         assert r.status_code == 422
 
     def test_password_hashed_bcrypt(self, cleanup):
         login = cleanup(_unique("user"))
-        client.post("/api/auth/register", json={"login": login, "password": PASSWORD})
+        register_and_login(client, {"login": login, "password": PASSWORD})
         stored = get_hash_from_db(login)
         assert stored.startswith("$2b$12$")
         assert PASSWORD not in stored
@@ -177,11 +173,8 @@ class TestLogin:
     def _register(self, cleanup):
         login = cleanup(_unique("user"))
         email = f"{login}@test.io"
-        r = client.post(
-            "/api/auth/register",
-            json={"login": login, "password": PASSWORD, "email": email},
-        )
-        assert r.status_code == 201, r.text
+        r = register_and_login(client, {"login": login, "password": PASSWORD, "email": email})
+        assert r.status_code == 200, r.text
         return login, email
 
     def test_login_by_login(self, cleanup):
@@ -210,7 +203,7 @@ class TestLogin:
 class TestMeAndTokens:
     def _tokens(self, cleanup):
         login = cleanup(_unique("user"))
-        r = client.post("/api/auth/register", json={"login": login, "password": PASSWORD})
+        r = register_and_login(client, {"login": login, "password": PASSWORD})
         body = r.json()
         return login, body["access_token"], body["refresh_token"]
 
@@ -303,9 +296,7 @@ class TestMeAndTokens:
 class TestOnboarding:
     def test_persists_rating_columns(self, cleanup):
         login = cleanup(_unique("onb"))
-        token = client.post(
-            "/api/auth/register", json={"login": login, "password": PASSWORD}
-        ).json()["access_token"]
+        token = register_and_login(client, {"login": login, "password": PASSWORD}).json()["access_token"]
         r = client.post(
             "/api/auth/onboarding",
             json=ONBOARDING,
@@ -323,9 +314,7 @@ class TestOnboarding:
 
     def test_persists_knows_rules_answer(self, cleanup):
         login = cleanup(_unique("onb_rules"))
-        token = client.post(
-            "/api/auth/register", json={"login": login, "password": PASSWORD}
-        ).json()["access_token"]
+        token = register_and_login(client, {"login": login, "password": PASSWORD}).json()["access_token"]
         r = client.post(
             "/api/auth/onboarding",
             json={**ONBOARDING, "knows_rules": "no"},
@@ -344,9 +333,7 @@ class TestOnboarding:
 
     def test_answering_rules_yes_after_minimum_unlocks_test(self, cleanup):
         login = cleanup(_unique("onb_rules_retry"))
-        token = client.post(
-            "/api/auth/register", json={"login": login, "password": PASSWORD}
-        ).json()["access_token"]
+        token = register_and_login(client, {"login": login, "password": PASSWORD}).json()["access_token"]
         headers = {"Authorization": f"Bearer {token}"}
         first = client.post(
             "/api/auth/onboarding",
@@ -373,9 +360,7 @@ class TestOnboarding:
     def test_shows_linked_account_before_oauth(self, cleanup):
         """Привязанный аккаунт виден в анкете даже без подтверждения владения."""
         login = cleanup(_unique("onb_linked"))
-        body = client.post(
-            "/api/auth/register", json={"login": login, "password": PASSWORD}
-        ).json()
+        body = register_and_login(client, {"login": login, "password": PASSWORD}).json()
         token = body["access_token"]
         user_id = body["user"]["id"]
 
@@ -422,9 +407,7 @@ class TestOnboarding:
 
     def test_rejects_unknown_knows_rules_answer(self, cleanup):
         login = cleanup(_unique("onb_rules_bad"))
-        token = client.post(
-            "/api/auth/register", json={"login": login, "password": PASSWORD}
-        ).json()["access_token"]
+        token = register_and_login(client, {"login": login, "password": PASSWORD}).json()["access_token"]
         r = client.post(
             "/api/auth/onboarding",
             json={**ONBOARDING, "knows_rules": "maybe"},
@@ -436,10 +419,8 @@ class TestOnboarding:
 class TestNickname:
     def _register(self, cleanup):
         login = cleanup(_unique("nick"))
-        r = client.post(
-            "/api/auth/register", json={"login": login, "password": PASSWORD}
-        )
-        assert r.status_code == 201, r.text
+        r = register_and_login(client, {"login": login, "password": PASSWORD})
+        assert r.status_code == 200, r.text
         body = r.json()
         return login, body["access_token"], body["user"]
 
@@ -516,9 +497,7 @@ class TestNickname:
 
         # После смены старый логин снова доступен для регистрации.
         old_login = cleanup(_unique("released"))
-        old_body = client.post(
-            "/api/auth/register", json={"login": old_login, "password": PASSWORD}
-        ).json()
+        old_body = register_and_login(client, {"login": old_login, "password": PASSWORD}).json()
         set_gigacoins(old_login, 10)
         old_token = old_body["access_token"]
         fresh_login = f"new_{uuid.uuid4().hex[:8]}"
@@ -529,10 +508,8 @@ class TestNickname:
             headers={"Authorization": f"Bearer {old_token}"},
         )
         assert changed.status_code == 200
-        released = client.post(
-            "/api/auth/register", json={"login": old_login, "password": PASSWORD}
-        )
-        assert released.status_code == 201, released.text
+        released = register_and_login(client, {"login": old_login, "password": PASSWORD})
+        assert released.status_code == 200, released.text
 
     def test_login_by_new_login_and_old_login_released(self, cleanup):
         login, token, _ = self._register(cleanup)
@@ -566,10 +543,8 @@ class TestNickname:
         assert me.json()["user"]["login"] == new_login
 
         # Старый логин освободился для регистрации.
-        released = client.post(
-            "/api/auth/register", json={"login": login, "password": PASSWORD}
-        )
-        assert released.status_code == 201, released.text
+        released = register_and_login(client, {"login": login, "password": PASSWORD})
+        assert released.status_code == 200, released.text
 
     def test_same_nickname_rejected(self, cleanup):
         login, token, _ = self._register(cleanup)
@@ -606,9 +581,7 @@ class TestNickname:
 class TestAdmin:
     def test_admin_only_forbidden_for_regular_user(self, cleanup):
         login = cleanup(_unique("user"))
-        body = client.post(
-            "/api/auth/register", json={"login": login, "password": PASSWORD}
-        ).json()
+        body = register_and_login(client, {"login": login, "password": PASSWORD}).json()
         r = client.get(
             "/api/auth/admin-only",
             headers={"Authorization": f"Bearer {body['access_token']}"},
@@ -692,10 +665,10 @@ def test_tournament_progress_and_promotion(tournament_db, monkeypatch):
     from backend.models.training_task import TrainingTask
 
     def register():
-        reply = client.post("/api/auth/register", json={
+        reply = register_and_login(client, {
             "login": _unique("cup"), "password": PASSWORD, "elo": 2500,
         })
-        assert reply.status_code == 201, reply.text
+        assert reply.status_code == 200, reply.text
         assert reply.json()["user"]["elo"] == 500
         return {"Authorization": "Bearer " + reply.json()["access_token"]}
 
@@ -844,7 +817,7 @@ def test_old_final_pauses_until_training_is_complete(tournament_db, monkeypatch)
     from backend.models.training_module import TrainingModule
     from backend.models.training_task import TrainingTask
 
-    auth = client.post("/api/auth/register", json={"login": _unique("oldcup"), "password": PASSWORD}).json()
+    auth = register_and_login(client, {"login": _unique("oldcup"), "password": PASSWORD}).json()
     uid = auth["user"]["id"]
     headers = {"Authorization": "Bearer " + auth["access_token"]}
     path = "/api/band-tournament"
@@ -893,7 +866,10 @@ def test_old_final_pauses_until_training_is_complete(tournament_db, monkeypatch)
 
 
 def test_tournament_oauth_rating_is_only_an_estimate():
-    from backend.api_gateway.routes.chess_oauth import _login_or_create_from_oauth
+    from fastapi import HTTPException
+    from backend.api_gateway.routes.chess_oauth import (
+        _login_or_create_from_oauth, _verified_link, apply_trusted_rating_to_user,
+    )
 
     async def verify():
         uid = _unique("cup")
@@ -902,7 +878,14 @@ def test_tournament_oauth_rating_is_only_an_estimate():
             "perfs": {"blitz": {"games": 200, "rating": 2100, "rd": 55}},
         }
         async with async_session_factory() as db:
-            user, account = await _login_or_create_from_oauth(db, "lichess", profile, uid)
+            with pytest.raises(HTTPException) as exc:
+                await _login_or_create_from_oauth(db, "lichess", profile, uid)
+            assert exc.value.status_code == 409
+            user = User(login=uid, elo=500, skill_band=1, password_hash="disabled")
+            db.add(user)
+            await db.flush()
+            account = await _verified_link(db, user, "lichess", profile, uid)
+            apply_trusted_rating_to_user(user, account)
             assert account.rating_trusted
             assert user.rating_estimate == 2100
             assert (user.elo, user.skill_band) == (500, 1)

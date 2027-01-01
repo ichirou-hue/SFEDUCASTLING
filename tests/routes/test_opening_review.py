@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from tests.registration_data import register_and_login
 import asyncio
 import uuid
 
@@ -22,10 +23,7 @@ RUY_LOPEZ_DEVIATION = ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "d8f6"]
 
 
 def _register(login: str) -> tuple[int, dict[str, str]]:
-    body = client.post(
-        "/api/auth/register",
-        json={"login": login, "password": PASSWORD, "elo": 1000},
-    ).json()
+    body = register_and_login(client, {"login": login, "password": PASSWORD, "elo": 1000}).json()
     assert body.get("access_token"), body
     return int(body["user"]["id"]), {"Authorization": f"Bearer {body['access_token']}"}
 

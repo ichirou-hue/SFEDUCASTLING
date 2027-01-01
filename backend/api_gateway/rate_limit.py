@@ -5,6 +5,7 @@ import time
 
 from fastapi import HTTPException, Request, Response
 from fastapi.routing import APIRoute
+from fastapi.exceptions import RequestValidationError
 from limits import parse
 from slowapi import Limiter
 from slowapi.util import get_remote_address
@@ -83,6 +84,14 @@ class GuardedRoute(APIRoute):
 
             try:
                 response = await handler(request)
+            except RequestValidationError as exc:
+                if operation != "register":
+                    raise
+                # Проверки возраста охватывают всю модель. Не возвращаем введённые
+                # адреса и пароль в поле input стандартного ответа 422.
+                errors = [{k: err[k] for k in ("type", "loc", "msg") if k in err}
+                          for err in exc.errors()]
+                raise RequestValidationError(errors) from exc
             except HTTPException as exc:
                 # Вход сам регистрирует ошибку вместе со счётчиком IP + логин.
                 # Неудачная регистрация и отказ авторизации на тесте также

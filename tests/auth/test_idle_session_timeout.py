@@ -3,6 +3,7 @@
 Run against a migrated *test* database: python -m pytest -q tests/auth/test_idle_session_timeout.py
 """
 
+from tests.registration_data import register_and_login
 import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -37,8 +38,8 @@ def disposable_users():
 def register(logins):
     login = f"idle_{uuid.uuid4().hex[:12]}"
     logins.append(login)
-    response = client.post("/api/auth/register", json={"login": login, "password": "CorrectPass123!"})
-    assert response.status_code == 201, response.text
+    response = register_and_login(client, {"login": login, "password": "CorrectPass123!"})
+    assert response.status_code == 200, response.text
     return login, response.json()
 
 

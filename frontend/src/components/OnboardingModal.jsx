@@ -50,12 +50,6 @@ const Q6 = [
   ["never", "Нет"],
 ];
 
-const Q7 = [
-  ["u10", "До 10"],
-  ["age10_16", "10-16"],
-  ["age17plus", "17+"],
-];
-
 const Q8 = [
   ["coach", "Тренер"],
   ["friends", "Друзья"],
@@ -75,10 +69,7 @@ const INITIAL = {
   q4: null,
   q5: ["puzzles", "games", "lessons"],
   q6: null,
-  q7: null,
   q8: null,
-  consent: false,
-  consentContact: "",
 };
 
 function RadioGroup({ value, options, onChange, name }) {
@@ -226,9 +217,6 @@ export default function OnboardingModal({ isOpen, onClose, onDone }) {
     if (!a.q3.length) return "Выберите хотя бы один ответ на вопрос 3";
     if (!a.q4) return "Ответьте на вопрос 4";
     if (!a.q6) return "Ответьте на вопрос 6";
-    if (!a.q7) return "Ответьте на вопрос 7";
-    if (a.q7 === "u10" && !a.consent)
-      return "Для возраста до 10 лет нужно согласие родителя/опекуна";
     return "";
   };
 
@@ -266,12 +254,7 @@ export default function OnboardingModal({ isOpen, onClose, onDone }) {
         q4: a.q4,
         q5: a.q5,
         q6: a.q6,
-        q7: a.q7,
         q8: a.q8,
-        parental_consent:
-          ["u10", "age10_16"].includes(a.q7)
-            ? { granted: a.consent, contact: a.consentContact.trim() || null }
-            : null,
       };
       const user = await saveOnboarding(payload);
       onDone?.(user);
@@ -480,33 +463,8 @@ export default function OnboardingModal({ isOpen, onClose, onDone }) {
           </section>
 
           <section className="onb-q">
-            <h3 className="onb-q-title">7. Возрастная группа?</h3>
-            <RadioGroup name="q7" value={a.q7} options={Q7} onChange={(v) => set({ q7: v })} />
-
-            {["u10", "age10_16"].includes(a.q7) && (
-              <div className="onb-consent">
-                <label className="onb-check">
-                  <input
-                    type="checkbox"
-                    checked={a.consent}
-                    onChange={(e) => set({ consent: e.target.checked })}
-                  />
-                  Родитель или опекун разрешает пользоваться чатом и играть с другими участниками
-                </label>
-                <input
-                  className="onb-input"
-                  value={a.consentContact}
-                  maxLength={255}
-                  placeholder="контакт родителя (необязательно)"
-                  onChange={(e) => set({ consentContact: e.target.value })}
-                />
-              </div>
-            )}
-          </section>
-
-          <section className="onb-q">
             <h3 className="onb-q-title">
-              8. Как узнали о платформе?{" "}
+              7. Как узнали о платформе?{" "}
               <span className="onb-optional">необязательно</span>
             </h3>
             <RadioGroup name="q8" value={a.q8} options={Q8} onChange={(v) => set({ q8: v })} />

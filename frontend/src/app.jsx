@@ -18,6 +18,7 @@ import PuzzlesPage from "./components/PuzzlesPage.jsx";
 import TrainingPage from "./components/TrainingPage.jsx";
 import GameReviewPage from "./components/GameReviewPage.jsx";
 import GameMistakesPage from "./components/GameMistakesPage.jsx";
+import { ConfirmRegistration, AdminConsents } from "./components/RegistrationPages.jsx";
 import AccountPrivacy from "./components/AccountPrivacy.jsx";
 import UserProfilePage from "./components/UserProfilePage.jsx";
 import GigacoinShopPage from "./components/GigacoinShopPage.jsx";
@@ -517,6 +518,12 @@ export default function App() {
         </div>
       )}
       <Routes>
+        <Route path="/confirm-registration" element={<ConfirmRegistration onLogin={() => {
+          setAuthMode("login");
+          setAuthNotice("");
+          setShowRegister(true);
+          navigate("/", { replace: true });
+        }} />} />
         <Route path="/privacy" element={authChecked ? <AccountPrivacy user={user} onUserChange={setUser} /> : null} />
         <Route
           path="/"
@@ -674,6 +681,7 @@ export default function App() {
           {/* Справочники переехали в панель «База данных» - старые ссылки ведут туда. */}
           <Route path="catalogs" element={<Navigate to="/admin/database" replace />} />
           <Route path="ai" element={<AdminAiPanel />} />
+          <Route path="consents" element={<AdminConsents />} />
           <Route path="logs" element={<AdminLogsPanel />} />
           <Route path="*" element={<Navigate to="/admin" replace />} />
         </Route>

@@ -7,6 +7,7 @@
 - прогресс ограничен целью, повторный вызов не дублирует unlocked-строки
 """
 
+from tests.registration_data import register_and_login
 import asyncio
 import uuid
 from datetime import timedelta
@@ -31,10 +32,7 @@ PASSWORD = "Sup3rSecret!"
 
 
 def _register(login: str) -> tuple[int, dict[str, str]]:
-    body = client.post(
-        "/api/auth/register",
-        json={"login": login, "password": PASSWORD},
-    ).json()
+    body = register_and_login(client, {"login": login, "password": PASSWORD}).json()
     assert body.get("access_token"), body
     return int(body["user"]["id"]), {"Authorization": f"Bearer {body['access_token']}"}
 

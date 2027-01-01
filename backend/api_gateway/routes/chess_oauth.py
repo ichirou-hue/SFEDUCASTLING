@@ -13,7 +13,6 @@ import base64
 import hashlib
 import html
 import json
-import re
 import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -24,7 +23,7 @@ import requests
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -35,13 +34,10 @@ from backend.api_gateway.routes.chess_profile import (
     _lichess_profile,
     apply_public_profile,
     apply_trusted_rating_to_user,
-    select_profile_rating,
 )
-from backend.api_gateway.security import hash_password
 from backend.config.settings import settings
 from backend.db.session import get_db
-from backend.services.assessment import RATING_FLOOR, rating_group_for
-from backend.models.user import ROLE_LEARNER, User
+from backend.models.user import User
 from backend.models.user_chess_account import (
     ChessAccountVerification,
     UserChessAccount,
@@ -478,32 +474,6 @@ async def _mark_verification_failure(
     await db.commit()
 
 
-def _slug_login(username: str, provider: str) -> str:
-    base = re.sub(r"[^A-Za-z0-9_-]+", "_", username).strip("_-")
-    if len(base) < 3:
-        base = f"{provider}_user"
-    return base[:32]
-
-
-async def _unique_login(db: AsyncSession, username: str, provider: str) -> str:
-    base = _slug_login(username, provider)
-    candidate = base
-    suffix_base = f"_{provider}"
-    n = 0
-    while await db.scalar(
-        select(User.id).execution_options(include_pending=True).where(
-            or_(
-                func.lower(User.login) == candidate.lower(),
-                func.lower(User.nickname) == candidate.lower(),
-            )
-        )
-    ):
-        n += 1
-        suffix = suffix_base if n == 1 else f"{suffix_base}{n}"
-        candidate = f"{base[: max(3, 32 - len(suffix))]}{suffix}"
-    return candidate
-
-
 async def _login_or_create_from_oauth(
     db: AsyncSession,
     provider: str,
@@ -526,25 +496,10 @@ async def _login_or_create_from_oauth(
         _set_verified_identity(linked, profile, external_user_id)
         return user, linked
 
-    username = str(profile.get("username") or provider)
-    login = await _unique_login(db, username, provider)
-    user = User(
-        login=login,
-        nickname=login,
-        email=None,
-        elo=RATING_FLOOR,
-        skill_band=rating_group_for(RATING_FLOOR)["id"],
-        password_hash=hash_password(secrets.token_urlsafe(32)),
-        role=ROLE_LEARNER,
+    raise HTTPException(
+        409, "Сначала зарегистрируйтесь в GigaChess с указанием возраста и почты. "
+        "Затем привяжите шахматный аккаунт в профиле.",
     )
-    db.add(user)
-    await db.flush()
-    account = await _verified_link(db, user, provider, profile, external_user_id)
-
-    rating_info = select_profile_rating(profile)
-    if account.rating_trusted and rating_info.get("rating") is not None:
-        apply_trusted_rating_to_user(user, account)
-    return user, account
 
 
 def _popup_html(payload: dict[str, Any], target_origin: str) -> HTMLResponse:

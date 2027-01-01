@@ -62,6 +62,7 @@ from backend.api_gateway.routes.analyze import router as analyze_router
 from backend.api_gateway.routes.chess_profile import router as chess_profile_router
 from backend.api_gateway.routes.explanation import router as explanation_router
 from backend.api_gateway.routes.auth import router as auth_router
+from backend.api_gateway.routes.registration import router as registration_router
 from backend.api_gateway.routes.privacy import router as privacy_router
 from backend.services.privacy import worker as privacy_worker
 from backend.api_gateway.routes.chess_oauth import router as chess_oauth_router
@@ -182,6 +183,7 @@ app.include_router(analyze_router)
 app.include_router(chess_profile_router)
 app.include_router(explanation_router)
 app.include_router(auth_router)
+app.include_router(registration_router)
 app.include_router(privacy_router)
 app.include_router(chess_oauth_router)
 app.include_router(learning_router)

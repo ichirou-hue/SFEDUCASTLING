@@ -1,5 +1,6 @@
 """Тесты лидерборда: таблица, публичный профиль и обработка ошибок."""
 
+from tests.registration_data import register_and_login
 import asyncio
 import pytest
 from datetime import UTC, datetime, timedelta
@@ -46,8 +47,8 @@ def _register(cleanup) -> tuple[str, int]:
     import uuid
 
     login = cleanup(f"leader_{uuid.uuid4().hex[:8]}")
-    r = client.post("/api/auth/register", json={"login": login, "password": "TestPass123!"})
-    assert r.status_code == 201, r.text
+    r = register_and_login(client, {"login": login, "password": "TestPass123!"})
+    assert r.status_code == 200, r.text
     body = r.json()
     return body["access_token"], body["user"]["id"]
 

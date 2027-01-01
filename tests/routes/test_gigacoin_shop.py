@@ -1,5 +1,6 @@
 """GigaCoin shop: покупка, надевание и снятие косметики."""
 
+from tests.registration_data import register_and_login
 import asyncio
 import uuid
 
@@ -51,8 +52,8 @@ def cleanup():
 
 def _register(cleanup) -> tuple[str, int]:
     login = cleanup(f"shop_{uuid.uuid4().hex[:8]}")
-    r = client.post("/api/auth/register", json={"login": login, "password": PASSWORD})
-    assert r.status_code == 201, r.text
+    r = register_and_login(client, {"login": login, "password": PASSWORD})
+    assert r.status_code == 200, r.text
     body = r.json()
     return body["access_token"], body["user"]["id"]
 

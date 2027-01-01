@@ -4,6 +4,7 @@
 /api/training/* требуют access-токен, гость получает 401.
 """
 
+from tests.registration_data import register_and_login
 import asyncio
 import uuid
 
@@ -50,11 +51,8 @@ def test_training_task_check_requires_auth():
 
 def test_training_modules_ok_with_token():
     login = _unique("learner")
-    reg = client.post(
-        "/api/auth/register",
-        json={"login": login, "password": "Sup3rSecret!"},
-    )
-    assert reg.status_code == 201, reg.text
+    reg = register_and_login(client, {"login": login, "password": "Sup3rSecret!"})
+    assert reg.status_code == 200, reg.text
     access = reg.json()["access_token"]
     r = client.get(
         "/api/training/modules",
@@ -67,11 +65,8 @@ def test_training_modules_ok_with_token():
 def test_training_modules_are_locked_before_onboarding():
     """Без анкеты закрыты все модули, включая базовые с порогом Elo 0."""
     login = _unique("noonboarding")
-    reg = client.post(
-        "/api/auth/register",
-        json={"login": login, "password": "Sup3rSecret!"},
-    )
-    assert reg.status_code == 201, reg.text
+    reg = register_and_login(client, {"login": login, "password": "Sup3rSecret!"})
+    assert reg.status_code == 200, reg.text
     access = reg.json()["access_token"]
     headers = {"Authorization": f"Bearer {access}"}
 
@@ -92,11 +87,8 @@ def test_progress_streak_ignores_registration_and_gigacoins():
     GigaCoin (иначе новичок видит «1 день» без единого задания).
     """
     login = _unique("streakonly")
-    reg = client.post(
-        "/api/auth/register",
-        json={"login": login, "password": "Sup3rSecret!"},
-    )
-    assert reg.status_code == 201, reg.text
+    reg = register_and_login(client, {"login": login, "password": "Sup3rSecret!"})
+    assert reg.status_code == 200, reg.text
     access = reg.json()["access_token"]
     r = client.get(
         "/api/training/progress",

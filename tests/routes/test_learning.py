@@ -1,5 +1,6 @@
 """Тесты обучающих endpoint'ов: /api/learning/level-test/*, /api/learning/puzzle/check."""
 
+from tests.registration_data import register_and_login
 import asyncio
 import json
 import uuid
@@ -131,7 +132,6 @@ ONBOARDING = {
     "q4": "lt1",
     "q5": ["puzzles", "games", "lessons"],
     "q6": "stuck",
-    "q7": "age10_16",
     "q8": "internet",
 }
 
@@ -193,10 +193,8 @@ def cleanup():
 def _authed_user(cleanup) -> str:
     """Регистрирует пользователя и проходит анкету - условие /level-test/start."""
     login = cleanup(f"lvltest_{uuid.uuid4().hex[:8]}")
-    r = client.post(
-        "/api/auth/register", json={"login": login, "password": PASSWORD}
-    )
-    assert r.status_code == 201, r.text
+    r = register_and_login(client, {"login": login, "password": PASSWORD})
+    assert r.status_code == 200, r.text
     token = r.json()["access_token"]
     r = client.post(
         "/api/auth/onboarding", json=ONBOARDING, headers=_headers(token)
@@ -208,10 +206,8 @@ def _authed_user(cleanup) -> str:
 def _authed_user_with_rating(cleanup, rating: int, *, earned=True) -> str:
     """У существующего игрока есть игровой рейтинг и привязанный профиль."""
     login = cleanup(f"lvlrated_{uuid.uuid4().hex[:8]}")
-    r = client.post(
-        "/api/auth/register", json={"login": login, "password": PASSWORD}
-    )
-    assert r.status_code == 201, r.text
+    r = register_and_login(client, {"login": login, "password": PASSWORD})
+    assert r.status_code == 200, r.text
     token = r.json()["access_token"]
     user_id = r.json()["user"]["id"]
 
@@ -248,10 +244,8 @@ def _authed_user_with_rating(cleanup, rating: int, *, earned=True) -> str:
 def _registered_user(cleanup) -> tuple[str, int]:
     """Регистрирует пользователя, но НЕ проходит анкету (пробный режим)."""
     login = cleanup(f"lvlnonboard_{uuid.uuid4().hex[:8]}")
-    r = client.post(
-        "/api/auth/register", json={"login": login, "password": PASSWORD}
-    )
-    assert r.status_code == 201, r.text
+    r = register_and_login(client, {"login": login, "password": PASSWORD})
+    assert r.status_code == 200, r.text
     body = r.json()
     return body["access_token"], body["user"]["id"]
 
@@ -467,10 +461,8 @@ class TestLevelTestStart:
 
     def test_requires_onboarding(self, cleanup):
         login = cleanup(f"lvltest_{uuid.uuid4().hex[:8]}")
-        r = client.post(
-            "/api/auth/register", json={"login": login, "password": PASSWORD}
-        )
-        assert r.status_code == 201, r.text
+        r = register_and_login(client, {"login": login, "password": PASSWORD})
+        assert r.status_code == 200, r.text
         token = r.json()["access_token"]
         with patch(MATCH_ANCHOR, NEW_PUZZLES):
             resp = client.post(
@@ -1021,10 +1013,8 @@ class TestLearningProgressAccuracy:
 
     def _register(self) -> tuple[str, int]:
         login = f"lvlacc_{uuid.uuid4().hex[:8]}"
-        r = client.post(
-            "/api/auth/register", json={"login": login, "password": PASSWORD}
-        )
-        assert r.status_code == 201, r.text
+        r = register_and_login(client, {"login": login, "password": PASSWORD})
+        assert r.status_code == 200, r.text
         body = r.json()
         return body["access_token"], body["user"]["id"]
 
@@ -1126,10 +1116,8 @@ class TestDailyPuzzles:
 
     def test_daily_set_marks_today_solutions(self, cleanup):
         login = cleanup(f"dailysolved_{uuid.uuid4().hex[:8]}")
-        r = client.post(
-            "/api/auth/register", json={"login": login, "password": PASSWORD}
-        )
-        assert r.status_code == 201, r.text
+        r = register_and_login(client, {"login": login, "password": PASSWORD})
+        assert r.status_code == 200, r.text
         token = r.json()["access_token"]
         user_id = r.json()["user"]["id"]
         r = client.post(
@@ -1161,10 +1149,8 @@ class TestDailyPuzzles:
 
     def test_yesterday_solutions_do_not_count(self, cleanup):
         login = cleanup(f"dailyold_{uuid.uuid4().hex[:8]}")
-        r = client.post(
-            "/api/auth/register", json={"login": login, "password": PASSWORD}
-        )
-        assert r.status_code == 201, r.text
+        r = register_and_login(client, {"login": login, "password": PASSWORD})
+        assert r.status_code == 200, r.text
         token = r.json()["access_token"]
         user_id = r.json()["user"]["id"]
         r = client.post(
