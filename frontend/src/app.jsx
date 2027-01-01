@@ -18,6 +18,7 @@ import PuzzlesPage from "./components/PuzzlesPage.jsx";
 import TrainingPage from "./components/TrainingPage.jsx";
 import GameReviewPage from "./components/GameReviewPage.jsx";
 import GameMistakesPage from "./components/GameMistakesPage.jsx";
+import AccountPrivacy from "./components/AccountPrivacy.jsx";
 import UserProfilePage from "./components/UserProfilePage.jsx";
 import GigacoinShopPage from "./components/GigacoinShopPage.jsx";
 import AdminPage from "./components/AdminPage.jsx";
@@ -516,6 +517,7 @@ export default function App() {
         </div>
       )}
       <Routes>
+        <Route path="/privacy" element={authChecked ? <AccountPrivacy user={user} onUserChange={setUser} /> : null} />
         <Route
           path="/"
           element={

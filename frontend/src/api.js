@@ -1154,3 +1154,10 @@ export async function downloadAdminCatalog(kind) {
   );
   return data;
 }
+
+export async function privacyRequest(action, payload) {
+  // Удаление и восстановление доступны по почте даже после закрытия сессии.
+  const client = action === "link-email" ? api : axios;
+  const { data } = await client.post(`/api/privacy/${action}`, payload);
+  return data;
+}

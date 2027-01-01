@@ -16,6 +16,7 @@ from backend.models.game_mistake import GameMistake, GameMistakeAttempt
 from backend.models.game_review import GameReview
 from backend.models.gigacoin_event import GigacoinEvent
 from backend.models.level_test import LevelTest
+from backend.models.privacy import AvatarCleanup, PrivacyCode
 from backend.models.puzzle_attempt import PuzzleAttempt
 from backend.models.rating_history import RatingHistory
 from backend.models.skill_metrics import UserPhaseHistory, UserPhaseMetric, UserTopicMetric
@@ -33,6 +34,8 @@ from backend.models.user_cosmetic import UserCosmetic
 from backend.models.user_theme_difficulty import UserThemeDifficulty
 
 __all__ = [
+    "AvatarCleanup",
+    "PrivacyCode",
     "AdminDocument",
     "AiErrorEvent",
     "AuditEvent",

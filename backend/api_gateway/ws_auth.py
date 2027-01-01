@@ -26,7 +26,7 @@ async def authenticate_socket(token: str | None) -> tuple[User | None, str]:
     async with get_db_session() as db:
         user = await db.get(User, user_id)
         session = await db.get(AuthSession, session_id)
-        if (user is None or session is None or session.user_id != user_id or session.revoked
+        if (user is None or user.deletion_due_at is not None or session is None or session.user_id != user_id or session.revoked
                 or payload.get("tv") != user.token_version):
             return None, "Сессия завершена"
         if session_is_idle(session.last_activity_at, user.effective_role):

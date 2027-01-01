@@ -18,6 +18,7 @@ import ProfileStatistics from "./ProfileStatistics.jsx";
 import UserRecordsWidget from "./UserRecordsWidget.jsx";
 import PhaseAccuracyWidget from "./PhaseAccuracyWidget.jsx";
 import OpeningStats from "./OpeningStats.jsx";
+import AccountPrivacy from "./AccountPrivacy.jsx";
 import SiteFooter from "./SiteFooter.jsx";
 import "./UserProfilePage.css";
 
@@ -303,7 +304,21 @@ function NicknameSection({ profile, onChanged }) {
   );
 }
 
-export default function UserProfilePage({ user, onUserChange, onOpenOnboarding }) {
+export default function UserProfilePage(props) {
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const navigate = useNavigate();
+  // Квитанция остаётся открытой после завершения сессии и скрытия профиля.
+  return <>
+    <ProfileContent {...props} onPrivacy={() => setPrivacyOpen(true)} />
+    {privacyOpen && <AccountPrivacy user={props.user} onUserChange={props.onUserChange}
+      onDismiss={() => {
+        setPrivacyOpen(false);
+        if (!getAccessToken()) navigate("/", { replace: true });
+      }} />}
+  </>;
+}
+
+function ProfileContent({ user, onUserChange, onOpenOnboarding, onPrivacy }) {
   const navigate = useNavigate();
   const [profile, setProfile] = useState(user || null);
   const [loading, setLoading] = useState(Boolean(user));
@@ -593,6 +608,14 @@ export default function UserProfilePage({ user, onUserChange, onOpenOnboarding }
                   : "Заполнить анкету"}
               </button>
             )}
+            <button type="button" className="profile-privacy-trigger" aria-haspopup="dialog"
+                    onClick={onPrivacy} disabled={loading || !profile?.id}>
+              <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 6h18M9 6V3h6v3m4 0-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6m5 4v7m4-7v7" />
+              </svg>
+              Удалить мои данные
+            </button>
           </div>
 
           {error && <div className="user-profile-warning" role="alert">{error}</div>}

@@ -74,6 +74,8 @@ async def record_pvp_game(room: PvpRoom) -> bool:
         players = {u.id: u for u in await db.scalars(
             select(User).where(User.id.in_(ids)).order_by(User.id).with_for_update()
         )}
+        if len(players) != 2 or any(u.deletion_due_at is not None for u in players.values()):
+            return False
         existing = await db.scalar(
             select(Game.id).where(Game.engine == "pvp", Game.meta["pvp_game_id"].as_string() == room.game_id)
         )

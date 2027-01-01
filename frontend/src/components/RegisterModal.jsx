@@ -30,6 +30,7 @@ function normalizePlatform(value) {
 export default function AuthModal({ isOpen, onClose, onSuccess, initialMode = "register", notice = "" }) {
   const [mode, setMode] = useState("register"); // "register" | "login"
   const [login, setLogin] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -51,6 +52,7 @@ export default function AuthModal({ isOpen, onClose, onSuccess, initialMode = "r
     setMode(initialMode);
     setAuthError(notice || "");
     setPassword("");
+    setEmail("");
     setConsentAccepted(false);
     setCooldown(0);
   }, [isOpen, initialMode, notice]);
@@ -75,6 +77,10 @@ export default function AuthModal({ isOpen, onClose, onSuccess, initialMode = "r
       setAuthError("Введите логин и пароль");
       return;
     }
+    if (isRegister && email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setAuthError("Проверьте адрес электронной почты");
+      return;
+    }
     if (isRegister && !consentAccepted) {
       setAuthError("Подтвердите согласие с условиями использования и документами по персональным данным");
       return;
@@ -90,7 +96,7 @@ export default function AuthModal({ isOpen, onClose, onSuccess, initialMode = "r
       }
 
       setSubmitPhase("register");
-      const user = await apiRegister(nick, password);
+      const user = await apiRegister(nick, password, email.trim() || null);
 
       // После создания пользователя привязываем выбранный при регистрации
       // профиль. Повторный экран привязки не нужен.
@@ -296,6 +302,13 @@ export default function AuthModal({ isOpen, onClose, onSuccess, initialMode = "r
               </div>
             </label>
 
+            {isRegister && <label className="auth-label">
+              <span className="auth-label-text">Почта для восстановления и удаления</span>
+              <div className="auth-input-wrapper">
+                <input className="auth-input" type="email" autoComplete="email" maxLength={255}
+                  placeholder="Необязательно" value={email} onChange={e => setEmail(e.target.value)} />
+              </div>
+            </label>}
             <label className="auth-label">
               <span className="auth-label-text">Пароль</span>
               <div className="auth-input-wrapper">
@@ -404,6 +417,9 @@ export default function AuthModal({ isOpen, onClose, onSuccess, initialMode = "r
             {cooldown > 0 ? `Подождите ${cooldown} с` : submitLabel}
           </button>
 
+          {!isRegister && <p className="auth-footer">
+            <a href="/privacy">Восстановить удалённый аккаунт</a>
+          </p>}
           <p className="auth-footer">
             {isRegister ? (
               <>

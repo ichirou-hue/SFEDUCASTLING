@@ -8,6 +8,8 @@ from collections.abc import AsyncGenerator
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
+from sqlalchemy import event
+from sqlalchemy.orm import with_loader_criteria
 
 from backend.config.settings import settings
 
@@ -40,7 +42,18 @@ engine = create_async_engine(
 async_session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
 
+def _hide_pending(state):
+    # Применяем только к HTTP-запросам. Проверка уникальности и подтверждение
+    # через почту явно запрашивают также зарезервированные аккаунты.
+    from backend.models.user import User
+    if state.is_select and not state.execution_options.get("include_pending"):
+        state.statement = state.statement.options(
+            with_loader_criteria(User, User.deletion_due_at.is_(None), include_aliases=True)
+        )
+
+
 async def get_db() -> AsyncGenerator[AsyncSession]:
     """FastAPI-зависимость: выдаёт асинхронную сессию БД на запрос."""
     async with async_session_factory() as session:
+        event.listen(session.sync_session, "do_orm_execute", _hide_pending)
         yield session

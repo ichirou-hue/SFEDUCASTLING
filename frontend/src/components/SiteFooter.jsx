@@ -18,6 +18,7 @@ export default function SiteFooter() {
             {doc.label}
           </a>
         ))}
+        <a href="/privacy" className="site-footer-link">Аккаунт и данные</a>
       </nav>
       <details className="site-footer-mobile-docs">
         <summary>Документы</summary>
@@ -27,6 +28,7 @@ export default function SiteFooter() {
               {doc.label}
             </a>
           ))}
+          <a href="/privacy">Аккаунт и данные</a>
         </nav>
       </details>
     </footer>

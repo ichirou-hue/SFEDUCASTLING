@@ -5,6 +5,8 @@
 """
 
 import os
+import asyncio
+from contextlib import suppress
 from backend.api_gateway.upload_security import UploadBodyLimitMiddleware
 from backend.api_gateway.app_logging import configure_app_logging
 from backend.api_gateway.log_redaction import install_safe_log_redaction
@@ -60,6 +62,8 @@ from backend.api_gateway.routes.analyze import router as analyze_router
 from backend.api_gateway.routes.chess_profile import router as chess_profile_router
 from backend.api_gateway.routes.explanation import router as explanation_router
 from backend.api_gateway.routes.auth import router as auth_router
+from backend.api_gateway.routes.privacy import router as privacy_router
+from backend.services.privacy import worker as privacy_worker
 from backend.api_gateway.routes.chess_oauth import router as chess_oauth_router
 from backend.api_gateway.routes.learning import router as learning_router
 from backend.api_gateway.routes.training import router as training_router
@@ -178,6 +182,7 @@ app.include_router(analyze_router)
 app.include_router(chess_profile_router)
 app.include_router(explanation_router)
 app.include_router(auth_router)
+app.include_router(privacy_router)
 app.include_router(chess_oauth_router)
 app.include_router(learning_router)
 app.include_router(training_router)
@@ -271,6 +276,8 @@ async def startup_event():
     # журнал переподключаем уже после его настройки logging.
     configure_app_logging()
 
+    app.state.privacy_worker = asyncio.create_task(privacy_worker())
+
     # Maia3 стартует долго (импорт torch + загрузка чекпоинта), поэтому
     # греем её заранее и в фоне: иначе эту задержку оплачивает первый ход
     # после запуска сервера. MAIA3_PRELOAD=0 отключает прогрев (тесты).
@@ -280,6 +287,11 @@ async def startup_event():
 
 @app.on_event("shutdown")
 async def shutdown_event():
+    task = getattr(app.state, "privacy_worker", None)
+    if task:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
     from backend.api_gateway.state import engine_pool
     engine_pool.close()
     shutdown_maia3()

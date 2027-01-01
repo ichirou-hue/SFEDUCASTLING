@@ -40,6 +40,7 @@ class User(Base):
         DateTime(timezone=True), nullable=True
     )
     email: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
+    deletion_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     password_hash: Mapped[str] = mapped_column(String(128))
     rush_best: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # Рейтинг внутри открытой корзины. Переход открывает победа в финале.

@@ -107,6 +107,12 @@ class RegisterRequest(BaseModel):
     # Совместимость с прежними клиентами. Игровой рейтинг назначает сервер.
     elo: int | None = Field(default=None, ge=100, le=3500)
 
+    @field_validator("email")
+    @classmethod
+    def email_valid(cls, value):
+        from backend.services.privacy_mail import validate_email
+        return validate_email(value) if value else None
+
     @field_validator("login")
     @classmethod
     def login_valid(cls, v: str) -> str:
@@ -324,6 +330,8 @@ def _as_utc(value: datetime) -> datetime:
 async def _issue_tokens(
     db: AsyncSession, user: User, session: AuthSession | None = None
 ) -> dict:
+    if user.deletion_due_at is not None:
+        raise HTTPException(status_code=401, detail="Учётная запись закрыта")
     if session is None:
         session = AuthSession(
             id=uuid4().hex, user_id=user.id, last_activity_at=datetime.now(UTC)
@@ -364,7 +372,7 @@ async def register(
     # login становится стартовым никнеймом, поэтому проверяем занятость
     # и по логинам, и по отображаемым именам (без учёта регистра).
     existing = await db.scalar(
-        select(User).where(
+        select(User).execution_options(include_pending=True).where(
             or_(
                 User.login == req.login,
                 func.lower(User.nickname) == req.login.lower(),
@@ -374,7 +382,7 @@ async def register(
     if existing:
         raise HTTPException(status_code=409, detail="Логин уже занят")
     if req.email:
-        existing_email = await db.scalar(select(User).where(User.email == req.email))
+        existing_email = await db.scalar(select(User).execution_options(include_pending=True).where(User.email == req.email))
         if existing_email:
             raise HTTPException(status_code=409, detail="Email уже занят")
 
@@ -615,7 +623,7 @@ async def change_nickname(
 
     # Новый логин не должен повторять чужой логин или отображаемое имя.
     conflict = await db.scalar(
-        select(User.id)
+        select(User.id).execution_options(include_pending=True)
         .where(
             User.id != locked.id,
             or_(

@@ -491,7 +491,7 @@ async def _unique_login(db: AsyncSession, username: str, provider: str) -> str:
     suffix_base = f"_{provider}"
     n = 0
     while await db.scalar(
-        select(User.id).where(
+        select(User.id).execution_options(include_pending=True).where(
             or_(
                 func.lower(User.login) == candidate.lower(),
                 func.lower(User.nickname) == candidate.lower(),
