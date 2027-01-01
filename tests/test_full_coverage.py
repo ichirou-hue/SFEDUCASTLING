@@ -1,5 +1,6 @@
 """Дополнительные тесты покрытия для непокрытых веток (с моками зависимостей)."""
 
+import asyncio
 import os
 import json
 import sys
@@ -10,6 +11,7 @@ import pytest
 import chess
 from fastapi.testclient import TestClient
 from backend.app import app
+from tests.vision_data import board_png
 from backend.api_gateway import state as st
 from backend.api_gateway.dependecies import get_current_user
 from backend.api_gateway.routes.game import make_move, ai_move
@@ -270,46 +272,29 @@ class TestDataSaveSuccess:
 # ============================
 
 class TestVisionSuccess:
-    """Покрываем success-путь analyze-image."""
-
-    def test_analyze_image_with_llava(self, admin_override):
-        """LLaVA загружена, изображение распознано."""
-        with patch("backend.api_gateway.routes.vision.validate_image_file", return_value=".png"):
-            with patch("backend.api_gateway.state.load_llava", return_value=True):
-                with patch("backend.api_gateway.state.extract_fen_from_image",
-                           return_value=START_FEN):
-                    resp = client.post(
-                        "/api/analyze-image",
-                        files={"file": ("board.png", b"fake-png-data", "image/png")}
-                    )
-        assert resp.status_code == 200
-        assert resp.json()["fen"] == START_FEN
-
-    def test_analyze_image_error(self, admin_override):
-        """LLaVA загружена, распознавание вернуло ошибку."""
-        with patch("backend.api_gateway.routes.vision.validate_image_file", return_value=".png"):
-            with patch("backend.api_gateway.state.load_llava", return_value=True):
-                with patch("backend.api_gateway.state.extract_fen_from_image",
-                           return_value="ERROR: cannot read board"):
-                    resp = client.post(
-                        "/api/analyze-image",
-                        files={"file": ("board.jpg", b"fake-data", "image/jpeg")}
-                    )
-        assert resp.status_code == 200
-        assert resp.json()["error"] == "cannot read board"
-
-    def test_analyze_image_exception(self, admin_override):
-        """Исключение из модели наружу не уходит: SecurityHeadersMiddleware отдаёт 500."""
-        with patch("backend.api_gateway.routes.vision.validate_image_file", return_value=".png"):
-            with patch("backend.api_gateway.state.load_llava", return_value=True):
-                with patch("backend.api_gateway.state.extract_fen_from_image",
-                           side_effect=ValueError("boom")):
-                    resp = client.post(
-                        "/api/analyze-image",
-                        files={"file": ("board.png", b"fake-png-data", "image/png")}
-                    )
-        assert resp.status_code == 500
-        assert resp.json()["detail"] == "Внутренняя ошибка сервера"
+    @pytest.mark.parametrize("reply,code", [
+        (START_FEN, None),
+        ("ERROR: cannot read board", "unrecognized"),
+        (ValueError("boom"), "inference_failed"),
+    ])
+    def test_analysis_result(self, admin_override, vision_db, monkeypatch, reply, code):
+        from backend.services import vision_jobs
+        sessions = vision_db(app)
+        monkeypatch.setattr(vision_jobs, "BACKOFF", (0, 0))
+        monkeypatch.setattr(st, "llava_model", object())
+        mock = MagicMock(side_effect=reply) if isinstance(reply, Exception) else MagicMock(return_value=reply)
+        monkeypatch.setattr(st, "extract_fen_from_image", mock)
+        response = client.post("/api/analyze-image", files={"file": ("board.png", board_png(), "image/png")})
+        assert response.status_code == 202
+        for _ in range(3):
+            if not asyncio.run(vision_jobs.run_one(sessions)):
+                break
+        result = client.get(response.headers["location"])
+        assert result.json()["error_code"] == code
+        assert result.json()["status"] == ("failed" if code else "succeeded")
+        assert "boom" not in result.text and "cannot read board" not in result.text
+        if not code:
+            assert result.json()["fen"] == chess.STARTING_BOARD_FEN
 
 
 # ============================
@@ -339,8 +324,11 @@ class TestStateSuccess:
         st.manager._stockfish = None
         st.manager._stockfish_loaded = False
 
-    def test_load_llava_disabled(self):
+    def test_load_llava_disabled(self, monkeypatch):
         """LLaVA отключена — сразу возвращает False."""
+        from backend.config.settings import settings
+        monkeypatch.setattr(settings.models, "llava_model_path", None)
+        monkeypatch.setattr(st, "llava_model", None)
         result = st.load_llava()
         assert result is False
         assert st.llava_model is None

@@ -1,3 +1,4 @@
+import VisionPanel from "./VisionPanel.jsx";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { fetchAdminAiOverview } from "../api.js";
@@ -330,6 +331,8 @@ export default function AdminAiPanel() {
             </div>
             <ModulesGrid modules={modules} />
           </section>
+
+          <VisionPanel />
 
           <section className="adm-panel ai-brk-panel" aria-labelledby="ai-brk-title">
             <div className="adm-panel__head">

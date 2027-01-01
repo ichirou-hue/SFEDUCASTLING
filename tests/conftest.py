@@ -46,3 +46,35 @@ def reset_guest_usage():
     limiter.reset()
     source_throttle.reset()
     login_throttle.reset()
+
+
+@pytest.fixture
+def vision_db(tmp_path, monkeypatch):
+    """Изолированная БД для HTTP-клиента и фонового обработчика из разных циклов."""
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from backend.db.session import get_db
+    from backend.models.vision_job import VisionJob
+    from backend.services import vision_jobs
+
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'jobs.db'}", poolclass=NullPool)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def create():
+        async with engine.begin() as conn:
+            await conn.run_sync(VisionJob.__table__.create)
+
+    async def session():
+        async with sessions() as db:
+            yield db
+
+    asyncio.run(create())
+    monkeypatch.setattr(vision_jobs, "record_ai_error", lambda **kwargs: None)
+
+    def mount(app):
+        monkeypatch.setitem(app.dependency_overrides, get_db, session)
+        return sessions
+
+    yield mount
+    asyncio.run(engine.dispose())

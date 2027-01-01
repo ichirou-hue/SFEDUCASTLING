@@ -116,15 +116,23 @@ class TestBackwardCompatLoadStockfish:
 # --- Загрузка LLaVA ---
 
 class TestLoadLlava:
-    def test_load_without_transformers(self):
-        result = state.load_llava()
-        assert result is False
+    def test_load_without_transformers(self, tmp_path, monkeypatch):
+        from backend.config.settings import settings
+        monkeypatch.setattr(settings.models, "llava_model_path", tmp_path)
+        monkeypatch.setattr(state, "llava_model", None)
+        with patch("backend.services.llava_local.load", side_effect=ImportError):
+            assert state.load_llava() is False
         assert state.llava_model is None
 
-    def test_load_twice(self):
-        result = state.load_llava()
-        assert result is False
-        assert state.llava_model is None
+    def test_load_twice(self, tmp_path, monkeypatch):
+        from backend.config.settings import settings
+        monkeypatch.setattr(settings.models, "llava_model_path", tmp_path)
+        monkeypatch.setattr(state, "llava_model", None)
+        with patch("backend.services.llava_local.load") as loader:
+            assert state.load_llava() is True
+            assert state.load_llava() is True
+            loader.assert_called_once_with(tmp_path)
+            assert state.llava_model is loader.return_value
 
 
 # --- Загрузка базы знаний ---

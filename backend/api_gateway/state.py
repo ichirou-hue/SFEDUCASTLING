@@ -1143,100 +1143,48 @@ def load_puzzles():
 # =============================================================
 
 def load_llava():
-    """Загрузчик LLaVA.
+    """Загружаем локальные веса по первому заданию, без обращения к сети."""
+    global llava_model
+    from backend.config.settings import settings
+    from backend.services.llava_local import load
 
-    Пока отключён.
-    """
+    if llava_model is not None:
+        return True
+    directory = settings.models.llava_model_path
+    if not directory or not directory.is_dir():
+        return False
+    try:
+        llava_model = load(directory)
+    except (ImportError, OSError, ValueError):
+        return False
+    return True
 
-    return False
 
-
-def extract_fen_from_image(
-    image_path: str,
-) -> str:
-    """Распознаёт шахматную позицию с изображения через LLaVA."""
-
+def extract_fen_from_image(image_path, *, stop=None) -> str:
+    """Возвращает только расстановку. Ошибки исполнения в очереди допускают повтор."""
     from PIL import Image
 
-    global llava_model
-
-    if llava_model is None:
-
-        if not load_llava():
-
-            return (
-                "ERROR: LLaVA не загружена."
-            )
-
+    if llava_model is None and not load_llava():
+        return "ERROR: LLaVA не загружена."
     try:
-
-        image = Image.open(
-            image_path
-        ).convert("RGB")
-
-        prompt = """
-Опишите эту шахматную позицию.
-Выведите ТОЛЬКО FEN-нотацию для показанной позиции.
-
-Пример:
-rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1
-""".strip()
-
-        outputs = llava_model(
-            image,
-            prompt=prompt,
-            generate_kwargs={
-                "max_new_tokens": 200,
-            },
-        )
-
-        response = outputs[0][
-            "generated_text"
-        ]
-
-        if "ERROR" in response.upper():
-
-            return (
-                "ERROR: "
-                "не удалось прочитать доску"
+        with Image.open(image_path) as source:
+            image = source.convert("RGB")
+        with image:
+            outputs = llava_model(
+                image,
+                prompt="Return only the piece placement field of the chess board in FEN notation.",
+                generate_kwargs={"max_new_tokens": 128},
+                **({"stop": stop} if stop is not None else {}),
             )
-
-        lines = response.strip().split(
-            "\n"
-        )
-
-        for line in lines:
-
-            line = line.strip()
-
-            if "/" not in line:
-                continue
-
-            if len(line) <= 20:
-                continue
-
-            parts = line.split()
-
-            if (
-                len(parts) >= 1
-                and "/" in parts[0]
-                and parts[0].count("/") == 7
-            ):
-
+        for line in outputs[0]["generated_text"].splitlines():
+            parts = line.strip().strip("`").split()
+            if parts and parts[0].count("/") == 7:
                 return parts[0]
-
-        return (
-            "ERROR: неожиданный ответ: "
-            f"{response[:100]}"
-        )
-
-    except Exception as e:
-
-        return (
-            f"ERROR: {str(e)}"
-        )
-
-
+        return "ERROR: не удалось прочитать доску"
+    except Exception:
+        if stop is not None:
+            raise
+        return "ERROR: ошибка распознавания"
 
 
 class EnginePool:

@@ -1180,3 +1180,21 @@ export async function privacyRequest(action, payload) {
   const { data } = await client.post(`/api/privacy/${action}`, payload);
   return data;
 }
+
+const visionPath = "/api/analyze-image";
+export const visionApi = {
+  async start(file) {
+    const form = new FormData();
+    form.append("file", file);
+    return (await api.post(visionPath, form)).data;
+  },
+  async status(id, signal) {
+    return (await api.get(`${visionPath}/${id}`, { signal, timeout: 10000 })).data;
+  },
+  async cancel(id) {
+    return (await api.delete(`${visionPath}/${id}`)).data;
+  },
+  async retry(id) {
+    return (await api.post(`${visionPath}/${id}/retry`)).data;
+  },
+};

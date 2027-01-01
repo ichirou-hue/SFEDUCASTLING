@@ -33,6 +33,7 @@ from backend.models.user_activity_day import UserActivityDay
 from backend.models.user_chess_account import UserChessAccount
 from backend.models.user_cosmetic import UserCosmetic
 from backend.models.user_theme_difficulty import UserThemeDifficulty
+from backend.models.vision_job import VisionJob
 
 __all__ = [
     "AvatarCleanup",
@@ -71,4 +72,5 @@ __all__ = [
     "UserPhaseMetric",
     "UserTopicMetric",
     "UserThemeDifficulty",
+    "VisionJob",
 ]

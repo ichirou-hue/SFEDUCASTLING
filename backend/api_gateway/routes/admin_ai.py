@@ -66,6 +66,7 @@ def _ai_modules() -> list[dict[str, Any]]:
         and settings.chat_fallback.api_key.get_secret_value()
     )
     llava_loaded = state.llava_model is not None
+    llava_dir = settings.models.llava_model_path
     return [
         {
             "key": "gigachess",
@@ -107,7 +108,7 @@ def _ai_modules() -> list[dict[str, Any]]:
             "key": "llava",
             "label": "LLaVA",
             "kind": "vision",
-            "configured": llava_loaded,
+            "configured": llava_loaded or bool(llava_dir and llava_dir.is_dir()),
             "loaded": llava_loaded,
             "model": settings.models.llava_model_id,
             "note": "Распознавание шахматной доски по изображению.",

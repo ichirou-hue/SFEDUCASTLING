@@ -40,7 +40,6 @@ from backend.api_gateway.state import (
     load_stockfish,
     load_knowledge,
     load_puzzles,
-    load_llava,
     preload_maia3,
     shutdown_maia3,
 )
@@ -57,6 +56,7 @@ from backend.api_gateway.routes.mate_in import router as mate_in_router
 from backend.api_gateway.routes.knowledge import router as knowledge_router
 from backend.api_gateway.routes.data import router as data_router
 from backend.api_gateway.routes.chat import router as chat_router
+from backend.services.vision_jobs import worker as vision_worker
 from backend.api_gateway.routes.vision import router as vision_router
 from backend.api_gateway.routes.analyze import router as analyze_router
 from backend.api_gateway.routes.chess_profile import router as chess_profile_router
@@ -256,8 +256,6 @@ app.mount(
 load_stockfish()
 load_knowledge()
 load_puzzles()
-print("Инициализация LLaVA...")
-load_llava()
 
 
 @app.on_event("startup")
@@ -278,6 +276,8 @@ async def startup_event():
     # журнал переподключаем уже после его настройки logging.
     configure_app_logging()
 
+    app.state.vision_wakeup = asyncio.Event()
+    app.state.vision_worker = asyncio.create_task(vision_worker(app.state.vision_wakeup))
     app.state.privacy_worker = asyncio.create_task(privacy_worker())
 
     # Maia3 стартует долго (импорт torch + загрузка чекпоинта), поэтому
@@ -289,11 +289,12 @@ async def startup_event():
 
 @app.on_event("shutdown")
 async def shutdown_event():
-    task = getattr(app.state, "privacy_worker", None)
-    if task:
-        task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
+    for name in ("vision_worker", "privacy_worker"):
+        task = getattr(app.state, name, None)
+        if task:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
     from backend.api_gateway.state import engine_pool
     engine_pool.close()
     shutdown_maia3()

@@ -13,7 +13,7 @@ import re
 import tempfile
 import warnings
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from fastapi import HTTPException, UploadFile
 from PIL import Image, UnidentifiedImageError
@@ -119,7 +119,32 @@ def detect_image_type(prefix: bytes) -> str | None:
     return None
 
 
-def validate_image_file(path: Path, *, filename: str | None, prefix: bytes) -> str:
+_IMAGE_TYPES = {
+    ".png": ("PNG", {"image/png"}),
+    ".jpg": ("JPEG", {"image/jpeg", "image/jpg"}),
+    ".bmp": ("BMP", {"image/bmp", "image/x-ms-bmp"}),
+    ".webp": ("WEBP", {"image/webp"}),
+}
+
+
+def validate_image_upload(source: BinaryIO, filename: str | None, content_type: str | None) -> None:
+    """Сверяем реальный размер multipart-файла, заявленный MIME и сами данные."""
+    size = source.seek(0, os.SEEK_END)
+    if size > IMAGE_MAX_BYTES:
+        raise HTTPException(413, "Файл превышает 10 МиБ")
+    if not size:
+        raise HTTPException(400, "Пустой файл")
+    source.seek(0)
+    prefix = source.read(16384)
+    source.seek(0)
+    actual = detect_image_type(prefix)
+    mime = (content_type or "").partition(";")[0].strip().lower()
+    if actual and mime not in _IMAGE_TYPES[actual][1]:
+        raise HTTPException(415, "MIME-тип файла не соответствует содержимому изображения")
+    validate_image_file(source, filename=filename, prefix=prefix)
+
+
+def validate_image_file(path: Path | BinaryIO, *, filename: str | None, prefix: bytes) -> str:
     """Require extension/signature/Pillow format match and safe dimensions."""
     extension = Path((filename or "").replace("\\", "/").split("/")[-1]).suffix.lower()
     if extension not in {".png", ".jpg", ".jpeg", ".bmp", ".webp"}:
@@ -130,17 +155,19 @@ def validate_image_file(path: Path, *, filename: str | None, prefix: bytes) -> s
     expected = ".jpg" if extension == ".jpeg" else extension
     if actual is None or actual != expected:
         raise HTTPException(status_code=415, detail="Содержимое изображения не соответствует расширению файла")
-    allowed_pillow = {".png": "PNG", ".jpg": "JPEG", ".bmp": "BMP", ".webp": "WEBP"}
+    expected_format = _IMAGE_TYPES[actual][0]
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(path) as img:
-                if img.format != allowed_pillow[actual]:
+            with Image.open(path, formats=[expected_format]) as img:
+                if img.format != expected_format:
                     raise HTTPException(status_code=415, detail="Некорректный формат изображения")
                 if img.width * img.height > MAX_IMAGE_PIXELS:
                     raise HTTPException(status_code=413, detail="Слишком большое разрешение изображения")
                 img.verify()
-    except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
+        raise HTTPException(413, "Слишком большое разрешение изображения") from exc
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError, OverflowError) as exc:
         raise HTTPException(status_code=415, detail="Изображение повреждено или не поддерживается") from exc
     return actual
 
