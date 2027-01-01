@@ -193,11 +193,13 @@ class AuthSettings(BaseSettings):
     login_backoff_max_sec: float = Field(300.0, alias="LOGIN_BACKOFF_MAX_SEC")
     # Через сколько секунд без промахов счётчик попыток обнуляется.
     login_failure_ttl_sec: float = Field(900.0, alias="LOGIN_FAILURE_TTL_SEC")
-    # Отдельный, более мягкий порог на все попытки с одного IP: не даёт
-    # перебирать разные логины с одного адреса.
-    login_ip_backoff_after: int = Field(30, alias="LOGIN_IP_BACKOFF_AFTER")
-
-
+    # Лимиты на IP действуют и для запросов без авторизации или с неверным JSON.
+    register_rate_limit: str = Field("20/minute", alias="REGISTER_RATE_LIMIT")
+    level_test_start_rate_limit: str = Field("10/minute", alias="LEVEL_TEST_START_RATE_LIMIT")
+    level_test_submit_rate_limit: str = Field("10/minute", alias="LEVEL_TEST_SUBMIT_RATE_LIMIT")
+    login_ip_backoff_after: int = Field(10, alias="LOGIN_IP_BACKOFF_AFTER", ge=1)
+    source_failure_window_sec: int = Field(60, alias="SOURCE_FAILURE_WINDOW_SEC", ge=1)
+    source_block_sec: int = Field(60, alias="SOURCE_BLOCK_SEC", ge=1)
 
 
 class ChessOAuthSettings(BaseSettings):

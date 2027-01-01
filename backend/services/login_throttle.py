@@ -30,6 +30,7 @@ class _AttemptState:
 
     failures: int = 0
     last_failure: float = 0.0
+    window_start: float = 0.0
     blocked_until: float = 0.0
 
 
@@ -44,6 +45,7 @@ class LoginThrottle:
         max_delay: float = 300.0,
         ttl: float = 900.0,
         max_keys: int = 10_000,
+        fixed_window: bool = False,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.after_failures = max(1, int(after_failures))
@@ -51,9 +53,18 @@ class LoginThrottle:
         self.max_delay = max(self.base_delay, float(max_delay))
         self.ttl = max(0.0, float(ttl))
         self.max_keys = max(1, int(max_keys))
+        self.fixed_window = fixed_window
         self._clock = clock
         self._states: dict[str, _AttemptState] = {}
         self._lock = threading.Lock()
+
+    def _expired(self, state: _AttemptState, now: float) -> bool:
+        if self.fixed_window:
+            # Блокировка живёт весь свой срок, даже если окно ошибок уже истекло.
+            if state.blocked_until:
+                return now >= state.blocked_until
+            return now - state.window_start >= self.ttl
+        return now - state.last_failure > self.ttl
 
     def _prune(self, now: float) -> None:
         """Не даёт словарю расти бесконечно при переборе разных логинов.
@@ -66,7 +77,7 @@ class LoginThrottle:
         stale = [
             key
             for key, state in self._states.items()
-            if now - state.last_failure > self.ttl
+            if self._expired(state, now)
         ]
         for key in stale:
             del self._states[key]
@@ -84,13 +95,9 @@ class LoginThrottle:
     def _fresh_state(self, key: str, now: float) -> _AttemptState:
         """Возвращает состояние ключа, сбрасывая совсем старые промахи."""
         state = self._states.get(key)
-        if state is None:
-            state = _AttemptState()
+        if state is None or self._expired(state, now):
+            state = _AttemptState(window_start=now)
             self._states[key] = state
-            return state
-        if state.failures and now - state.last_failure > self.ttl:
-            state.failures = 0
-            state.blocked_until = 0.0
         return state
 
     @staticmethod
@@ -113,7 +120,7 @@ class LoginThrottle:
             if state is None:
                 return 0.0
             # Давно не было промахов: запись устарела и больше не нужна.
-            if state.failures and now - state.last_failure > self.ttl:
+            if self._expired(state, now):
                 del self._states[key]
                 return 0.0
             return max(0.0, state.blocked_until - now)
@@ -126,8 +133,12 @@ class LoginThrottle:
         """
         now = self._clock()
         with self._lock:
-            self._prune(now)
+            if key not in self._states:
+                self._prune(now)
             state = self._fresh_state(key, now)
+            if self.fixed_window and state.blocked_until > now:
+                # Параллельные запросы не продлевают уже назначенный срок.
+                return state.blocked_until - now
             state.failures += 1
             state.last_failure = now
             delay = self._delay_for(

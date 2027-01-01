@@ -27,7 +27,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.api_gateway.dependecies import get_current_admin, get_current_user
-from backend.api_gateway.rate_limit import limiter
+from backend.api_gateway.rate_limit import (
+    GuardedRoute,
+    limiter,
+    login_throttle as _login_throttle,
+    source_key,
+    source_throttle as _ip_throttle,
+)
 from backend.api_gateway.security import (
     create_access_token,
     generate_refresh_token,
@@ -36,7 +42,6 @@ from backend.api_gateway.security import (
     refresh_expiry,
     verify_password,
 )
-from backend.config.settings import settings
 from backend.db.session import get_db
 from backend.models.gigacoin_event import GigacoinEvent
 from backend.models.user import ROLE_ADMIN, ROLE_LEARNER, AuthSession, RefreshToken, User
@@ -53,38 +58,16 @@ from backend.services.assessment import (
 )
 from backend.services.audit_log import record_audit_event
 from backend.services.dynamic_difficulty import effective_player_rating
-from backend.services.login_throttle import LoginThrottle
 from backend.services.nickname import nickname_change_price, validate_nickname
 from backend.services.user_activity import record_user_visit
 from backend.services.gigacoin_service import ONBOARDING_REWARD, award_gigacoins
 
-router = APIRouter(prefix="/api/auth", tags=["auth"])
-
-# Защита входа. Ключ «IP + логин» не даёт заблокировать чужой аккаунт с
-# другого адреса (обычная проблема глобального локаута по логину), а
-# отдельный ключ на IP мешает перебирать разные логины с одного места.
-_login_throttle = LoginThrottle(
-    after_failures=settings.auth.login_backoff_after,
-    base_delay=settings.auth.login_backoff_base_sec,
-    max_delay=settings.auth.login_backoff_max_sec,
-    ttl=settings.auth.login_failure_ttl_sec,
-)
-_ip_throttle = LoginThrottle(
-    after_failures=settings.auth.login_ip_backoff_after,
-    base_delay=settings.auth.login_backoff_base_sec,
-    max_delay=settings.auth.login_backoff_max_sec,
-    ttl=settings.auth.login_failure_ttl_sec,
-)
+router = APIRouter(prefix="/api/auth", tags=["auth"], route_class=GuardedRoute)
 
 
-def _login_key(raw: str) -> str:
-    """Ключ попыток: логин/email без регистра и лишних пробелов."""
-    return f"login:{(raw or '').strip().lower()}"
-
-
-def _ip_key(request: Request) -> str:
-    host = request.client.host if request.client else "unknown"
-    return f"ip:{host}"
+def _login_key(ip_key: str, raw: str) -> str:
+    """Ошибки с одного IP не должны блокировать логин на другом IP."""
+    return f"{ip_key}|login:{raw.strip().casefold()}"
 
 
 def _too_many_attempts(retry_after: float) -> HTTPException:
@@ -96,7 +79,7 @@ def _too_many_attempts(retry_after: float) -> HTTPException:
             "Слишком много неудачных попыток входа. "
             f"Повторите через {seconds} с."
         ),
-        headers={"Retry-After": str(seconds)},
+        headers={"Retry-After": str(seconds), "Cache-Control": "no-store"},
     )
 
 
@@ -361,11 +344,8 @@ async def _issue_tokens(
     }
 
 
-@router.post("/register", status_code=status.HTTP_201_CREATED)
-@limiter.limit("20/minute")
+@router.post("/register", name="register", status_code=status.HTTP_201_CREATED)
 async def register(
-    request: Request,
-    response: Response,
     req: RegisterRequest,
     db: AsyncSession = Depends(get_db),
 ):
@@ -408,22 +388,17 @@ async def register(
     return {"message": "Аккаунт создан", **tokens}
 
 
-@router.post("/login")
-@limiter.limit(settings.auth.login_rate_limit)
+@router.post("/login", name="login")
 async def login(
     request: Request,
     req: LoginRequest,
-    response: Response,
     db: AsyncSession = Depends(get_db),
 ):
-    login_key = _login_key(req.login)
-    ip_key = _ip_key(request)
+    ip_key = source_key(request)
+    login_key = _login_key(ip_key, req.login)
 
     # Уже в ожидании — сразу 429, не тратя bcrypt и запрос к БД.
-    blocked_for = max(
-        _login_throttle.retry_after(login_key),
-        _ip_throttle.retry_after(ip_key),
-    )
+    blocked_for = _login_throttle.retry_after(login_key)
     if blocked_for > 0:
         record_audit_event(
             "auth.login_blocked",

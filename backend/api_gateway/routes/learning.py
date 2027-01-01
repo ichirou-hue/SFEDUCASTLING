@@ -17,6 +17,7 @@ from sqlalchemy.orm import selectinload
 from backend.api_gateway import state
 from backend.api_gateway.dependecies import get_current_user
 from backend.api_gateway.models import PuzzleAnswerRequest
+from backend.api_gateway.rate_limit import GuardedRoute
 from backend.db.session import get_db
 from backend.models.game import Game
 from backend.models.band_tournament import BandTournament
@@ -78,7 +79,7 @@ from backend.services.skill_metrics import player_history, save_topics
 from backend.services.user_records import build_user_records
 from backend.services.opening_stats import build_opening_stats
 
-router = APIRouter(tags=["learning"])
+router = APIRouter(tags=["learning"], route_class=GuardedRoute)
 
 
 # Общие рейтинговые корзины для обычной страницы паззлов. Границы совпадают
@@ -275,7 +276,8 @@ def _upsert_test_answer(test: LevelTest, answer: dict[str, Any]) -> None:
     test.answers = answers
 
 
-@router.post("/api/learning/level-test/start")
+@router.post("/api/level-test/start", name="level_test_start")
+@router.post("/api/learning/level-test/start", name="level_test_start")
 async def level_test_start(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -460,7 +462,8 @@ def level_test_result(answers: list[dict]):
     }
 
 
-@router.post("/api/learning/level-test/submit")
+@router.post("/api/level-test/submit", name="level_test_submit")
+@router.post("/api/learning/level-test/submit", name="level_test_submit")
 async def level_test_submit(
     req: LevelTestSubmitRequest,
     user: User = Depends(get_current_user),

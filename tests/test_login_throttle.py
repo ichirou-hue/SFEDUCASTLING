@@ -300,3 +300,24 @@ def test_unknown_login_is_throttled_identically(cleanup, clock):
     tenth = _wrong(ghost)
     assert tenth.status_code == 429
     assert tenth.headers["Retry-After"] == "1"
+
+
+def test_real_account_access_returns_after_source_window(cleanup, clock, monkeypatch):
+    from limits import parse
+
+    from backend.api_gateway.rate_limit import QUOTAS
+
+    monkeypatch.setitem(QUOTAS, "login", parse("30/minute"))
+    monkeypatch.setattr(auth_routes._ip_throttle, "after_failures", 3)
+    monkeypatch.setattr(auth_routes._ip_throttle, "base_delay", 20)
+    monkeypatch.setattr(auth_routes._ip_throttle, "max_delay", 20)
+    login = _register(cleanup)
+    assert [_wrong(login).status_code for _ in range(3)] == [401, 401, 429]
+    clock.advance(19)
+    denied = _right(login)
+    assert denied.status_code == 429
+    assert denied.headers["Retry-After"] == "1"
+    clock.advance(1)
+    response = _right(login)
+    assert response.status_code == 200
+    assert response.json()["access_token"]

@@ -42,5 +42,7 @@ import pytest as _pytest
 @_pytest.fixture(autouse=True)
 def reset_guest_usage():
     """Each test gets its own request window, as for independent clients."""
-    from backend.api_gateway.rate_limit import limiter
+    from backend.api_gateway.rate_limit import limiter, login_throttle, source_throttle
     limiter.reset()
+    source_throttle.reset()
+    login_throttle.reset()
