@@ -52,23 +52,61 @@
   .account-privacy { padding-bottom: calc(100px + env(safe-area-inset-bottom)); scroll-padding-bottom: 90px; }
 }
 
-.profile-privacy-trigger {
+.auth-card .auth-restore a { text-decoration: underline; text-underline-offset: 3px; }
+:root[data-theme="light"] .auth-card .auth-restore { color: #526b61; }
+:root[data-theme="light"] .auth-card .auth-restore a { color: #1d614b; }
+
+.profile-management .user-profile-section-heading { margin-bottom: 6px; }
+.profile-management p {
+  color: var(--profile-muted, #526b61);
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.profile-management > p { margin-bottom: 18px; }
+.profile-management h3 { font-size: 16px; font-weight: 600; margin: 0 0 4px; }
+.profile-management-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 216px;
+  gap: 12px 32px;
+  align-items: center;
+  padding: 18px 0;
+  border-top: 1px solid var(--profile-border, #d6e2de);
+}
+.profile-management-row:last-child { padding-bottom: 0; }
+.profile-email-status {
+  color: var(--profile-gold, #24694a);
+  font-size: 14px;
+  font-weight: 600;
+  justify-self: center;
+}
+.profile-email-status::before { content: "✓"; margin-right: 7px; }
+.profile-management-row button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 42px;
-  padding: 10px 16px;
-  color: #962e2b;
+  min-height: 44px;
+  padding: 10px 12px;
+  color: var(--profile-ink, #234e40);
   background: transparent;
-  border: 1px solid #bc625f;
+  border: 1px solid var(--profile-gold, #739886);
   border-radius: 12px;
   font: 600 14px var(--font-ui);
   cursor: pointer;
 }
-[data-theme="dark"] .profile-privacy-trigger { color: #ffb6a8; border-color: #b07771; }
-.profile-privacy-trigger:hover { background: #d5534315; }
-.profile-privacy-trigger:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.profile-management-row button:hover:not(:disabled) { background: var(--profile-surface, #eaf5ee); }
+.profile-management-row button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.profile-management-row button:disabled { opacity: .55; cursor: not-allowed; }
+.profile-management-row .profile-privacy-trigger { color: #962e2b; border-color: #bc625f; }
+[data-theme="dark"] .profile-privacy-trigger { color: #ffb6a8; border-color: #cb837c; }
+.profile-management-row .profile-privacy-trigger:hover:not(:disabled) { background: #d5534315; }
+@media (max-width: 700px) {
+  .profile-management-row { grid-template-columns: minmax(0, 1fr); padding: 15px 0; }
+  .profile-email-status { justify-self: start; }
+}
+
 .account-privacy.privacy-dialog {
   position: fixed;
   inset: 0;
@@ -102,7 +140,6 @@
 .privacy-buttons .privacy-cancel { padding-inline: 20px; color: var(--pa-text); background: transparent; border: 1px solid var(--pa-line); }
 .privacy-buttons .privacy-cancel:hover { background: var(--pa-choice); }
 .privacy-choice:has(:disabled) { cursor: default; }
-.privacy-missing p { margin-bottom: 6px; }
 .account-privacy .privacy-done { margin-top: 15px; }
 @media (max-width: 480px) {
   .privacy-buttons { flex-direction: column-reverse; }

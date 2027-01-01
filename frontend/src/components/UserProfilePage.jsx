@@ -304,15 +304,61 @@ function NicknameSection({ profile, onChanged }) {
   );
 }
 
+function AccountManagement({ email, loading, onPrivacy }) {
+  return (
+    <section className="user-profile-section profile-management" aria-labelledby="management-title">
+      <div className="user-profile-section-heading">
+        <h2 id="management-title">Управление аккаунтом</h2>
+      </div>
+      <p>Управляйте персональными данными и доступом к своей учётной записи.</p>
+      <div className="profile-management-row">
+        <div>
+          <h3>Электронная почта</h3>
+          <p>{loading ? "Загрузка…" : email || "Привяжите почту, чтобы подтверждать запросы и восстанавливать доступ."}</p>
+        </div>
+        {email ? <span className="profile-email-status">Почта привязана</span> :
+          <button type="button" className="profile-management-btn" aria-haspopup="dialog"
+                  disabled={loading} onClick={() => onPrivacy("link-email")}>
+            Привязать почту
+          </button>}
+      </div>
+      <div className="profile-management-row">
+        <div>
+          <h3>Согласие на обработку персональных данных</h3>
+          <p>После подтверждения отзыва данные удалятся сразу. Восстановить аккаунт будет нельзя.</p>
+        </div>
+        <button type="button" className="profile-management-btn" aria-haspopup="dialog"
+                disabled={loading || !email} onClick={() => onPrivacy("withdraw-consent")}>
+          Отозвать согласие
+        </button>
+      </div>
+      <div className="profile-management-row">
+        <div>
+          <h3>Удаление аккаунта</h3>
+          <p>После подтверждения доступ закроется. На восстановление будет 30 календарных дней.</p>
+        </div>
+        <button type="button" className="profile-privacy-trigger" aria-haspopup="dialog"
+                disabled={loading || !email} onClick={() => onPrivacy("delete-account")}>
+          <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none"
+               stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M3 6h18M9 6V3h6v3m4 0-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6m5 4v7m4-7v7" />
+          </svg>
+          Удалить мои данные
+        </button>
+      </div>
+    </section>
+  );
+}
+
 export default function UserProfilePage(props) {
-  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [privacyAction, setPrivacyAction] = useState(null);
   const navigate = useNavigate();
   // Квитанция остаётся открытой после завершения сессии и скрытия профиля.
   return <>
-    <ProfileContent {...props} onPrivacy={() => setPrivacyOpen(true)} />
-    {privacyOpen && <AccountPrivacy user={props.user} onUserChange={props.onUserChange}
+    <ProfileContent {...props} onPrivacy={setPrivacyAction} />
+    {privacyAction && <AccountPrivacy profileAction={privacyAction} user={props.user} onUserChange={props.onUserChange}
       onDismiss={() => {
-        setPrivacyOpen(false);
+        setPrivacyAction(null);
         if (!getAccessToken()) navigate("/", { replace: true });
       }} />}
   </>;
@@ -608,14 +654,6 @@ function ProfileContent({ user, onUserChange, onOpenOnboarding, onPrivacy }) {
                   : "Заполнить анкету"}
               </button>
             )}
-            <button type="button" className="profile-privacy-trigger" aria-haspopup="dialog"
-                    onClick={onPrivacy} disabled={loading || !profile?.id}>
-              <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none"
-                   stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M3 6h18M9 6V3h6v3m4 0-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6m5 4v7m4-7v7" />
-              </svg>
-              Удалить мои данные
-            </button>
           </div>
 
           {error && <div className="user-profile-warning" role="alert">{error}</div>}
@@ -642,6 +680,7 @@ function ProfileContent({ user, onUserChange, onOpenOnboarding, onPrivacy }) {
         <RatingBandProgress compact userId={profile?.id ?? user?.id} />
         <ProgressWidget />
       </section>
+      <AccountManagement email={profile?.email} loading={loading || !profile?.id} onPrivacy={onPrivacy} />
       <SiteFooter />
     </main>
   );

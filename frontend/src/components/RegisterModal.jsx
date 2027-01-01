@@ -417,8 +417,9 @@ export default function AuthModal({ isOpen, onClose, onSuccess, initialMode = "r
             {cooldown > 0 ? `Подождите ${cooldown} с` : submitLabel}
           </button>
 
-          {!isRegister && <p className="auth-footer">
-            <a href="/privacy">Восстановить удалённый аккаунт</a>
+          {!isRegister && <p className="auth-footer auth-restore">
+            Удалили аккаунт?{" "}
+            <a href="/privacy?action=restore-account">Восстановить аккаунт</a>
           </p>}
           <p className="auth-footer">
             {isRegister ? (

@@ -1,34 +1,42 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
-import { clearAuth, privacyRequest } from "../api.js";
+import { Link, useSearchParams } from "react-router-dom";
+import { clearAuth, fetchCurrentUser, getAccessToken, privacyRequest } from "../api.js";
 import { LEGAL_DOCS } from "../legalDocs.js";
 import "./AccountPrivacy.css";
 
 const actions = {
   "delete-account": {
+    status: "scheduled",
     title: "Удалить аккаунт",
     text: "Доступ закроется сразу после подтверждения. У вас будет 30 календарных дней, чтобы восстановить аккаунт, GigaCoin и оформление. Затем данные будут удалены.",
     button: "Закрыть доступ и начать отсчёт 30 дней",
   },
   "restore-account": {
+    status: "restored",
     title: "Восстановить аккаунт",
-    text: "До окончания 30 дней можно отменить удаление. Затем войдите заново с прежним паролем.",
+    text: "Отменить удаление можно в течение 30 календарных дней. Введите адрес, привязанный к аккаунту. После восстановления войдите с прежним паролем.",
     button: "Восстановить аккаунт",
   },
   "withdraw-consent": {
+    status: "erased",
     title: "Отозвать согласие",
     text: "Аккаунт, персональные данные, баланс и оформление будут удалены сразу после подтверждения. Восстановить их нельзя.",
     button: "Отозвать согласие и удалить данные навсегда",
   },
   "link-email": {
+    status: "linked",
     title: "Привязать почту",
-    text: "При регистрации почта не была указана. Для первой привязки подтвердите пароль и адрес. Заменить существующий адрес здесь нельзя.",
+    text: "Введите новый адрес и текущий пароль. На этот адрес придёт код подтверждения. Изменить почту после привязки здесь нельзя.",
     button: "Подтвердить привязку",
   },
 };
 
-export default function AccountPrivacy({ user, onUserChange, onDismiss }) {
-  const inProfile = Boolean(onDismiss);
+export default function AccountPrivacy({ user, onUserChange, onDismiss, profileAction }) {
+  const [params] = useSearchParams();
+  const inProfile = Boolean(profileAction);
+  // Из ссылки разрешено открывать только восстановление, без отправки запроса.
+  const restoreOnly = !inProfile && params.get("action") === "restore-account";
+  const fixedAction = profileAction || (restoreOnly ? "restore-account" : null);
   const dialog = useRef(null);
   useEffect(() => {
     const node = dialog.current;
@@ -37,8 +45,8 @@ export default function AccountPrivacy({ user, onUserChange, onDismiss }) {
     return () => node.close();
   }, []);
   const needsEmail = Boolean(user && !user.email);
-  const [action, setAction] = useState(needsEmail && !inProfile ? "link-email" : "");
-  const [email, setEmail] = useState(user?.email || "");
+  const [action, setAction] = useState(fixedAction || (needsEmail ? "link-email" : ""));
+  const [email, setEmail] = useState(restoreOnly ? "" : user?.email || "");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
@@ -55,9 +63,9 @@ export default function AccountPrivacy({ user, onUserChange, onDismiss }) {
   const link = action === "link-email";
   const irreversible = action === "withdraw-consent";
   const item = actions[action];
-  const options = Object.entries(actions).filter(([key]) =>
-    inProfile ? key === "delete-account" || key === "withdraw-consent" : key !== "link-email" || needsEmail
-  );
+  const options = Object.entries(actions).filter(([key]) => key !== "link-email" || needsEmail);
+  const title = profileAction === "delete-account" ? "Удалить мои данные"
+    : fixedAction ? item.title : "Аккаунт и данные";
   function choose(next) {
     setAction(next);
     setCode("");
@@ -67,7 +75,7 @@ export default function AccountPrivacy({ user, onUserChange, onDismiss }) {
   }
   async function submit(event) {
     event.preventDefault();
-    if (!item || busy || (inProfile && !user?.email)) return;
+    if (!item || busy || (inProfile && (link ? !needsEmail : !user?.email))) return;
     setError("");
     setBusy(true);
     try {
@@ -78,7 +86,7 @@ export default function AccountPrivacy({ user, onUserChange, onDismiss }) {
         setSent(true);
         return;
       }
-      if (!sent || !["linked", "erased", "scheduled", "restored"].includes(data.status)) {
+      if (!sent || data.status !== item.status) {
         setError("Сервер не подтвердил выполнение запроса. Проверьте состояние аккаунта.");
         return;
       }
@@ -86,7 +94,8 @@ export default function AccountPrivacy({ user, onUserChange, onDismiss }) {
       setCode("");
       setPassword("");
       if (data.status === "linked") {
-        onUserChange({...user, email: email.trim()});
+        const fresh = await fetchCurrentUser().catch(() => null);
+        if (getAccessToken()) onUserChange(fresh || {...user, email: email.trim()});
       } else if (user?.email === email.trim() && data.status !== "restored") {
         clearAuth();
         onUserChange(null);
@@ -105,34 +114,31 @@ export default function AccountPrivacy({ user, onUserChange, onDismiss }) {
 
   const content = <section>
       {!inProfile && <Link to={user ? "/profile" : "/"}>← {user ? "Профиль" : "На главную"}</Link>}
-      <h1 id="privacy-title">{inProfile ? "Удалить мои данные" : "Аккаунт и данные"}</h1>
+      <h1 id="privacy-title">{title}</h1>
       {result ? <div role="status" tabIndex={-1} ref={focus}>
         {result.status === "scheduled" && <>
           <h2>Доступ закрыт</h2>
           <p>Аккаунт можно восстановить до <strong>{new Date(result.delete_at).toLocaleString("ru-RU")}</strong> по местному времени. Затем данные будут удалены.</p>
-          <a href="/privacy">Перейти к восстановлению</a>
+          <a href="/privacy?action=restore-account">Перейти к восстановлению</a>
         </>}
         {result.status === "erased" && <p>Согласие отозвано. Данные аккаунта удалены без возможности восстановления.</p>}
         {result.status === "restored" && <p>Аккаунт восстановлен. Войдите заново, чтобы продолжить.</p>}
-        {result.status === "linked" && <><p>Адрес подтверждён.</p><a href="/privacy">Продолжить</a></>}
+        {result.status === "linked" && <><p>Адрес подтверждён.</p>{!inProfile && <a href="/privacy">Продолжить</a>}</>}
       </div> : <form onSubmit={submit}>
         <fieldset disabled={busy}>
-          <legend>{sent ? "Подтвердите действие" : "Выберите действие"}</legend>
-          <div className="privacy-deadline">
+          <legend>{sent ? "Подтвердите действие" : fixedAction ? item.text : "Выберите действие"}</legend>
+          {action !== "restore-account" && !link && <div className="privacy-deadline">
             Срок обработки требования — <strong>не более 10 рабочих дней</strong> с момента подтверждения.
-          </div>
-          {options.map(([key, option]) => (!sent || key === action) &&
+          </div>}
+          {fixedAction && sent && <p>{item.text}</p>}
+          {!fixedAction && options.map(([key, option]) => (!sent || key === action) &&
             <label key={key} className="privacy-choice">
-              <input type="radio" name="privacy-action" disabled={sent || (inProfile && needsEmail)} checked={key === action} onChange={() => choose(key)} />
+              <input type="radio" name="privacy-action" disabled={sent} checked={key === action} onChange={() => choose(key)} />
               <span><strong>{option.title}</strong><small>{option.text}</small></span>
             </label>)}
-          {inProfile && needsEmail && <div className="privacy-missing">
-            <p>В профиле нет электронной почты. Для подтверждения запроса сначала привяжите адрес.</p>
-            <Link to="/privacy">Привязать почту</Link>
-          </div>}
           {item && <>
-            <label className="privacy-field">{link ? "Электронная почта" : "Почта, указанная при регистрации"}
-              <input type="email" autoComplete="email" required maxLength={255} readOnly={sent || inProfile}
+            <label className="privacy-field">{link ? "Электронная почта" : "Почта аккаунта"}
+              <input type="email" autoComplete="email" required maxLength={255} readOnly={sent || (inProfile && !link)}
                      value={email} onChange={e => setEmail(e.target.value)} />
             </label>
             {link && <label className="privacy-field">Текущий пароль
@@ -146,7 +152,7 @@ export default function AccountPrivacy({ user, onUserChange, onDismiss }) {
                        value={code} onChange={e => setCode(e.target.value)} />
               </label>
               <button type="button" className="privacy-reset" onClick={() => choose(action)}>
-                {inProfile ? "Вернуться к выбору действия" : "Изменить действие, адрес или запросить код ещё раз"}
+                {fixedAction ? "Запросить код ещё раз" : "Изменить действие, адрес или запросить код ещё раз"}
               </button>
               {irreversible && <p className="privacy-danger">Это действие необратимо. Периода восстановления не будет.</p>}
             </>}
@@ -154,13 +160,13 @@ export default function AccountPrivacy({ user, onUserChange, onDismiss }) {
           </>}
           <div className="privacy-buttons">
             {inProfile && <button type="button" className="privacy-cancel" onClick={onDismiss}>Отмена</button>}
-            {(inProfile ? !needsEmail : item) && <button type="submit" disabled={!item} className={sent && irreversible ? "privacy-final" : ""}>
+            {item && <button type="submit" className={sent && irreversible ? "privacy-final" : ""}>
               {busy ? "Подождите…" : sent ? item.button : "Получить код на почту"}
             </button>}
           </div>
         </fieldset>
       </form>}
-      {inProfile && result && <button className="privacy-done" type="button" onClick={onDismiss}>На главную</button>}
+      {inProfile && result && <button className="privacy-done" type="button" onClick={onDismiss}>{link ? "Готово" : "На главную"}</button>}
       <aside><a href={LEGAL_DOCS.privacy.href} target="_blank" rel="noopener noreferrer">Политика конфиденциальности</a>
         <a href={LEGAL_DOCS.terms.href} target="_blank" rel="noopener noreferrer">Условия использования</a></aside>
     </section>;
